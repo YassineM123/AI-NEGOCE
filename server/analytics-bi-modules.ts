@@ -22,7 +22,7 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
   if (dataset.metadata.source.includes("Database/extractions")) {
     const reason = "Extrait pseudonymisé : lignes articles, stock valorisé, échéances et encaissements non reliés."
     return { articles: unavailable(reason), margin: unavailable(reason), stock: unavailable(reason),
-      receivables: unavailable(reason), cash: unavailable(reason) }
+      receivables: unavailable(reason), cash: unavailable(reason), purchases: unavailable(reason), debtPortfolio: unavailable(reason) }
   }
   const sales = filteredSales(filters, dataset)
 
@@ -154,5 +154,83 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
         .map((m) => ({ month: m.month, amount: fromM(m.amount), count: m.count })),
     } : unavailable("Aucun encaissement enregistré sur ce périmètre.")
 
-  return { articles, margin, stock, receivables, cash }
+  // Standard BI: portfolio at the source's actual closing date, not the invoice-period cohort.
+  // Do not reuse a present-day open balance as if it were a historical balance.
+  const openPortfolio = dataset.receivables.filter(r =>
+    inScope(r.agency, filters) && r.date <= asOf && r.outstanding > 0)
+  const portfolioBuckets = [
+    { key: "not_due", label: "Non échues", amount: 0, documents: 0 },
+    { key: "late_1_30", label: "1–30 jours", amount: 0, documents: 0 },
+    { key: "late_31_60", label: "31–60 jours", amount: 0, documents: 0 },
+    { key: "late_61_90", label: "61–90 jours", amount: 0, documents: 0 },
+    { key: "late_91_plus", label: "Plus de 90 jours", amount: 0, documents: 0 },
+  ]
+  const portfolioClients = new Map<string, { id: string; agency: string; name: string; outstanding: number; overdue: number; documents: number; daysOverdue: number }>()
+  let weightedDelay = 0
+  for (const r of openPortfolio) {
+    const late = Math.max(0, days(r.dueDate, asOf)), amount = toM(r.outstanding)
+    const b = portfolioBuckets[late <= 0 ? 0 : late <= 30 ? 1 : late <= 60 ? 2 : late <= 90 ? 3 : 4]
+    b.amount += amount; b.documents++
+    const key = JSON.stringify([r.agency, r.customerId ?? r.customer])
+    const c = portfolioClients.get(key) ?? { id: r.customerId ?? r.customer, agency: r.agency, name: r.customer, outstanding: 0, overdue: 0, documents: 0, daysOverdue: 0 }
+    c.outstanding += amount; c.documents++
+    if (late > 0) { c.overdue += amount; weightedDelay += amount * late }
+    c.daysOverdue = Math.max(c.daysOverdue, late)
+    portfolioClients.set(key, c)
+  }
+  const totalPortfolio = portfolioBuckets.reduce((n, b) => n + b.amount, 0)
+  const overduePortfolio = portfolioBuckets.slice(1).reduce((n, b) => n + b.amount, 0)
+  const debtPortfolio = !stockApplicable
+    ? unavailable("Encours disponible uniquement à l’arrêté du " + asOf + ". Aucun historique de soldes à date fourni.")
+    : !openPortfolio.length ? unavailable("Aucune créance ouverte documentée sur ce périmètre.")
+    : {
+      status: "observed_current_snapshot" as const, asOf,
+      outstanding: fromM(totalPortfolio), overdue: fromM(overduePortfolio),
+      overduePercent: pct(overduePortfolio, totalPortfolio),
+      weightedOverdueDays: overduePortfolio > 0 ? Math.round(weightedDelay / overduePortfolio * 100) / 100 : null,
+      documents: openPortfolio.length, customerCount: portfolioClients.size,
+      buckets: portfolioBuckets.map(b => ({ ...b, amount: fromM(b.amount) })),
+      topDebtors: [...portfolioClients.values()].sort((a,b) => b.overdue - a.overdue || b.outstanding - a.outstanding || a.id.localeCompare(b.id)).slice(0, 50)
+        .map(c => ({ ...c, outstanding: fromM(c.outstanding), overdue: fromM(c.overdue) })),
+    }
+
+  // Purchases are linked, non-cancelled supplier invoice events, not bank payments or physical receipts.
+  // The document id is unique per agency. Refuse ambiguous duplicate records rather than double-count.
+  const invoiceEvents = (dataset.supplierDocuments ?? []).filter(r =>
+    inScope(r.agency, filters) && inPeriod(r.invoiceDate, filters) && r.invoiceDate <= asOf)
+  const invoiceKeys = new Set(invoiceEvents.map(r => JSON.stringify([r.agency, r.invoiceId])))
+  const orderLines = (dataset.procurementLines ?? []).filter(r =>
+    inScope(r.agency, filters) && inPeriod(r.orderDate, filters) && r.orderDate <= asOf)
+  const orderCount = dataset.procurementLines && orderLines.length
+    ? new Set(orderLines.map(r => JSON.stringify([r.agency,r.orderId]))).size : null
+  const purchaseMonths = new Map<string, { month: string; amount: number; documents: number }>()
+  const supplierGroups = new Map<string, { id: string; label: string; amount: number; documents: number; lag: number }>()
+  let amount = 0, lag = 0
+  for (const r of invoiceEvents) {
+    const m = r.invoiceDate.slice(0,7), value = toM(r.amountTnd)
+    amount += value; lag += r.lagDays
+    const month = purchaseMonths.get(m) ?? { month: m, amount: 0, documents: 0 }
+    month.amount += value; month.documents++; purchaseMonths.set(m, month)
+    const g = supplierGroups.get(r.supplierId) ?? { id: r.supplierId, label: r.supplier, amount: 0, documents: 0, lag: 0 }
+    g.amount += value; g.documents++; g.lag += r.lagDays; supplierGroups.set(r.supplierId,g)
+  }
+  const purchases = invoiceKeys.size !== invoiceEvents.length
+    ? unavailable("Factures fournisseurs dupliquées dans la source : rapprochement requis.")
+    : !invoiceEvents.length && orderCount === null
+      ? unavailable("Historique des achats reliés indisponible ou sans événement sur ce périmètre.")
+      : {
+        status: "observed" as const,
+        invoiceAmount: invoiceEvents.length ? fromM(amount) : null,
+        invoiceCount: invoiceEvents.length || null,
+        supplierCount: invoiceEvents.length ? supplierGroups.size : null,
+        averageInvoice: invoiceEvents.length ? fromM(Math.round(amount / invoiceEvents.length)) : null,
+        averageOrderToInvoiceDays: invoiceEvents.length ? Math.round(lag / invoiceEvents.length * 100) / 100 : null,
+        orderCount,
+        months: [...purchaseMonths.values()].sort((a,b) => a.month.localeCompare(b.month)).slice(-36)
+          .map(m => ({ ...m, amount: fromM(m.amount) })),
+        topSuppliers: [...supplierGroups.values()].sort((a,b) => b.amount - a.amount || a.id.localeCompare(b.id)).slice(0,50)
+          .map(g => ({ id:g.id, label:g.label, amount:fromM(g.amount), documents:g.documents,
+            sharePercent:pct(g.amount,amount), averageOrderToInvoiceDays:Math.round(g.lag / g.documents * 100) / 100 })),
+      }
+  return { articles, margin, stock, receivables, cash, debtPortfolio, purchases }
 }

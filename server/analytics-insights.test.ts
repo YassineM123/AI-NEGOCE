@@ -47,3 +47,34 @@ describe("shared governed BI / Data Science insights", () => {
     expect(result.summary.revenue).toBe(overview({ agencies: "*" }, data).revenue)
   })
 })
+
+describe("BI Standard portfolio and linked procurement", () => {
+  it("returns full open portfolio at the current asOf, independent of invoice issue date", () => {
+    const data = defaultDataset()
+    const scoped = data.receivables.filter(r => r.agency === "Sfax" && r.outstanding > 0)
+    const modules = buildAnalyticsInsights(data, { agencies: ["Sfax"], from: "2026-10-01", to: "2026-10-31" }).modules
+    expect(modules.debtPortfolio.status).toBe("observed_current_snapshot")
+    if (modules.debtPortfolio.status === "observed_current_snapshot") {
+      expect(modules.debtPortfolio.outstanding).toBe(scoped.reduce((n,r) => n + Math.round(r.outstanding*1000),0)/1000)
+      expect(modules.debtPortfolio.buckets.reduce((n,b)=>n+Math.round(b.amount*1000),0)/1000).toBe(modules.debtPortfolio.outstanding)
+      expect(modules.debtPortfolio.topDebtors.every(r=>r.agency==="Sfax")).toBe(true)
+    }
+    expect(buildAnalyticsInsights(data,{agencies:["Sfax"],to:"2025-01-01"}).modules.debtPortfolio.status).toBe("not_available")
+  })
+  it("uses only linked supplier invoices in the selected scope and date range", () => {
+    const base = defaultDataset()
+    const event = { orderId:"PO1",supplierId:"S1",supplier:"Supplier 1",agency:"Sfax",orderDate:"2026-09-01",invoiceDate:"2026-09-10",invoiceId:"SI1",lagDays:9,amountTnd:100 }
+    const data = {...base,supplierDocuments:[event,{...event,invoiceId:"SI2",agency:"Tunis Centre",amountTnd:500}]}
+    const filters={agencies:["Sfax"],from:"2026-09-01",to:"2026-09-30"}
+    const p=buildAnalyticsInsights(data,filters).modules.purchases
+    expect(p.status).toBe("observed")
+    if(p.status==="observed"){
+      expect(p.invoiceAmount).toBe(100)
+      expect(p.invoiceCount).toBe(1)
+      expect(p.averageOrderToInvoiceDays).toBe(9)
+      expect(p.topSuppliers).toHaveLength(1)
+      expect(p.orderCount).toBeNull()
+    }
+    expect(buildAnalyticsInsights({...data,supplierDocuments:[event,event]},filters).modules.purchases.status).toBe("not_available")
+  })
+})

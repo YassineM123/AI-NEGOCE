@@ -102,6 +102,7 @@ export const analyticsInsightsSchema = z.object({
   modules: z.object({
     articles: biModuleSchema, margin: biModuleSchema, stock: biModuleSchema,
     receivables: biModuleSchema, cash: biModuleSchema,
+    debtPortfolio: biModuleSchema.optional(), purchases: biModuleSchema.optional(),
   }).optional(),
   warnings: z.array(z.string()),
 })

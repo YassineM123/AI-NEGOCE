@@ -13,13 +13,9 @@ const agenticPages=[
 const biPages=[
  ["overview","Synthese"],["direction","Vue consolidee"],["sales","Ventes & CA"],
  ["clients","Clients"],["articles","Articles"],["stock","Stock"],
- ["debts","Creances"],["margin","Marges"],["cash","Encaissements"],
+ ["debts","Recouvrement"],["margin","Marges"],["cash","Encaissements"],
  ["quality","Qualite des donnees"],["coverage","Couverture"],
- ["orders","Commandes & devis"],["promos","Promotions & prix"],
- ["scoring","Scoring"],["packages","Paquets"],
- ["suppliersDemo","Livraisons fournisseurs (simulation)"],
- ["treasuryDemo","Plan de tresorerie (simulation)"],
- ["decisions","Centre des decisions"],["extensions","Roadmap"],
+ ["orders","Commandes & devis"],["purchases","Achats"],["suppliers","Fournisseurs"],
 ] as const
 const dsPages=[
  "home","clients","tasks","churn","affinity","forecast","inventory",
@@ -53,7 +49,7 @@ test("Agentic: every command-center page renders without uncaught errors",async(
  expect(errors,"Uncaught Agentic browser exceptions").toEqual([])
 })
 
-test("BI: all nineteen pages display their actual titles and render content",async({page})=>{
+test("BI: all Standard pages display their actual titles and render content",async({page})=>{
  test.setTimeout(240_000)
  const errors=capturePageErrors(page)
  await page.goto("/")
