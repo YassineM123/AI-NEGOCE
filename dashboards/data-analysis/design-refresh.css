@@ -74,3 +74,175 @@ body{background:var(--bg);font-size:13px}.sidebar{background:var(--nav);box-shad
 .insight-list b{min-width:170px}
 @media (max-width:640px){.snap-note{margin-left:0}.rank-list li{grid-template-columns:1fr auto}.rank-bar{grid-column:1/-1;order:3}}
 th.num{text-align:right}
+
+
+/* BI Standard — classic industrial ERP presentation.
+   Only this standalone BI document receives these rules. */
+.enterprise-bi {
+  --nav:#253b50; --bg:#e9edf1; --card:#fff; --line:#bdc9d4;
+  --blue:#527a9d; --blue2:#527a9d; --ink:#253b50; --muted:#5b6d7e;
+  --green:#34764b; --red:#a83b36; --orange:#a86a22; --shadow:none;
+  --bi-sidebar:218px; --bi-header:42px; --bi-toolbar:34px;
+  background:var(--bg); color:var(--ink); font:13px/1.4 "Segoe UI",Arial,sans-serif;
+}
+.enterprise-bi .topbar {
+  position:sticky; top:0; z-index:35; height:var(--bi-header);
+  padding:0 14px; gap:10px; background:var(--nav); color:#fff;
+  border:0; box-shadow:none; backdrop-filter:none;
+}
+.enterprise-bi .breadcrumb {display:block;color:#fff;font-size:14px;white-space:nowrap}
+.enterprise-bi .breadcrumb strong {font-weight:700}
+.enterprise-bi .breadcrumb b {margin:0 4px;color:#c2d2df}
+.enterprise-bi .menu-toggle {display:block;color:#fff;font-size:17px;padding:3px 6px}
+.enterprise-bi .profile {gap:6px;color:#fff}
+.enterprise-bi .profile>span {width:24px;height:24px;border-radius:2px;background:#4b637a;font-size:10px}
+.enterprise-bi .profile strong {color:#fff;font-size:11px}
+.enterprise-bi .platform-connect {
+  background:#f6f8fa;border:1px solid #acbac7;border-radius:2px;
+  padding:4px 8px;color:#253b50;font-size:11px;font-weight:600;white-space:nowrap
+}
+.enterprise-bi .platform-connect:hover:not(:disabled) {background:#dbe7f0}
+.enterprise-bi .environment-status {border:1px solid #8096a9;border-radius:2px;background:#344e65;color:#fff;padding:3px 6px;white-space:nowrap}
+.enterprise-bi .environment-status.api-connected {background:#e7f1e9;color:#285b3b}
+.enterprise-bi .environment-status.api-forbidden {background:#fff1da;color:#805315}
+.enterprise-bi .erp-toolbar {
+  position:sticky;top:var(--bi-header);z-index:34;display:flex;align-items:center;
+  height:var(--bi-toolbar);gap:0;padding:0 8px;background:#fff;border-bottom:1px solid var(--line);
+  overflow-x:auto;white-space:nowrap;
+}
+.enterprise-bi .erp-toolbar a {display:block;padding:7px 13px;color:var(--ink);font-size:12px;text-decoration:none}
+.enterprise-bi .erp-toolbar a:hover {background:#dce7f1;text-decoration:underline}
+.enterprise-bi .sidebar {
+  inset:calc(var(--bi-header) + var(--bi-toolbar)) auto 0 0;width:var(--bi-sidebar);
+  background:#f6f8fa;color:var(--ink);padding:0;box-shadow:none;border-right:1px solid var(--line);
+  z-index:10;overflow:hidden;
+}
+.enterprise-bi .brand {padding:12px 13px 9px;gap:0;border-bottom:1px solid var(--line)}
+.enterprise-bi .brand strong {font-size:11px;text-transform:uppercase;letter-spacing:.025em;color:#43586b}
+.enterprise-bi .brand small {font-size:10px;color:var(--muted);margin-top:2px}
+.enterprise-bi .sidebar nav {flex:1;min-height:0;display:flex;flex-direction:column;padding:5px 0 10px;margin:0;gap:0;overflow:auto;max-height:none}
+.enterprise-bi .nav-group {margin:11px 13px 4px;font-size:10px;letter-spacing:.04em;color:#52697d}
+.enterprise-bi .nav-btn,.enterprise-bi .nav-btn[data-page] {
+  flex:none;position:relative;min-height:29px;padding:5px 10px 5px 30px;
+  border:0;border-radius:0;font-size:12px;font-weight:500;line-height:1.5;color:var(--ink);
+  text-align:left;background:transparent;box-shadow:none;transform:none;
+}
+.enterprise-bi .nav-btn::before {
+  display:block;content:"";position:absolute;left:13px;top:9px;width:9px;height:9px;
+  border:1px solid #6d8498;border-radius:1px;background:transparent;
+}
+.enterprise-bi .nav-btn:hover {background:#e6edf3;color:var(--ink)}
+.enterprise-bi .nav-btn.active {background:#d8e5ef;color:#18354e;font-weight:650;box-shadow:inset 3px 0 #527a9d}
+.enterprise-bi .nav-btn.active::before {background:#527a9d;border-color:#527a9d}
+.enterprise-bi .scope {border-top:1px solid var(--line);padding:8px 12px;color:var(--ink);gap:8px}
+.enterprise-bi .scope small {color:var(--muted);font-size:10px}
+.enterprise-bi .footer-mark {width:25px;height:25px;border-radius:2px;background:#527a9d;color:#fff}
+.enterprise-bi .app-shell {margin-left:var(--bi-sidebar);min-width:0}
+.enterprise-bi main {max-width:none;margin:0;padding:14px 16px 34px}
+.enterprise-bi main>header {position:static;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px;padding:0;background:none}
+.enterprise-bi h1 {font-size:20px;font-weight:700;letter-spacing:0;line-height:1.3;margin:0 0 3px}
+.enterprise-bi #subtitle {font-size:11px;color:var(--muted)}
+.enterprise-bi .unified-header-actions {gap:6px}
+.enterprise-bi .source-btn,.enterprise-bi #exportEvidenceBtn {
+  background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:2px;
+  padding:6px 10px;margin:0;box-shadow:none;transform:none;font-size:11px;font-weight:600;
+}
+.enterprise-bi .source-btn:hover,.enterprise-bi #exportEvidenceBtn:hover {background:#dce7f1;border-color:#8298ab;box-shadow:none;transform:none}
+.enterprise-bi .filters,.enterprise-bi main:not(:has(.executive-kpis)) .filters {
+  justify-content:flex-start;gap:8px;margin:0 0 10px;padding:8px;border:1px solid var(--line);
+  background:#fff;border-radius:0;box-shadow:none;backdrop-filter:none;
+}
+.enterprise-bi .filters:empty {display:none!important}
+.enterprise-bi .filters label,.enterprise-bi main:not(:has(.executive-kpis)) .filters label {
+  flex:0 1 175px;min-width:125px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;
+  font-size:10px;font-weight:600;text-transform:none;
+}
+.enterprise-bi .filters select,.enterprise-bi .filters input {
+  width:100%;min-width:0;padding:4px 7px;border:1px solid #acbac7;border-radius:2px;
+  background:#fff;color:var(--ink);font:12px "Segoe UI",Arial,sans-serif;min-height:27px
+}
+.enterprise-bi .grid,.enterprise-bi .overview-grid,.enterprise-bi .executive-kpis,
+.enterprise-bi .executive-middle,.enterprise-bi .executive-bottom {gap:9px}
+.enterprise-bi .kpis {grid-template-columns:repeat(auto-fit,minmax(165px,1fr));margin-bottom:9px}
+.enterprise-bi .kpi,.enterprise-bi .panel,.enterprise-bi .exec-kpi {
+  border:1px solid var(--line);border-radius:0;background:#fff;box-shadow:none;transform:none;transition:none;min-width:0;
+}
+.enterprise-bi .kpi {min-height:78px;padding:9px 11px}
+.enterprise-bi .kpi:before {display:none}
+.enterprise-bi .kpi small {font-size:11px;font-weight:500;color:var(--muted)}
+.enterprise-bi .kpi strong,.enterprise-bi .exec-kpi strong {
+  font-size:21px;font-weight:700;letter-spacing:0;line-height:1.3;margin:3px 0;
+  color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;
+}
+.enterprise-bi .kpi em {font-size:10px;color:#52697d;font-weight:400}
+.enterprise-bi .panel {padding:10px 11px;margin-bottom:9px}
+.enterprise-bi .grid>.panel,.enterprise-bi .overview-grid>.panel {margin-bottom:0}
+.enterprise-bi .panel-head {min-height:0;align-items:flex-start;gap:8px;margin-bottom:8px}
+.enterprise-bi .panel-head h3 {font-size:13px;font-weight:700;color:var(--ink)}
+.enterprise-bi .panel-head p {font-size:11px;margin:3px 0;color:var(--muted)}
+.enterprise-bi .chart {height:230px}
+.enterprise-bi .axis {stroke:#c9d3dc}
+.enterprise-bi .bar {fill:#527a9d}
+.enterprise-bi .bar:hover,.enterprise-bi .bar.selected {fill:#2c526f}
+.enterprise-bi .line {stroke:#527a9d;stroke-width:2}
+.enterprise-bi .point {stroke:#527a9d}
+.enterprise-bi .tick {fill:#52697d;font-size:10px}
+.enterprise-bi .table-wrap {border:1px solid var(--line);border-radius:0;max-height:430px}
+.enterprise-bi table {font-size:12px;font-variant-numeric:tabular-nums}
+.enterprise-bi th {background:#dce4eb;color:#253b50;font-size:11px;padding:6px 8px;letter-spacing:0;text-transform:none}
+.enterprise-bi td {padding:5px 8px;height:28px;color:#253b50;border-bottom:1px solid #e0e6eb}
+.enterprise-bi tbody tr:nth-child(even) {background:#f0f3f6}
+.enterprise-bi tbody tr:hover {background:#dce7f1}
+.enterprise-bi .badge {border-radius:2px;font-size:10px;padding:2px 5px;font-weight:600}
+.enterprise-bi .shared-snapshot,.enterprise-bi .data-status,.enterprise-bi .trust-strip,.enterprise-bi .demo-trust {
+  border:1px solid var(--line);border-radius:0;background:#fff;box-shadow:none;padding:6px 8px;gap:5px 9px;margin-bottom:9px;
+}
+.enterprise-bi .snap-chip {border-radius:0;background:#f0f3f6;padding:3px 6px;color:var(--ink);font-size:11px;white-space:normal;overflow-wrap:anywhere}
+.enterprise-bi .snap-chip b,.enterprise-bi .snap-note {font-size:10px;color:var(--muted);letter-spacing:0}
+.enterprise-bi .rank-list {gap:7px}
+.enterprise-bi .rank-list li {font-size:11px;gap:7px}
+.enterprise-bi .rank-bar,.enterprise-bi .rank-bar i {border-radius:0}
+.enterprise-bi .rank-bar i {background:#527a9d}
+.enterprise-bi .insight-list {gap:4px}
+.enterprise-bi .insight-list li {border-radius:0;background:#fffaf0;font-size:12px;padding:6px 9px}
+.enterprise-bi .exec-kpi {display:block;min-height:78px;padding:9px 11px}
+.enterprise-bi .metric-icon,.enterprise-bi .spark {display:none}
+.enterprise-bi .executive-middle>.panel:last-child {background:#fff;border-color:var(--line)}
+.enterprise-bi .chart-tabs {margin:0 0 6px;justify-content:flex-start}
+.enterprise-bi .chart-tabs button {border-radius:0;padding:5px 9px}
+.enterprise-bi .combo-bars rect {fill:#527a9d}
+.enterprise-bi .drawer {border-left:1px solid var(--line);box-shadow:none;padding:16px;z-index:45}
+.enterprise-bi .drawer .preview,.enterprise-bi .toast {border-radius:0;box-shadow:none}
+.enterprise-bi button:focus-visible,.enterprise-bi a:focus-visible,.enterprise-bi select:focus-visible,.enterprise-bi input:focus-visible {
+  outline:2px solid #1763a0;outline-offset:2px;
+}
+.enterprise-bi .topbar button:focus-visible {outline-color:#fff}
+@media(min-width:721px) {
+  .enterprise-bi.nav-open .sidebar {display:none}
+  .enterprise-bi.nav-open .app-shell {margin-left:0}
+}
+@media(max-width:1050px) {
+  .enterprise-bi {--bi-sidebar:190px}
+  .enterprise-bi .profile strong {display:none}
+  .enterprise-bi .topbar {gap:6px;padding:0 8px}
+  .enterprise-bi .breadcrumb {font-size:12px}
+}
+@media(max-width:720px) {
+  .enterprise-bi .topbar {height:auto;min-height:42px;flex-wrap:wrap;position:relative;padding:6px 8px}
+  .enterprise-bi .topbar-spacer {display:none}
+  .enterprise-bi .environment-status {display:inline-flex;white-space:normal;max-width:100%}
+  .enterprise-bi .erp-toolbar {position:relative;top:auto;height:34px}
+  .enterprise-bi .app-shell {margin:0}
+  .enterprise-bi.nav-open .sidebar {
+    position:relative;inset:auto;width:100%;max-height:55vh;z-index:10;border-bottom:1px solid var(--line)
+  }
+  .enterprise-bi .sidebar nav {max-height:40vh}
+  .enterprise-bi main {padding:10px}
+  .enterprise-bi .filters,.enterprise-bi main:not(:has(.executive-kpis)) .filters {display:flex!important}
+  .enterprise-bi .filters:empty {display:none!important}
+  .enterprise-bi .filters label,.enterprise-bi main:not(:has(.executive-kpis)) .filters label {flex:1 1 135px}
+  .enterprise-bi .kpis,.enterprise-bi .executive-kpis {grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  .enterprise-bi .panels-2,.enterprise-bi .overview-grid,.enterprise-bi .overview-grid.lower {grid-template-columns:1fr}
+  .enterprise-bi .rank-list li {grid-template-columns:minmax(0,1fr) auto}
+  .enterprise-bi .rank-bar {grid-column:1/-1;order:3}
+}
