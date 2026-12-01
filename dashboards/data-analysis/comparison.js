@@ -114,9 +114,9 @@ function makeUI(core){
  function mount(container,p,x,ctx){
   if(!container)return;
   if(!core.pages[p]||!x?.insights||!ctx?.permissions?.includes("analytics.bi.read")){root=null;seq++;busy=false;result=null;key=null;return}
-  const nextKey=JSON.stringify([ctx.principal.organizationId,ctx.principal.id,x.snapshotId]);
+  const nextKey=JSON.stringify([ctx.principal.organizationId,ctx.principal.id,x.snapshotId,x.snapshot.revision,x.snapshot.asOf]);
   if(nextKey!==key){seq++;busy=false;result=null;error="";config=defaults(x);key=nextKey}
-  root=container;current=x;context=ctx;page=p;if(nextKey!==key)key=nextKey;paint();
+  root=container;current=x;context=ctx;page=p;paint();
  }
  return {mount};
 }

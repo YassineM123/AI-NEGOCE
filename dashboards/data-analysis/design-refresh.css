@@ -291,3 +291,6 @@ th.num{text-align:right}
 .enterprise-bi .bar-group:focus-visible {outline:2px solid #1763a0;outline-offset:2px}
 .enterprise-bi #drawer[inert] {pointer-events:none}
 .enterprise-bi #refreshBi:disabled {opacity:.6;cursor:default}
+
+.enterprise-bi .chart circle.point[role="button"] {cursor:pointer}
+.enterprise-bi .chart circle.point:focus-visible {stroke:#253b50;stroke-width:3}

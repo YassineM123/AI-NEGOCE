@@ -93,7 +93,7 @@
   function enhance(root,page){
     if(!root)return;
     root.querySelectorAll("table").forEach((table,index)=>enhanceTable(table,page,index));
-    root.querySelectorAll(".bar-group").forEach(group=>{
+    root.querySelectorAll(".bar-group,.chart circle.point").forEach(group=>{
       if(group.dataset.biEnhanced)return;group.dataset.biEnhanced="true";
       const title=textValue(group.querySelector("title"))||group.dataset.key||"Valeur";
       group.setAttribute("tabindex","0");group.setAttribute("role","button");group.setAttribute("aria-label","Détail : "+title);
