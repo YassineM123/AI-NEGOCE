@@ -72,7 +72,7 @@ function makeUI(core){
   if(!result)return "";const {a,b}=result,rows=core.rows(page,a,b),fa=a.bi.data.filters,fb=b.bi.data.filters;
   const scope=x=>x.scope==="*"?"Toutes autorisées":Array.isArray(x.scope)?x.scope.join(", "):"—";
   const partial=[fa,fb].some(f=>f.to&&f.to>a.snapshot.asOf)?" · Période partielle : arrêté au "+a.snapshot.asOf:"";
-  const cards=rows.map(r=>`<article class="kpi bi-compare-kpi"><small>${esc(r.label)}</small><strong>${esc(fmt(r.a,r.unit))}</strong><em>B : ${esc(fmt(r.b,r.unit))}</em><div class="bi-compare-delta">${r.reason?"Écart : N/D":`Écart : ${esc(signed(r.absolute,r.unit==="%"?"pts":r.unit))}${r.relative===null?"":" · "+esc(signed(r.relative,"%"))}`}</div>${r.reason?`<span class="bi-compare-reason">${esc(r.reason)}</span>`:""}</article>`).join("");
+  const cards=rows.map(r=>`<article class="kpi bi-compare-kpi"><button type="button" class="bi-metric-link" data-bi-card="${esc(r.id)}" aria-label="Visualiser ${esc(r.label)}">${esc(r.label)}</button><strong>${esc(fmt(r.a,r.unit))}</strong><em>B : ${esc(fmt(r.b,r.unit))}</em><div class="bi-compare-delta">${r.reason?"Écart : N/D":`Écart : ${esc(signed(r.absolute,r.unit==="%"?"pts":r.unit))}${r.relative===null?"":" · "+esc(signed(r.relative,"%"))}`}</div>${r.reason?`<span class="bi-compare-reason">${esc(r.reason)}</span>`:""}</article>`).join("");
   const table=rows.map(r=>`<tr><td>${esc(r.label)}</td><td class="num">${esc(fmt(r.a,r.unit))}</td><td class="num">${esc(fmt(r.b,r.unit))}</td><td class="num">${esc(signed(r.absolute,r.unit==="%"?"pts":r.unit))}</td><td class="num">${esc(signed(r.relative,"%"))}</td><td>${esc(r.reason||"Comparable")}</td></tr>`).join("");
   let aging="";
   if(page==="debts"&&!core.compatible(a,b,"stock")){
@@ -86,19 +86,24 @@ function makeUI(core){
  }
  function paint(){
   if(!root||!root.isConnected)return;
-  root.innerHTML=`<div class="panel bi-comparison"><div class="panel-head"><div><h3>Analyse comparative A / B</h3><p>Comparatif indépendant de la vue principale · lecture seule · données API</p></div></div><form class="bi-compare-form">${fieldset("a",config.a)}${fieldset("b",config.b)}<div class="bi-compare-actions"><button type="submit"${busy?" disabled":""}>${busy?"Calcul en cours…":"Comparer"}</button><button type="button" data-bi-previous>Année précédente</button><button type="button" data-bi-reset>Réinitialiser</button></div></form><div role="status" class="bi-compare-status">${esc(error||(busy?"Chargement des deux périmètres…":result?"":"Choisir deux périmètres puis comparer."))}</div><div data-bi-result>${output()}</div></div>`;
+  root.innerHTML=`<div class="panel bi-comparison"><div class="panel-head"><div><h3>Analyse comparative A / B</h3><p>Comparatif indépendant de la vue principale · lecture seule · données API</p></div></div><form class="bi-compare-form">${fieldset("a",config.a)}${fieldset("b",config.b)}<div class="bi-compare-actions"><button type="submit"${busy?" disabled":""}>${busy?"Calcul en cours…":"Comparer"}</button><button type="button" data-bi-previous>Année précédente</button><button type="button" data-bi-month>Mois précédent</button><button type="button" data-bi-same>Même arrêté</button><button type="button" data-bi-swap>Inverser A/B</button><button type="button" data-bi-reset>Réinitialiser</button></div></form><div role="status" class="bi-compare-status">${esc(error||(busy?"Chargement des deux périmètres…":result?"":"Choisir deux périmètres puis comparer."))}</div><div data-bi-result>${output()}</div></div>`;
   const form=root.querySelector("form");
   const read=()=>{for(const p of ["a","b"])for(const k of ["agency","from","to"])config[p][k]=form.elements.namedItem(p+k).value};
   form.addEventListener("change",()=>{read();seq++;busy=false;result=null;error="Filtres modifiés : relancer la comparaison.";root.querySelector("[data-bi-result]").innerHTML="";root.querySelector(".bi-compare-status").textContent=error;form.querySelector("[type=submit]").disabled=false;form.querySelector("[type=submit]").textContent="Comparer"});
   form.addEventListener("submit",e=>{e.preventDefault();read();void run()});
   root.querySelector("[data-bi-previous]").onclick=()=>{read();if(!form.reportValidity())return;config.b={...config.a,from:previous(config.a.from),to:previous(config.a.to)};void run()};
+  root.querySelector("[data-bi-month]").onclick=()=>{read();if(!form.reportValidity())return;const shift=d=>{const x=new Date(d+"T00:00:00Z"),day=x.getUTCDate();x.setUTCDate(1);x.setUTCMonth(x.getUTCMonth()-1);x.setUTCDate(Math.min(day,new Date(Date.UTC(x.getUTCFullYear(),x.getUTCMonth()+1,0)).getUTCDate()));return x.toISOString().slice(0,10)};config.b={...config.a,from:shift(config.a.from),to:shift(config.a.to)};void run()};
+  root.querySelector("[data-bi-same]").onclick=()=>{read();const date=current.snapshot.asOf;config.a={...config.a,from:date,to:date};config.b={...config.b,from:date,to:date};void run()};
+  root.querySelector("[data-bi-swap]").onclick=()=>{read();[config.a,config.b]=[config.b,config.a];void run()};
+  root.querySelectorAll("[data-bi-card]").forEach(button=>button.onclick=()=>{metricId=button.dataset.biCard;paint();root.querySelector("[data-bi-metric]")?.focus()});
   root.querySelector("[data-bi-reset]").onclick=()=>{seq++;busy=false;config=defaults(current);result=null;error="";paint()};
-  const picker=root.querySelector("[data-bi-metric]");if(picker)picker.onchange=()=>{metricId=picker.value;paint()};
+  const picker=root.querySelector("[data-bi-metric]");if(picker)picker.onchange=()=>{metricId=picker.value;paint();root.querySelector("[data-bi-metric]")?.focus()};
   const exportBtn=root.querySelector("[data-bi-export]");if(exportBtn)exportBtn.onclick=()=>{
    const {a,b}=result,rows=core.rows(page,a,b),q=v=>'"'+String(v??"").replace(/^[=+\-@\t\r]/,"'$&").replace(/"/g,'""')+'"';
    const entries=[["Source",a.snapshot.source],["Arrêté",a.snapshot.asOf],["Snapshot A",a.snapshotId],["Snapshot B",b.snapshotId],["Périmètre A",JSON.stringify(a.bi.data.filters)],["Périmètre B",JSON.stringify(b.bi.data.filters)],["Indicateur","Unité","A","B","Écart absolu","Écart relatif (%)","Motif"],...rows.map(r=>[r.label,r.unit,r.a,r.b,r.absolute,r.relative,r.reason])];
    const url=URL.createObjectURL(new Blob(["\uFEFF"+entries.map(r=>r.map(v=>typeof v==="number"?String(v).replace(".",","):q(v)).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="comparatif-"+page+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+  window.AINegoceBIWorkspace?.enhance(root,page);
  }
  async function run(){
   const id=++seq,pair=JSON.parse(JSON.stringify(config));result=null;error="";
@@ -111,7 +116,7 @@ function makeUI(core){
   if(!core.pages[p]||!x?.insights||!ctx?.permissions?.includes("analytics.bi.read")){root=null;seq++;busy=false;result=null;key=null;return}
   const nextKey=JSON.stringify([ctx.principal.organizationId,ctx.principal.id,x.snapshotId]);
   if(nextKey!==key){seq++;busy=false;result=null;error="";config=defaults(x);key=nextKey}
-  root=container;current=x;context=ctx;page=p;paint();
+  root=container;current=x;context=ctx;page=p;if(nextKey!==key)key=nextKey;paint();
  }
  return {mount};
 }

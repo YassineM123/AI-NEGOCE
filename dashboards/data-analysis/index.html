@@ -2,7 +2,7 @@
 <html lang="fr">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI-NÉGOCE | Business Intelligence</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="design-refresh.css"></head>
 <body class="enterprise-bi">
-  <div class="topbar"><button class="menu-toggle" aria-label="Ouvrir le menu">☰</button><div class="breadcrumb"><strong>AI-NÉGOCE</strong> <b>|</b> Business Intelligence</div><div class="topbar-spacer"></div><button id="platformConnect" class="platform-connect" type="button">Connecter API partagée</button><button type="button" class="platform-connect" data-agentic-open="revenue" title="Ouvrir Revenue Growth dans Agentic">Agentic AI ↗</button><span id="platformStatus" class="environment-status"><i></i> CSV anonymisés · hors API</span><div class="profile"><span>DG</span><strong>Direction generale</strong></div></div>
+  <div class="topbar"><button type="button" class="menu-toggle" aria-label="Afficher ou masquer le menu" aria-controls="nav" aria-expanded="true">☰</button><div class="breadcrumb"><strong>AI-NÉGOCE</strong> <b>|</b> Business Intelligence</div><div class="topbar-spacer"></div><button id="platformConnect" class="platform-connect" type="button">Connecter API partagée</button><button id="refreshBi" class="platform-connect" type="button" disabled>Actualiser BI</button><span id="platformStatus" class="environment-status"><i></i> CSV anonymisés · hors API</span><div class="profile"><span>DG</span><strong>Direction generale</strong></div></div>
   <nav class="erp-toolbar" aria-label="Accès rapides BI">
     <a href="#overview">Direction générale</a>
     <a href="#sales">Ventes</a>
@@ -11,8 +11,8 @@
     <a href="#stock">Stocks</a>
     <a href="#quality">Qualité des données</a>
   </nav>
-  <aside class="sidebar"><div class="brand"><div><strong>Modules d’analyse</strong><small>BI Standard</small></div></div><nav id="nav"></nav><div class="scope"><span class="footer-mark">A</span><div><strong>LAI</strong><small>L'Assistance Informatique</small></div></div></aside>
+  <aside class="sidebar"><div class="brand"><div><strong>Modules d’analyse</strong><small>BI Standard</small></div></div><nav id="nav" aria-label="Modules BI Standard"></nav><div class="scope"><span class="footer-mark">A</span><div><strong>LAI</strong><small>L'Assistance Informatique</small></div></div></aside>
   <div class="app-shell">
   <main><header><div><p class="eyebrow">AI-NEGOCE / Intelligence Suite</p><h1 id="title">Synthese</h1><p id="subtitle"></p></div><div class="unified-header-actions"><button id="exportEvidenceBtn" class="source-btn" type="button" hidden>Exporter rapport & preuves</button><button id="sourceBtn" class="source-btn">Sources & statut</button></div></header><section id="filters" class="filters"></section><section id="content"></section></main></div>
-  <div id="drawer" class="drawer" aria-hidden="true"><div class="drawer-head"><div><small>Dans NEGOCE - Dans le Web</small><h2 id="drawerTitle"></h2></div><button id="closeDrawer">x</button></div><div id="drawerBody"></div></div><div id="toast" class="toast"></div><script src="platform-client.js"></script><script src="comparison.js"></script><script src="app.js"></script>
+  <div id="drawer" class="drawer" role="dialog" aria-labelledby="drawerTitle" aria-hidden="true" inert><div class="drawer-head"><div><small>Dans NEGOCE - Dans le Web</small><h2 id="drawerTitle"></h2></div><button type="button" id="closeDrawer" aria-label="Fermer les détails">×</button></div><div id="drawerBody"></div></div><div id="toast" class="toast" role="status" aria-live="polite"></div><script src="platform-client.js"></script><script src="comparison.js"></script><script src="workspace.js"></script><script src="app.js"></script>
 </body></html>
