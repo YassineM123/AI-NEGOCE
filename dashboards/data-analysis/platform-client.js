@@ -41,7 +41,7 @@
     }
   });
 
-  async function bridgeCall(operation) {
+  async function bridgeCall(operation, filters) {
     if (!portalReady || !currentState.connected) throw new Error("Session du Command Center déconnectée");
     if (operation !== "context" && operation !== "overview") throw new Error("Opération non autorisée");
     const id = "req-" + (++counter);
@@ -51,7 +51,7 @@
         reject(new Error("Le serveur d'analytique ne répond pas"));
       }, 15000);
       pending.set(id, { resolve, reject, timer });
-      global.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation }, origin);
+      global.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation, ...(filters ? { filters } : {}) }, origin);
     });
   }
   async function directCall(path, init) {
@@ -117,7 +117,7 @@
       return validateContext(value);
     },
     async getAnalyticsOverview(filters) {
-      const value = portal ? await bridgeCall("overview") : await (async () => {
+      const value = portal ? await bridgeCall("overview", filters) : await (async () => {
         if (!token) throw new Error("Session non connectée");
         const query = new URLSearchParams(filters || {}).toString();
         return directCall("/api/v1/analytics/overview" + (query ? "?" + query : ""));

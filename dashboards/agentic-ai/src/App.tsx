@@ -304,6 +304,18 @@ export default function App() {
         const required = portalTab === "bi" ? "analytics.bi.read" : "analytics.ds.read"
         void fetchPlatformContext(token).then((context) => {
           if (!context.permissions.includes(required)) throw new Error("Permission de plateforme absente")
+          // Independent comparative requests are available only to the BI iframe.
+          // The server still enforces tenant and agency scope; never send tokens to the iframe.
+          const rawFilters = (event.data as { filters?: unknown }).filters
+          if (rawFilters !== undefined) {
+            if (portalTab !== "bi" || !rawFilters || typeof rawFilters !== "object") throw new Error("Comparaison réservée à BI")
+            const f = rawFilters as Partial<SharedFilters>
+            if (typeof f.agency !== "string" || !f.agency || f.agency.length > 80 ||
+                typeof f.from !== "string" || typeof f.to !== "string" ||
+                !/^\d{4}-\d{2}-\d{2}$/.test(f.from) || !/^\d{4}-\d{2}-\d{2}$/.test(f.to) ||
+                f.from > f.to) throw new Error("Filtres comparatifs invalides")
+            return fetchSharedOverview(token, { agency: f.agency, from: f.from, to: f.to })
+          }
           return fetchSharedOverview(token, sharedFilters)
         }).then((data) => reply(data))
           .catch(() => reply(null, "Snapshot non autorisé ou indisponible"))

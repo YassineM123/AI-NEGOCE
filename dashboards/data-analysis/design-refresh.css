@@ -246,3 +246,28 @@ th.num{text-align:right}
   .enterprise-bi .rank-list li {grid-template-columns:minmax(0,1fr) auto}
   .enterprise-bi .rank-bar {grid-column:1/-1;order:3}
 }
+
+/* Independent governed comparisons */
+.enterprise-bi .bi-comparison {margin-bottom:9px}
+.enterprise-bi .bi-compare-form {display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.enterprise-bi .bi-compare-form fieldset {display:flex;gap:6px;flex:1 1 330px;min-width:0;border:1px solid var(--line);padding:7px}
+.enterprise-bi .bi-compare-form legend {font-weight:700;font-size:11px}
+.enterprise-bi .bi-compare-form label {display:grid;gap:3px;font-size:10px;min-width:0;flex:1}
+.enterprise-bi .bi-compare-form input,.enterprise-bi .bi-compare-form select,.enterprise-bi .bi-compare-chart select {font:12px "Segoe UI",Arial,sans-serif;min-width:0;max-width:100%;height:27px;border:1px solid #acbac7;background:white;color:var(--ink);border-radius:2px;padding:3px 5px}
+.enterprise-bi .bi-compare-actions {display:flex;flex-wrap:wrap;gap:5px}
+.enterprise-bi .bi-compare-actions button,.enterprise-bi [data-bi-export] {font-size:11px;background:#fff;border:1px solid var(--line);border-radius:2px;padding:6px 8px;color:var(--ink);cursor:pointer}
+.enterprise-bi [data-bi-export] {margin-top:8px}
+.enterprise-bi .bi-compare-actions button[type=submit] {background:#527a9d;border-color:#527a9d;color:white}
+.enterprise-bi .bi-compare-actions button:disabled {opacity:.6;cursor:wait}
+.enterprise-bi .bi-compare-status,.enterprise-bi .bi-compare-context,.enterprise-bi .bi-compare-reason {color:var(--muted);font-size:11px}
+.enterprise-bi .bi-compare-status:empty {display:none}
+.enterprise-bi .bi-compare-kpi {background:#f9fbfc}
+.enterprise-bi .bi-compare-delta {font-weight:600;font-size:11px;margin-top:5px}
+.enterprise-bi .bi-compare-reason {display:block;margin-top:4px}
+.enterprise-bi .bi-compare-chart {border:1px solid var(--line);padding:8px;margin:8px 0}
+.enterprise-bi .bi-compare-chart label {display:flex;align-items:center;gap:8px;font-size:11px;margin-bottom:7px}
+.enterprise-bi .bi-compare-bar-row {display:grid;grid-template-columns:20px minmax(0,1fr) minmax(80px,auto);align-items:center;gap:8px;margin:5px 0;font-size:11px}
+.enterprise-bi .bi-compare-track {position:relative;height:15px;background:#edf1f4}
+.enterprise-bi .bi-compare-track i {position:absolute;height:100%}
+.enterprise-bi .bi-compare-bar-row strong {text-align:right}
+@media(max-width:720px){.enterprise-bi .bi-compare-form fieldset{flex-wrap:wrap}.enterprise-bi .bi-compare-form label{flex:1 1 100px}}
