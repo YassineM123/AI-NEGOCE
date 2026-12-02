@@ -1,10 +1,12 @@
-name: BI 360 KPI interactions
+name: BI 360 KPI and platform integration
 
 on:
   push:
     branches: [feature/ai-negoce-complete-demo]
     paths:
       - "src/features/bi-360/**"
+      - "dashboards/bi-360/**"
+      - "dashboards/agentic-ai/**"
       - "tests/e2e/app.spec.ts"
       - ".github/workflows/bi-kpi-interactions.yml"
   workflow_dispatch:
@@ -13,9 +15,9 @@ permissions:
   contents: read
 
 jobs:
-  kpi-interactions:
+  bi-360-platform:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,20 +30,27 @@ jobs:
           npm run dataset:generate
           npm run db:seed
       - name: TypeScript validation
-        run: npm run typecheck
-      - name: Install Chromium
-        run: npx playwright install --with-deps chrome
-      - name: Test every BI 360 KPI hover and click interaction
+        run: |
+          npm run typecheck
+          npm run agentic:typecheck
+      - name: Install browser dependencies
+        run: npx playwright install --with-deps chromium chrome
+      - name: Test interactive KPI cards in ERP React app
         run: npx playwright test tests/e2e/app.spec.ts --project=desktop --grep "every BI 360 KPI"
-      - name: Production build
-        run: npm run build
+      - name: Test unified BI 360, shared snapshot and Agentic handoff
+        run: npx playwright test --config dashboards/agentic-ai/playwright.config.ts dashboards/agentic-ai/tests/platform-integration.spec.ts dashboards/agentic-ai/tests/recette-all-pages.spec.ts
+      - name: Production builds
+        run: |
+          npm run build
+          npm run agentic:build
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bi-360-kpi-interaction-evidence
+          name: bi-360-platform-integration-evidence
           path: |
             test-results/
+            dashboards/agentic-ai/test-results/
             reports/evidence/playwright_adhoc.json
           if-no-files-found: warn
           retention-days: 14
