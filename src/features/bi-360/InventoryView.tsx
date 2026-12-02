@@ -1,5 +1,6 @@
 import React from "react"
 import type { InventoryResponse } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 import { MoneyDisplay, fmtDt, fmtInt } from "./formatters"
 
 interface InventoryViewProps {
@@ -35,7 +36,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     <div className="bi-container">
       {/* 1. Inventory KPIs Grid */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Valorisation du stock" value={fmtDt(k.totalValuation)} formula="Somme des quantités physiques en stock multipliées par leur coût unitaire (PMP)." analysis={"La valeur comptable du stock présent dans le périmètre sélectionné est de "+fmtDt(k.totalValuation)+". La ventilation par dépôt et famille permet d’identifier où la valeur est immobilisée."} period={"Arrêté au " + data.asOf} source="API BI 360 · Stocks" details={[{label:"Dépôts valorisés",value:fmtInt(data.valuationByAgency.length)},{label:"Familles valorisées",value:fmtInt(data.valuationByCategory.length)},{label:"Articles dormants listés",value:fmtInt(data.dormantItems.length)}]} series={data.valuationByAgency.slice(0,6).map(a=>({label:a.agency,value:a.valuation,formattedValue:fmtDt(a.valuation)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Valorisation du stock</span>
             <span className="bi-kpi-formula-info" title="Somme (Quantité physique en stock * Prix Moyen Pondéré PMP)">ⓘ</span>
@@ -47,12 +48,12 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <span className="bi-delta-pill neutral">PMP Certifié</span>
             <span className="bi-kpi-subtitle">Actif circulant immobilisé</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Stock dormant · Plus de 180 jours" value={fmtDt(k.dormantValuation)} formula="Somme(quantité × coût unitaire) pour les articles sans mouvement de vente depuis plus de 180 jours, ou sans mouvement de vente enregistré." analysis={"Le stock dormant représente "+fmtDt(k.dormantValuation)+", soit "+k.dormantPct.toFixed(1)+" % de la valeur totale. Le seuil utilisé par le calcul serveur est supérieur à 180 jours sans vente."} period={"Arrêté au " + data.asOf} source="API BI 360 · Stocks" details={[{label:"Valeur totale du stock",value:fmtDt(k.totalValuation)},{label:"Part dormante",value:k.dormantPct.toFixed(1)+" %"},{label:"Articles dormants listés",value:fmtInt(data.dormantItems.length)}]} series={data.valuationByCategory.slice(0,6).map(c=>({label:c.category,value:c.valuation,formattedValue:fmtDt(c.valuation)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Stock dormant / à risque</span>
-            <span className="bi-kpi-formula-info" title="Valorisation des articles sans aucun mouvement de vente depuis > 90 jours">ⓘ</span>
+            <span className="bi-kpi-formula-info" title="Valorisation des articles sans aucun mouvement de vente depuis plus de 180 jours">ⓘ</span>
           </div>
           <div className="bi-kpi-value">
             <MoneyDisplay value={k.dormantValuation} color={k.dormantPct > 15 ? "var(--red, #d04444)" : undefined} />
@@ -61,11 +62,11 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <span className={`bi-delta-pill ${k.dormantPct > 15 ? "negative" : "neutral"}`}>
               {k.dormantPct.toFixed(1)} % du total
             </span>
-            <span className="bi-kpi-subtitle">Trésorerie gelée (&gt; 90j)</span>
+            <span className="bi-kpi-subtitle">Trésorerie immobilisée (&gt; 180j)</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Alertes de réapprovisionnement" value={fmtInt(k.reorderAlertCount)+" références"} formula="Nombre de références dont le stock courant est inférieur ou égal au seuil de réapprovisionnement configuré." analysis={k.reorderAlertCount>0?fmtInt(k.reorderAlertCount)+" référence(s) sont au seuil ou sous le seuil de réapprovisionnement. Consultez la liste pour vérifier le stock, le seuil et la quantité suggérée.":"Aucune référence ne se trouve au seuil de réapprovisionnement dans le périmètre sélectionné."} period={"Arrêté au " + data.asOf} source="API BI 360 · Stocks" details={data.reorderRecommendations.slice(0,6).map(r=>({label:r.productName,value:"Stock "+fmtInt(r.currentQuantity)+" · seuil "+fmtInt(r.reorderPoint)+" · suggéré "+fmtInt(r.suggestedReorderQuantity)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Alertes réapprovisionnement</span>
             <span className="bi-kpi-formula-info" title="Articles dont le stock actuel est inférieur ou égal au point de commande">ⓘ</span>
@@ -79,9 +80,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             </span>
             <span className="bi-kpi-subtitle">À commander d'urgence</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Rotation et couverture du stock" value={Math.round(k.estimatedCoverageDays)+" jours"} formula="Rotation = coût des ventes sur 365 jours ÷ valeur du stock. Couverture estimée = valeur du stock ÷ coût quotidien moyen des ventes." analysis={"La couverture estimée est de "+Math.round(k.estimatedCoverageDays)+" jours, avec une rotation annuelle de "+k.averageTurnoverRatio.toFixed(1)+" fois. Cette estimation dépend du coût des ventes enregistré sur les 365 derniers jours."} period={"Arrêté au " + data.asOf} source="API BI 360 · Stocks" details={[{label:"Rotation annuelle",value:k.averageTurnoverRatio.toFixed(1)+" fois"},{label:"Couverture estimée",value:Math.round(k.estimatedCoverageDays)+" jours"},{label:"Valeur du stock",value:fmtDt(k.totalValuation)}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Rotation & Couverture</span>
             <span className="bi-kpi-formula-info" title="Couverture moyenne en jours de vente basée sur les sorties récentes">ⓘ</span>
@@ -93,7 +94,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
             <span className="bi-delta-pill neutral">{k.averageTurnoverRatio.toFixed(1)}x rotation</span>
             <span className="bi-kpi-subtitle">Autonomie opérationnelle</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. ABC & XYZ Matrices */}
@@ -250,7 +251,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         <div className="bi-panel">
           <div className="bi-panel-header">
             <div>
-              <h3 className="bi-panel-title">Articles dormants (&gt; 90 jours sans vente)</h3>
+              <h3 className="bi-panel-title">Articles dormants (&gt; 180 jours sans vente)</h3>
               <p className="bi-panel-desc">
                 Opportunités de déstockage, promotions ou retour fournisseur pour libérer du BFR
               </p>

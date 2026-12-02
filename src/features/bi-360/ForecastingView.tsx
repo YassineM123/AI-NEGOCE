@@ -1,5 +1,6 @@
 import React from "react"
 import type { ForecastingResponse } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 
 interface ForecastingViewProps {
   data: ForecastingResponse | null
@@ -33,7 +34,7 @@ export const ForecastingView: React.FC<ForecastingViewProps> = ({ data, loading,
     <div className="bi-container">
       {/* 1. Forecast Accuracy & Methodology Header */}
       <div className="bi-kpi-grid">
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Modèle prévisionnel" value={data.accuracyMetrics.method} formula="Méthode statistique utilisée pour produire la projection des ventes." analysis={"Le modèle actif est "+data.accuracyMetrics.method+" et produit une projection sur "+data.forecastHorizonMonths+" mois. Sa qualité doit être lue avec les métriques de backtest et l’intervalle de confiance affiché."} period={data.historicalMonthsRange.from + " au " + data.historicalMonthsRange.to} source="API BI 360 · Prévisions" details={[{label:"Horizon de prévision",value:data.forecastHorizonMonths+" mois"},{label:"Période historique",value:data.historicalMonthsRange.from+" au "+data.historicalMonthsRange.to},{label:"Fenêtre de backtest",value:data.accuracyMetrics.backtestWindow}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Modèle prévisionnel</span>
             <span className="bi-kpi-formula-info" title="Régression linéaire multivariée avec indices de saisonnalité mensuelle">ⓘ</span>
@@ -44,9 +45,9 @@ export const ForecastingView: React.FC<ForecastingViewProps> = ({ data, loading,
           <div className="bi-kpi-footer">
             <span className="bi-kpi-subtitle">Horizon : +{data.forecastHorizonMonths} mois</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Précision du backtest · MAPE" value={data.accuracyMetrics.mape.toFixed(1)+" %"} formula="MAPE = moyenne des erreurs absolues en pourcentage entre les valeurs prédites et les valeurs observées sur la fenêtre de backtest." analysis={"Le MAPE mesure l’erreur relative moyenne du modèle : "+data.accuracyMetrics.mape.toFixed(1)+" %. Plus cette valeur est faible, plus les prévisions sont proches des valeurs observées sur la fenêtre de validation."} period={data.historicalMonthsRange.from + " au " + data.historicalMonthsRange.to} source="API BI 360 · Prévisions" details={[{label:"Méthode",value:data.accuracyMetrics.method},{label:"Fenêtre de backtest",value:data.accuracyMetrics.backtestWindow},{label:"Horizon projeté",value:data.forecastHorizonMonths+" mois"}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Précision du backtest (MAPE)</span>
             <span className="bi-kpi-formula-info" title="Mean Absolute Percentage Error mesuré sur la fenêtre de validation historique">ⓘ</span>
@@ -62,9 +63,9 @@ export const ForecastingView: React.FC<ForecastingViewProps> = ({ data, loading,
             </span>
             <span className="bi-kpi-subtitle">Erreur moyenne</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Erreur quadratique moyenne · RMSE" value={fmtDt(data.accuracyMetrics.rmse)} formula="RMSE = racine carrée de la moyenne des carrés des écarts entre prévisions et observations." analysis={"Le RMSE est de "+fmtDt(data.accuracyMetrics.rmse)+". Il exprime l’erreur dans l’unité de la variable et pénalise davantage les erreurs importantes."} period={data.historicalMonthsRange.from + " au " + data.historicalMonthsRange.to} source="API BI 360 · Prévisions" details={[{label:"MAPE",value:data.accuracyMetrics.mape.toFixed(1)+" %"},{label:"Méthode",value:data.accuracyMetrics.method},{label:"Fenêtre de backtest",value:data.accuracyMetrics.backtestWindow}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Erreur type (RMSE)</span>
             <span className="bi-kpi-formula-info" title="Root Mean Squared Error en DT sur les prédictions passées">ⓘ</span>
@@ -73,7 +74,7 @@ export const ForecastingView: React.FC<ForecastingViewProps> = ({ data, loading,
           <div className="bi-kpi-footer">
             <span className="bi-kpi-subtitle">{data.accuracyMetrics.backtestWindow}</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. Sales Forecast Chart with 95% Confidence Interval */}

@@ -1,5 +1,6 @@
 import React from "react"
 import type { FinanceResponse } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 import { MoneyDisplay, fmtDt, fmtInt } from "./formatters"
 
 interface FinanceViewProps {
@@ -35,7 +36,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
     <div className="bi-container">
       {/* 1. Finance & Receivables KPIs */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Créances clients totales TTC" value={fmtDt(k.totalReceivables)} formula="Somme des soldes ouverts des créances clients TTC." analysis={"L’encours client total à recouvrer est de "+fmtDt(k.totalReceivables)+". Il regroupe les factures non soldées, qu’elles soient échues ou non."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances échues",value:fmtDt(k.overdueReceivables)},{label:"Part échue",value:k.overduePct.toFixed(1)+" %"},{label:"Clients débiteurs suivis",value:fmtInt(data.topDebtorCustomers.length)}]} series={data.agingBuckets.map(b=>({label:b.label,value:b.amount,formattedValue:fmtDt(b.amount)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Créances clients totales (TTC)</span>
             <span className="bi-kpi-formula-info" title="Solde non réglé de l'ensemble des factures de vente TTC émises">ⓘ</span>
@@ -47,9 +48,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <span className="bi-delta-pill neutral">Toutes agences</span>
             <span className="bi-kpi-subtitle">Encours client total</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Créances échues" value={fmtDt(k.overdueReceivables)} formula="Somme des soldes ouverts dont la date d’échéance est antérieure à la date d’arrêté." analysis={fmtDt(k.overdueReceivables)+" de créances sont échues, soit "+k.overduePct.toFixed(1)+" % de l’encours client. Les tranches d’ancienneté et les principaux débiteurs permettent de prioriser les relances."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Part échue",value:k.overduePct.toFixed(1)+" %"},{label:"Créances de plus de 90 jours",value:fmtDt(data.agingBuckets.find(b=>b.bucket==="90+")?.amount??0)}]} series={data.agingBuckets.map(b=>({label:b.label,value:b.amount,formattedValue:fmtDt(b.amount)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Créances échues (En retard)</span>
             <span className="bi-kpi-formula-info" title="Créances dont la date d'échéance contractuelle est dépassée">ⓘ</span>
@@ -61,12 +62,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <span className="bi-delta-pill negative">{k.overduePct.toFixed(1)} % échues</span>
             <span className="bi-kpi-subtitle">Risque d'impayé</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="DSO · Délai moyen de recouvrement" value={Math.round(k.dsoDays)+" jours"} formula="(Créances TTC ouvertes ÷ ventes TTC des 90 derniers jours) × 90. Calcul appliqué par l’API BI 360." analysis={k.dsoDays>90?"Le DSO est de "+Math.round(k.dsoDays)+" jours. Il dépasse le repère de 90 jours utilisé par cet écran ; il faut examiner les échéances et la composition de l’encours.":"Le DSO est de "+Math.round(k.dsoDays)+" jours. Il reste inférieur ou égal au repère de 90 jours utilisé par cet écran."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Créances échues",value:fmtDt(k.overdueReceivables)},{label:"Retard moyen constaté",value:Math.round(k.averagePaymentDelayDays)+" jours"}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">DSO (Délai moyen recouvrement)</span>
-            <span className="bi-kpi-formula-info" title="Days Sales Outstanding : (Créances TTC / CA TTC annuel) * 365">ⓘ</span>
+            <span className="bi-kpi-formula-info" title="Days Sales Outstanding : (Créances TTC / ventes TTC des 90 derniers jours) * 90">ⓘ</span>
           </div>
           <div className="bi-kpi-value">
             <span className="bi-money"><span className="bi-money-int">{Math.round(k.dsoDays)}</span><span className="bi-money-unit">jours</span></span>
@@ -77,9 +78,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             </span>
             <span className="bi-kpi-subtitle">Vitesse d'encaissement</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Dettes fournisseurs TTC" value={fmtDt(k.totalSupplierPayables)} formula="Somme des factures fournisseurs TTC ayant un statut comptabilisé, en attente, approuvé ou soumis." analysis={"Les engagements fournisseurs à régler représentent "+fmtDt(k.totalSupplierPayables)+". Cette valeur est un encours de dettes et non le montant des achats facturés sur la période."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Encaissements clients sur la période",value:fmtDt(k.totalCollectedPeriod)},{label:"Retard moyen de paiement client",value:Math.round(k.averagePaymentDelayDays)+" jours"}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Dettes fournisseurs (TTC)</span>
             <span className="bi-kpi-formula-info" title="Total des factures d'achat fournisseurs en attente de règlement">ⓘ</span>
@@ -91,7 +92,7 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <span className="bi-delta-pill neutral">Échéances d'achat</span>
             <span className="bi-kpi-subtitle">Engagements décaissables</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. Aging Balance (Balance Âgée) */}

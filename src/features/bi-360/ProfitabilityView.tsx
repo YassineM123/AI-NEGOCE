@@ -1,6 +1,7 @@
 import React from "react"
 import type { ProfitabilityResponse } from "./types"
-import { MoneyDisplay, fmtDt, fmtPct, fmtPts } from "./formatters"
+import { KpiInsightCard } from "./KpiInsightCard"
+import { MoneyDisplay, fmtDt, fmtPct } from "./formatters"
 
 interface ProfitabilityViewProps {
   data: ProfitabilityResponse | null
@@ -31,6 +32,8 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
 
   const k = data.kpis
   const bridge = data.waterfallBridge
+  const previousGrossMargin = bridge.previousMargin
+  const grossMarginGrowthPct = previousGrossMargin !== 0 ? ((k.grossMargin - previousGrossMargin) / Math.abs(previousGrossMargin)) * 100 : null
 
   // Find max value in waterfall for scaling
   const maxWaterfallVal = Math.max(
@@ -44,7 +47,7 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
     <div className="bi-container">
       {/* 1. Profitability KPIs */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Marge brute totale" value={fmtDt(k.grossMargin)} formula="Chiffre d’affaires net HT − coût des ventes HT calculé au PMP." analysis={previousGrossMargin!==0?"La marge brute atteint "+fmtDt(k.grossMargin)+", contre "+fmtDt(previousGrossMargin)+" sur la période précédente. "+(grossMarginGrowthPct!>=0?"La marge progresse de ":"La marge recule de ")+fmtPct(grossMarginGrowthPct)+".":"La marge brute de la période est "+fmtDt(k.grossMargin)+". La période précédente ne permet pas de calculer une évolution relative."} comparison={grossMarginGrowthPct===null?null:fmtPct(grossMarginGrowthPct)+" vs période précédente"} period={data.range.from+" au "+data.range.to} source="API BI 360 · Rentabilité" details={[{label:"Marge brute précédente",value:previousGrossMargin===0?"Non disponible":fmtDt(previousGrossMargin)},{label:"Taux de marque actuel",value:k.markupRate===null?"Non disponible":k.markupRate.toFixed(1)+" %"},{label:"Écart du taux de marque",value:k.marginGrowthPts===null?"Non disponible":(k.marginGrowthPts>0?"+":"")+k.marginGrowthPts.toFixed(1)+" pts"}]} series={bridge.factors.map(f=>({label:f.label,value:f.impact,formattedValue:fmtDt(f.impact)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Marge brute totale</span>
             <span className="bi-kpi-formula-info" title="Chiffre d’affaires HT net - Coût d’achat HT (PMP)">ⓘ</span>
@@ -53,16 +56,16 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
             <MoneyDisplay value={k.grossMargin} />
           </div>
           <div className="bi-kpi-footer">
-            {k.marginGrowthPts !== null && (
-              <span className={`bi-delta-pill ${k.marginGrowthPts < 0 ? "negative" : "positive"}`}>
-                {fmtPts(k.marginGrowthPts)} vs N-1
+            {grossMarginGrowthPct !== null && (
+              <span className={`bi-delta-pill ${grossMarginGrowthPct < 0 ? "negative" : "positive"}`}>
+                {fmtPct(grossMarginGrowthPct)} vs N-1
               </span>
             )}
             <span className="bi-kpi-subtitle">Gain net d'exploitation</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Taux de marque" value={k.markupRate===null?"Non disponible":k.markupRate.toFixed(1)+" %"} formula="(Marge brute ÷ chiffre d’affaires net HT) × 100." analysis={k.markupRate===null?"Le taux de marque ne peut pas être calculé car le chiffre d’affaires HT est nul.":"Pour 100 DT de chiffre d’affaires HT, la marge brute représente "+k.markupRate.toFixed(1)+" DT. Cet indicateur mesure la part de marge dans les ventes."} comparison={k.marginGrowthPts===null?null:(k.marginGrowthPts>0?"+":"")+k.marginGrowthPts.toFixed(1)+" points vs période précédente"} period={data.range.from+" au "+data.range.to} source="API BI 360 · Rentabilité" details={[{label:"Marge brute",value:fmtDt(k.grossMargin)},{label:"Écart du taux de marque",value:k.marginGrowthPts===null?"Non disponible":k.marginGrowthPts.toFixed(1)+" pts"},{label:"Marge brute précédente",value:fmtDt(previousGrossMargin)}]} series={data.marginByCategory.slice(0,6).map(c=>({label:c.name,value:c.markupRate??0,formattedValue:c.markupRate===null?"Non disponible":c.markupRate.toFixed(1)+" %"}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Taux de marque (Commercial)</span>
             <span className="bi-kpi-formula-info" title="Marge brute / Chiffre d’affaires HT * 100">ⓘ</span>
@@ -74,9 +77,9 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
             <span className="bi-delta-pill neutral">Sur ventes</span>
             <span className="bi-kpi-subtitle">Part de marge / 100 DT CA</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Taux de marge sur coût d’achat" value={k.marginRate===null?"Non disponible":k.marginRate.toFixed(1)+" %"} formula="(Marge brute ÷ coût d’achat HT) × 100." analysis={k.marginRate===null?"Le taux de marge ne peut pas être calculé lorsque le coût d’achat est nul ou indisponible.":"La marge brute représente "+k.marginRate.toFixed(1)+" % du coût d’achat HT. Il mesure la marge par rapport au coût engagé, et non par rapport au prix de vente."} period={data.range.from+" au "+data.range.to} source="API BI 360 · Rentabilité" details={[{label:"Marge brute",value:fmtDt(k.grossMargin)},{label:"Taux de marque",value:k.markupRate===null?"Non disponible":k.markupRate.toFixed(1)+" %"},{label:"Taux de marge sur coût",value:k.marginRate===null?"Non disponible":k.marginRate.toFixed(1)+" %"}]} series={data.marginByCategory.slice(0,6).map(c=>({label:c.name,value:c.markupRate??0,formattedValue:c.markupRate===null?"Non disponible":c.markupRate.toFixed(1)+" %"}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Taux de marge (Achat)</span>
             <span className="bi-kpi-formula-info" title="Marge brute / Coût d'achat HT * 100 (Coefficient multiplicateur)">ⓘ</span>
@@ -88,9 +91,9 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
             <span className="bi-delta-pill neutral">Sur coût</span>
             <span className="bi-kpi-subtitle">Coefficient appliqué au PMP</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Ventes à marge négative" value={fmtDt(k.negativeMarginLoss)} formula="Somme des pertes sur les lignes où le prix de vente HT est inférieur au coût unitaire, multipliées par les quantités." analysis={k.negativeMarginCount>0?fmtInt(k.negativeMarginCount)+" ligne(s) de vente présentent une marge négative, pour une perte brute cumulée de "+fmtDt(k.negativeMarginLoss)+". Ces lignes méritent une vérification des prix, coûts et remises.":"Aucune ligne à marge négative n’a été détectée sur la période."} period={data.range.from+" au "+data.range.to} source="API BI 360 · Rentabilité" details={[{label:"Lignes à marge négative",value:fmtInt(k.negativeMarginCount)},{label:"Perte brute cumulée",value:fmtDt(k.negativeMarginLoss)},{label:"Détails disponibles",value:fmtInt(data.negativeMarginSales.length)+" ligne(s)"}]} series={data.negativeMarginSales.slice(0,6).map(row=>({label:row.invoiceNumber,value:row.lossAmount,formattedValue:fmtDt(row.lossAmount)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Ventes à marge négative</span>
             <span className="bi-kpi-formula-info" title="Lignes de vente où Prix de vente HT < Coût unitaire d'achat">ⓘ</span>
@@ -104,7 +107,7 @@ export const ProfitabilityView: React.FC<ProfitabilityViewProps> = ({
             </span>
             <span className="bi-kpi-subtitle">Perte brute générée</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. Waterfall Margin Bridge */}

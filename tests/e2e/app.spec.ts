@@ -104,6 +104,41 @@ test.describe("BI 360", () => {
     await expect(page.locator(".bi-header-title")).not.toContainText("Temps Réel ERP")
     expect(Number.isFinite(data.kpis.revenueHt.value)).toBe(true)
   })
+
+  test("every BI 360 KPI exposes a hover analysis and a detailed click dialog", async ({ page }) => {
+    await go(page, "BI 360")
+    const verifyCards = async (expected: number) => {
+      const cards = page.locator(".bi-kpi-insight")
+      await expect(cards).toHaveCount(expected, { timeout: 15000 })
+      const first = cards.first()
+      await expect(first).toBeVisible()
+      await first.hover()
+      await expect(first.locator(".bi-kpi-hover-analysis")).toBeVisible()
+      await expect(first.locator(".bi-kpi-hover-analysis")).toContainText("Analyse rapide")
+      await first.click()
+      const dialog = page.getByRole("dialog")
+      await expect(dialog).toBeVisible()
+      await expect(dialog.getByRole("heading", { name: "Analyse" })).toBeVisible()
+      await expect(dialog.getByRole("heading", { name: "Calcul de l’indicateur" })).toBeVisible()
+      await expect(dialog.getByRole("heading", { name: "Comparaison" })).toBeVisible()
+      await expect(dialog.getByRole("heading", { name: "Informations associées" })).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expect(dialog).toBeHidden()
+    }
+    await verifyCards(12)
+    for (const [tab,count] of [["Ventes & Clients",4],["Rentabilité & Marges",4],["Achats & Fournisseurs",4],["Stocks & Appro",4],["Finances & Créances",4],["Prévisions & Simulations",3]] as const) {
+      await page.locator(".bi-tab-btn",{hasText:tab}).click()
+      await verifyCards(count)
+    }
+    await page.locator(".bi-tab-btn",{hasText:"Cockpit Direction"}).click()
+    const keyboardCard=page.locator(".bi-kpi-insight").first()
+    await keyboardCard.focus()
+    await keyboardCard.press("Enter")
+    await expect(page.getByRole("dialog")).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+  })
+
   test("CSV and JSON exports are downloaded with the authenticated session", async ({ page }) => {
     const response = apiResponse(page)
     await go(page, "BI 360")
