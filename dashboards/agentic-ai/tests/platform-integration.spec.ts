@@ -285,15 +285,18 @@ test("three apps reuse one session and reconcile exact agency/period KPI snapsho
   await expect(bi.locator('[data-platform-app="bi"]')).toHaveCount(0)
 })
 
-test("direct BI route requires the Command Center broker and never loads legacy CSV", async ({ page }) => {
+test("direct BI route opens the replacement BI 360 inside the Command Center", async ({ page }) => {
   const legacyRequests: string[] = []
   page.on("request", (request) => {
     if (request.url().includes("/Database/extractions/") || request.url().includes("/data/extractions/"))
       legacyRequests.push(request.url())
   })
-  await page.goto("/platform/bi/")
-  await expect(page.getByRole("heading", { name: "BI 360 Enterprise" })).toBeVisible()
-  await expect(page.getByText("Ouvrez le BI 360 depuis le Command Center")).toBeVisible()
+  await page.goto("/platform/bi/#overview")
+  await expect(page.locator('iframe[title="BI 360"]')).toBeAttached()
+  await expect(page.getByRole("button", { name: "Connecter la session sandbox" })).toBeVisible()
+  const bi = page.frameLocator('iframe[title="BI 360"]')
+  await expect(bi.getByRole("heading", { name: "BI 360 Enterprise" })).toBeVisible()
+  await expect(bi.getByText("Connectez la session sandbox depuis le Command Center.")).toBeVisible()
   expect(legacyRequests).toEqual([])
 })
 

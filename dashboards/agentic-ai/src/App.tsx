@@ -97,7 +97,9 @@ function MiniChart({ values = [36, 51, 47, 64, 62, 78, 72, 91] }: { values?: num
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>("overview")
+  const openPlatform = new URLSearchParams(window.location.search).get("openPlatform")
+  const initialPlatform: "bi" | "ds" = openPlatform === "ds" ? "ds" : "bi"
+  const [page, setPage] = useState<Page>(openPlatform === "bi" || openPlatform === "ds" ? "platforms" : "overview")
   const [selectedAgent, setSelectedAgent] = useState<AgentKey>("revenue")
   const [missions, setMissions] = useState<Mission[]>(initialMissions)
   const [decisions, setDecisions] = useState<Decision[]>(initialDecisions)
@@ -108,7 +110,7 @@ export default function App() {
   const [agency, setAgency] = useState("all")
   const [period, setPeriod] = useState("T4 2026")
   const [refreshSeq, setRefreshSeq] = useState(0)
-  const [portalTab, setPortalTab] = useState<"bi" | "ds">("bi")
+  const [portalTab, setPortalTab] = useState<"bi" | "ds">(initialPlatform)
   const [sharedOverview, setSharedOverview] = useState<AnalyticsOverview | null>(null)
   const [sharedError, setSharedError] = useState("")
   const snapshotsSeen = useRef<Record<string,string>>({})
@@ -149,6 +151,11 @@ export default function App() {
   const [toast, setToast] = useState("")
   const [notificationRules, setNotificationRules] = useState({ alerts: true, approvals: true, summary: false })
 
+  useEffect(() => {
+    if (openPlatform === "bi" || openPlatform === "ds") {
+      window.history.replaceState({}, "", window.location.pathname)
+    }
+  }, [openPlatform])
   useEffect(() => {
     if (!toast) return
     const timeout = setTimeout(() => setToast(""), 4200)
@@ -579,7 +586,7 @@ export default function App() {
             </div>)}
           </Card>
           <Card title="Connexions BI / Data Science" action={<SmallLink onClick={() => navigate("connections")}>Détails</SmallLink>}>
-            <div className="connection-line"><Avatar agent="revenue" /><span><b>Data Analyse (BI)</b><small>Dataset commun et KPI gouvernés</small></span><Pill tone={platformStatus("bi")==="available"?"green":"gray"}>{platformStatus("bi")==="available"?"Connectée":"Indisponible"}</Pill></div>
+            <div className="connection-line"><Avatar agent="revenue" /><span><b>BI 360 Enterprise</b><small>Dataset commun et KPI gouvernés</small></span><Pill tone={platformStatus("bi")==="available"?"green":"gray"}>{platformStatus("bi")==="available"?"Connectée":"Indisponible"}</Pill></div>
             <div className="connection-line"><Icon name="spark" size={25} /><span><b>Data Science</b><small>Analyses connectées · prévision pilote non certifiée</small></span><Pill tone={platformStatus("dataScience")==="available"?"green":"gray"}>{platformStatus("dataScience")==="available"?"Connectée":"Indisponible"}</Pill></div>
             <div className="connection-line"><Icon name="database" size={25} /><span><b>Revenue Growth API</b><small>{backendStatus === "connected" ? "Sandbox opérationnel" : "Backend local"}</small></span><Pill tone={backendStatus === "connected" ? "green" : "gray"}>{backendStatus === "connected" ? "Connectée" : "Non connectée"}</Pill></div>
           </Card>
@@ -880,7 +887,7 @@ export default function App() {
         <Stat icon="layers" label="Modèles DS validés" value="—" detail="Catalogue non connecté" />
       </div>
       <div className="connections-grid">
-        <Card title="Data Analyse (BI)" icon="chart"><div className="integration-header"><Avatar agent="revenue" size="large"/><div><b>Dashboard Data Analyse</b><p>Tableaux de bord et métriques métier</p></div><Pill tone={platformStatus("bi") === "available" ? "green" : "gray"}>{platformLabel("bi", "analytics.bi.read")}</Pill></div><div className="health-grid"><div><span>Contrat</span><b>{platform?.contractVersion ?? "—"}</b></div><div><span>Périmètre</span><b>{platform?.principal.agencies === "*" ? "Toutes agences" : platform?.principal.agencies.join(", ") || "—"}</b></div><div><span>Statut</span><b>{platform ? platformStatus("bi") : "Non connectée"}</b></div><div><span>Permission</span><b>{platform ? hasPlatformPermission("analytics.bi.read") ? "Lecture" : "Absente" : "—"}</b></div></div><p className="muted-text">Les données restent soumises au tenant et au périmètre agence vérifiés par le serveur.</p></Card>
+        <Card title="BI 360 Enterprise" icon="chart"><div className="integration-header"><Avatar agent="revenue" size="large"/><div><b>BI 360 Enterprise</b><p>Tableaux de bord et métriques métier</p></div><Pill tone={platformStatus("bi") === "available" ? "green" : "gray"}>{platformLabel("bi", "analytics.bi.read")}</Pill></div><div className="health-grid"><div><span>Contrat</span><b>{platform?.contractVersion ?? "—"}</b></div><div><span>Périmètre</span><b>{platform?.principal.agencies === "*" ? "Toutes agences" : platform?.principal.agencies.join(", ") || "—"}</b></div><div><span>Statut</span><b>{platform ? platformStatus("bi") : "Non connectée"}</b></div><div><span>Permission</span><b>{platform ? hasPlatformPermission("analytics.bi.read") ? "Lecture" : "Absente" : "—"}</b></div></div><p className="muted-text">Les données restent soumises au tenant et au périmètre agence vérifiés par le serveur.</p></Card>
         <Card title="Data Science" icon="spark"><div className="integration-header"><Icon name="spark" size={36}/><div><b>Dashboard Data Science</b><p>Calculs serveur communs · prévision pilote</p></div><Pill tone={platformStatus("dataScience")==="available"?"green":"gray"}>{platformLabel("dataScience", "analytics.ds.read")}</Pill></div><div className="health-grid"><div><span>API</span><b>{platform ? platformStatus("dataScience") : "Non connectée"}</b></div><div><span>Modèles servis</span><b>{platform?.platforms.dataScience.modelServingVerified ? "Vérifiés" : "Aucun"}</b></div><div><span>Backtest pilote</span><b>{sharedOverview?.dataScience.analysis?.forecast.backtest.holdoutMonths ?? "N/D"} mois</b></div><div><span>Prévision API</span><b>{sharedOverview?.dataScience.analysis?.forecast.status ?? "N/D"}</b></div></div><p className="muted-text">Les analyses Data Science utilisent le même snapshot que BI et Agentic. Le modèle de prévision reste expérimental, avec abstention si l'historique est insuffisant. Aucun modèle n'est certifié production.</p></Card>
         <Card title="Agentic Backend — Revenue Growth" icon="layers"><div className="integration-header"><Avatar agent="revenue" size="large"/><div><b>API gouvernée de démonstration</b><p>Express · RBAC · Isolation agence</p></div><Pill tone={backendStatus === "connected" ? "green" : backendStatus === "error" ? "red" : "gray"}>{backendStatus === "connected" ? "Connectée" : backendStatus === "loading" ? "Connexion..." : "Déconnectée"}</Pill></div><p className="muted-text">Testez la connexion uniquement sur votre poste local avec AUTH_MODE=local-dev. Les jetons restent en mémoire dans le navigateur parent. Pour une approbation, déconnectez le créateur et reconnectez le rôle Manager Sfax.</p>
         {!token && <label className="aw-identity">Identité de test
@@ -943,7 +950,7 @@ export default function App() {
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark"><Icon name="layers" size={27}/></div><div><strong>AI-NÉGOCE</strong><span>Intelligence Suite</span></div></div><p className="brand-sub">ERP & Agentic AI Enterprise</p>
       <nav aria-label="Navigation principale">{navigation.map((item) => <button key={item.page} type="button" aria-label={item.label} className={"nav-link " + ((page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span>{item.page === "decisions" && pendingDecisions.length > 0 && <em>{pendingDecisions.length}</em>}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-rule" /><b>Plateformes</b><div className="sidebar-system"><i className="system-dot amber"/>ERP LAI <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Analyse <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Science <span>à connecter</span></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-rule" /><b>Plateformes</b><div className="sidebar-system"><i className="system-dot amber"/>ERP LAI <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>BI 360 <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Science <span>à connecter</span></div></div>
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="header-filter"><label>Entreprise : <b>AI-NÉGOCE Distribution</b><Icon name="down" size={15}/></label><label>Agence : <select aria-label="Agence" value={agency} onChange={(e) => {setAgency(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option value="all">Toutes les agences</option>{["Tunis Centre", "Sfax", "Sousse", "Bizerte", "Nabeul", "Non ventilée (extraction)"].map((a) => <option key={a} value={a}>{a}</option>)}</select></label><label>Période : <select aria-label="Période" value={period} onChange={(e) => {setPeriod(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option>T4 2026</option><option>T3 2026</option><option>2026</option></select></label></div><div className="topbar-right"><button aria-label="Notifications" className="bell-button" onClick={() => token ? navigate("notifications") : setNotificationOpen((p) => !p)}><Icon name="bell" size={21}/>{!token && unread > 0 && <i/>}</button><div className="user-avatar">AD</div><div className="user-info"><b>Administrateur</b><span>Environnement démo</span></div><Icon name="down" size={15}/></div></header>

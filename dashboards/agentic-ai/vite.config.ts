@@ -95,12 +95,20 @@ function denyLegacyDataRoutes(): Plugin {
 }
 function autoStartBi360(): Plugin {
   let child: ChildProcess | null = null
-  const port = 8445
+  const port = Number.parseInt(process.env.BI360_PORT || "8461", 10)
   const portInUse = () => new Promise<boolean>((resolve) => {
     const socket = net.connect({ port, host: "127.0.0.1" })
     socket.once("connect", () => { socket.destroy(); resolve(true) })
     socket.once("error", () => resolve(false))
   })
+  const isBi360Server = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/platform/bi/`, { signal: AbortSignal.timeout(1500) })
+      return response.ok && (await response.text()).includes("BI 360 Enterprise")
+    } catch {
+      return false
+    }
+  }
   const stop = () => {
     if (child && !child.killed) child.kill()
     child = null
@@ -109,7 +117,14 @@ function autoStartBi360(): Plugin {
     name: "agentic-auto-start-bi360-react",
     apply: "serve",
     async configureServer(server) {
-      if (process.env.AUTO_START_BI360 === "false" || await portInUse()) return
+      if (process.env.AUTO_START_BI360 === "false") return
+      if (await portInUse()) {
+        if (await isBi360Server()) {
+          server.config.logger.info(`[bi360] BI 360 already running on port ${port}`)
+          return
+        }
+        throw new Error(`[bi360] Port ${port} is occupied by another service. Set BI360_PORT to an unused port; refusing to reuse the legacy dashboard.`)
+      }
       const cli = path.resolve(repoRoot, "node_modules/vite/bin/vite.js")
       const config = path.resolve(repoRoot, "dashboards/bi-360/vite.config.ts")
       child = spawn(process.execPath, [cli, "--config", config, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
@@ -165,7 +180,7 @@ export default defineConfig({
     // Same port the auto-started API uses, so API_PORT=3002 moves both together.
     proxy: {
       "/api": `http://127.0.0.1:${Number.parseInt(process.env.API_PORT || "3001", 10)}`,
-      "/platform/bi/": { target: "http://127.0.0.1:8445", changeOrigin: false },
+      "/platform/bi/": { target: `http://127.0.0.1:${Number.parseInt(process.env.BI360_PORT || "8461", 10)}`, changeOrigin: false },
     },
   },
   build: {

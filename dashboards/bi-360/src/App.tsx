@@ -61,6 +61,12 @@ function DownloadButton({ label, onClick }: { label: string; onClick: () => void
 
 export default function App() {
   const embedded = window.parent !== window
+  useEffect(() => {
+    if (embedded) return
+    const destination = new URL("/", window.location.origin)
+    destination.searchParams.set("openPlatform", "bi")
+    window.location.replace(destination.toString())
+  }, [embedded])
   const [portal, setPortal] = useState<PortalState>({ connected: false, filters: DEFAULT_FILTERS, revision: 0 })
   const [overview, setOverview] = useState<AnalyticsOverview | null>(null)
   const [loading, setLoading] = useState(false)
@@ -414,7 +420,7 @@ export default function App() {
 
   if (!embedded) return <main className="bi-shared-shell bi-shared-standalone"><section className="bi-shared-empty">
     <span className="bi-shared-eyebrow">AI-NÉGOCE · INTELLIGENCE SUITE</span><h1>BI 360 Enterprise</h1>
-    <p>Ouvrez le BI 360 depuis le Command Center pour utiliser la session commune, les filtres partagés et les données autorisées.</p><a href="/">Retour au portail Agentic</a>
+    <p>Redirection vers le Command Center pour ouvrir le BI 360 avec la session analytique commune.</p>
   </section></main>
   if (!portal.connected) return <main className="bi-shared-shell bi-shared-standalone"><section className="bi-shared-empty">
     <span className="bi-shared-eyebrow">AI-NÉGOCE · INTELLIGENCE SUITE</span><h1>BI 360 Enterprise</h1>
