@@ -1,6 +1,6 @@
 # AI-NÉGOCE Intelligence Suite — Plateformes BI, Data Science & Agentic AI
 
-Cette branche regroupe **trois espaces distincts** dans un seul dépôt Git : Data Analyse (BI), Data Science et Agentic AI, ainsi que le backend ERP/Copilot existant. Les deux premiers espaces sont conservés en prototypes HTML/JavaScript et le troisième est une application **React 19 + TypeScript + Vite**. Les trois plateformes partagent désormais une session sandbox et des KPI gouvernés (CA, créances, période et agence) depuis un backend commun. Les calculs détaillés historiques BI/DS restent locaux et aucune connexion à l'ERP LAI réel n'est déclarée.
+Cette branche regroupe **trois espaces reliés** dans un seul dépôt Git : BI 360 Enterprise (React), Data Science (HTML/JavaScript) et Agentic AI (React), ainsi que le backend ERP/Copilot existant. Les trois plateformes partagent une session sandbox, un snapshot analytique gouverné et les filtres agence/période. Les domaines non couverts affichent N/D ; aucune connexion à l'ERP LAI réel n'est déclarée.
 
 ## Base de données commune pour trois dashboards
 
@@ -10,17 +10,16 @@ Le mode `UNIFIED_ANALYTICS_SOURCE=postgres` utilise un snapshot PostgreSQL versi
 
 Mode optionnel : `DEMO_DATA_SOURCE=extractions` (uniquement local-dev ou test). Le backend utilise alors le journal de `Database/extractions/` pour les KPI partagés BI / Data Science / Agentic, **exclusivement en TND**. Le journal contient aussi EUR et USD, **jamais additionnés** au TND. Les coûts par facture, échéances individuelles et PMP sont absents : aucune marge ou valorisation fictive n'est inventée dans la source gouvernée.
 
-Les compléments *100 % synthétiques* « livraisons fournisseurs » et « trésorerie » sont des pages de simulation séparées dans Data Analyse. Ils ne servent ni à calculer les KPI d'extraction ni à entraîner un modèle.
+Les compléments *100 % synthétiques* « livraisons fournisseurs » et « trésorerie » restent des maquettes isolées sous `Database/extractions/demonstration`. Ils ne servent ni à calculer les KPI du snapshot ni à entraîner un modèle.
 
 Avant la réunion, lancer `npm run demo:database:audit` et consulter le **[guide Phase 2 — démonstration client](docs/PHASE2_DATABASE_DEMO.md)** (commandes PowerShell, limites, preuves, tests).
 
 ## Contenu du dépôt
 
-- [`dashboards/data-analysis/`](dashboards/data-analysis/) — centre BI
-  opérationnel basé sur les extractions CSV de démonstration.
-- [`dashboards/data-science/`](dashboards/data-science/) — prototype autonome
-  d’analyse, de simulation et de suivi des actions commerciales.
-- [`dashboards/agentic-ai/`](dashboards/agentic-ai/) — **troisième dashboard React**, Centre de commandement Agentic AI (missions, agents, conversation, Director, décisions, alertes, audit et connexions).
+- [`dashboards/bi-360/`](dashboards/bi-360/) — **BI 360 Enterprise React**, huit modules analytiques et KPI interactifs connectés au snapshot partagé.
+- [`dashboards/data-science/`](dashboards/data-science/) — analyses serveur gouvernées, suivi commercial, prévisions pilotes et qualité des données.
+- [`dashboards/agentic-ai/`](dashboards/agentic-ai/) — **Agentic Command Center React**, missions, quatre spécialistes, AI Director, décisions, alertes, audit et connexions.
+
 - [`server/agents/revenue-growth.ts`](server/agents/revenue-growth.ts) — premier moteur Revenue Growth ; autres moteurs métier et AI Director dans `server/agents/`, avec APIs gouvernées dans `server/app.ts`.
 - [`server/`](server/) et [`migrations/`](migrations/) — backend Express, règles d'authentification, stockage et routes API.
 - [`docs/`](docs/) — audit, rapport, plans fonctionnels et plan de l’application.
@@ -32,7 +31,7 @@ Avant la réunion, lancer `npm run demo:database:audit` et consulter le **[guide
 
 ## Lancer les trois applications avec une session et des filtres partagés
 
-**Point d'entrée recommandé : http://127.0.0.1:8444**. Le portail React sert aussi les deux dashboards historiques sur /platform/bi/ et /platform/ds/, sous la même origine. Le frontend utilise le proxy /api vers Express localhost:3001.
+**Point d'entrée recommandé : http://127.0.0.1:8444**. Le portail React sert BI 360 Enterprise sur /platform/bi/ (serveur React interne) et Data Science sur /platform/ds/, sous la même origine. Le frontend utilise le proxy /api vers Express localhost:3001.
 
 Depuis la racine du dépôt (sandbox local seulement) :
 
@@ -48,9 +47,9 @@ Dans un autre terminal :
 npm run agentic:dev
 ~~~
 
-Ouvrir le Command Center, cliquer **Plateformes BI / DS**, puis **Connecter la session sandbox**. Le sélecteur agence/période est unique. Les trois bandes de KPI partagées affichent le même snapshotId, CA et créances ; le jeton reste uniquement en mémoire dans le parent React. Les outils historiques des dashboards BI et DS restent distincts du snapshot commun.
+Ouvrir le Command Center, cliquer **Plateformes BI / DS**, puis **Connecter la session sandbox**. Le sélecteur agence/période est unique. BI 360, Data Science et Agentic affichent le même snapshotId et les mêmes KPI communs ; le jeton reste uniquement en mémoire dans le parent React. Les détails non couverts restent N/D.
 
-**Consultation des maquettes sans session partagée** : un serveur statique permet toujours d'ouvrir séparément les prototypes HTML/CSV sur port 8000, mais n'assure ni authentification commune ni synchronisation des filtres.
+**Maquettes isolées** : les scénarios 100 % fictifs sous `/platform/bi-demo/` restent séparés du BI 360 connecté et ne sont pas utilisés comme source de KPI.
 
 Tests :
 
@@ -76,7 +75,7 @@ Documentation de déploiement et de sécurité : [Agentic avancé — workflows 
 
 ## Règles de développement — branche canonique
 
-- Branche de travail : `feature/unified-ai-analytics-platform` ; ne pas travailler sur `main` par défaut.
+- Branche de travail actuelle : `feature/ai-negoce-complete-demo` ; ne pas pousser sur `main` sans demande explicite.
 - Conserver les trois plateformes séparées et les relier par contrats API, jamais par duplication silencieuse de données.
 - Respecter les permissions agence et organisation et la traçabilité des résultats.
 - Ne pas committer d'exports réels, secrets, bases locales ou dossiers temporaires navigateur.
