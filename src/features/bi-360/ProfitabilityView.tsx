@@ -1,7 +1,7 @@
 import React from "react"
 import type { ProfitabilityResponse } from "./types"
 import { KpiInsightCard } from "./KpiInsightCard"
-import { MoneyDisplay, fmtDt, fmtPct } from "./formatters"
+import { MoneyDisplay, fmtDt, fmtInt, fmtPct, fmtPts } from "./formatters"
 
 interface ProfitabilityViewProps {
   data: ProfitabilityResponse | null
