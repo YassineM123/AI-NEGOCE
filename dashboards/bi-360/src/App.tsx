@@ -61,8 +61,10 @@ function DownloadButton({ label, onClick }: { label: string; onClick: () => void
 
 export default function App() {
   const embedded = window.parent !== window
+  const redirecting = useRef(false)
   useEffect(() => {
-    if (embedded) return
+    if (embedded || redirecting.current) return
+    redirecting.current = true
     const destination = new URL("/", window.location.origin)
     destination.searchParams.set("openPlatform", "bi")
     window.location.replace(destination.toString())
