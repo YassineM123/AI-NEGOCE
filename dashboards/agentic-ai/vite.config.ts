@@ -15,7 +15,6 @@ const localEnvFile = path.resolve(repoRoot, ".env")
 if (fs.existsSync(localEnvFile)) process.loadEnvFile(localEnvFile)
 
 const staticRoutes = [
-  { prefix: "/platform/bi/", directory: path.resolve(repoRoot, "dashboards/data-analysis") },
   { prefix: "/platform/ds/", directory: path.resolve(repoRoot, "dashboards/data-science") },
   // Only the 100%-fictional "Maquettes" scenarios; real/pseudonymized extractions stay blocked.
   { prefix: "/platform/bi-demo/", directory: path.resolve(repoRoot, "Database/extractions/demonstration") },
@@ -69,9 +68,8 @@ function servePlatforms(): Plugin {
     configurePreviewServer(server) { server.middlewares.use(handler) },
     closeBundle() {
       for (const item of [
-        { src: staticRoutes[0].directory, dest: "platform/bi" },
-        { src: staticRoutes[1].directory, dest: "platform/ds" },
-        { src: staticRoutes[2].directory, dest: "platform/bi-demo" },
+        { src: staticRoutes[0].directory, dest: "platform/ds" },
+        { src: staticRoutes[1].directory, dest: "platform/bi-demo" },
       ]) {
         const dest = path.resolve(target, item.dest)
         mkdirSync(path.dirname(dest), { recursive: true })
@@ -93,6 +91,37 @@ function denyLegacyDataRoutes(): Plugin {
     name: "deny-legacy-dashboard-data",
     configureServer(server) { server.middlewares.use(handler) },
     configurePreviewServer(server) { server.middlewares.use(handler) },
+  }
+}
+function autoStartBi360(): Plugin {
+  let child: ChildProcess | null = null
+  const port = 8445
+  const portInUse = () => new Promise<boolean>((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1" })
+    socket.once("connect", () => { socket.destroy(); resolve(true) })
+    socket.once("error", () => resolve(false))
+  })
+  const stop = () => {
+    if (child && !child.killed) child.kill()
+    child = null
+  }
+  return {
+    name: "agentic-auto-start-bi360-react",
+    apply: "serve",
+    async configureServer(server) {
+      if (process.env.AUTO_START_BI360 === "false" || await portInUse()) return
+      const cli = path.resolve(repoRoot, "node_modules/vite/bin/vite.js")
+      const config = path.resolve(repoRoot, "dashboards/bi-360/vite.config.ts")
+      child = spawn(process.execPath, [cli, "--config", config, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+        cwd: repoRoot, stdio: "inherit", env: process.env,
+      })
+      child.on("error", (error) => server.config.logger.error("[bi360] " + error.message))
+      child.on("exit", (code) => {
+        if (code) server.config.logger.error("[bi360] exited with code " + code)
+        child = null
+      })
+      server.httpServer?.once("close", stop)
+    },
   }
 }
 function autoStartApi(): Plugin {
@@ -128,13 +157,16 @@ function autoStartApi(): Plugin {
 }
 export default defineConfig({
   root,
-  plugins: [react(), denyLegacyDataRoutes(), servePlatforms(), autoStartApi()],
+  plugins: [react(), denyLegacyDataRoutes(), servePlatforms(), autoStartBi360(), autoStartApi()],
   server: {
     host: "127.0.0.1",
     port: 8444,
     strictPort: true,
     // Same port the auto-started API uses, so API_PORT=3002 moves both together.
-    proxy: { "/api": `http://127.0.0.1:${Number.parseInt(process.env.API_PORT || "3001", 10)}` },
+    proxy: {
+      "/api": `http://127.0.0.1:${Number.parseInt(process.env.API_PORT || "3001", 10)}`,
+      "/platform/bi/": { target: "http://127.0.0.1:8445", changeOrigin: false },
+    },
   },
   build: {
     outDir: target,
