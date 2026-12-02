@@ -281,14 +281,27 @@ export default function App() {
       const msg = event.data as { type?: string; id?: unknown; operation?: unknown } | null
       if (!msg || typeof msg !== "object") return
       if (msg.type === "AI_NEGOCE_BRIDGE_READY") { sendState(); return }
-      // Same-origin child dashboards can navigate to a specialist without
-      // receiving the access token. Restrict the action to four known agents.
+      // Child dashboards can open a specialist or hand a grounded BI objective to AI Director.
+      // No child receives the bearer token and no ERP write is triggered by navigation.
       if (msg.type === "AI_NEGOCE_BRIDGE_OPEN_AGENT") {
-        const target = (event.data as {agent?:unknown}).agent
+        const payload = event.data as {agent?:unknown;objective?:unknown}
+        const target = payload.agent
         const allowed = ["revenue","finance","supply","strategy"]
-        if (token && typeof target === "string" && allowed.includes(target)) {
+        if (token && target === "director") {
+          if (typeof payload.objective === "string" && payload.objective.trim().length >= 5 && payload.objective.length <= 500)
+            setDirectorObjective(payload.objective.trim())
+          setPage("director")
+        } else if (token && typeof target === "string" && allowed.includes(target)) {
           setSelectedAgent(target as AgentKey)
           setPage("agent")
+        }
+        return
+      }
+      if (msg.type === "AI_NEGOCE_BRIDGE_OPEN_PLATFORM") {
+        const target = (event.data as {platform?:unknown}).platform
+        if (token && (target === "bi" || target === "ds")) {
+          setPortalTab(target)
+          setPage("platforms")
         }
         return
       }
@@ -491,7 +504,7 @@ export default function App() {
       <DecisionScenarioLab token={token} agency={agency} asOf={sharedOverview?.snapshot.asOf??""}
         from={sharedFilters.from} to={sharedFilters.to}/>
       <Card title="Accès unifié aux trois applications" action={<Pill tone={token ? "green" : "amber"}>{token ? "Session centrale ouverte" : "Session déconnectée"}</Pill>}>
-        <p className="muted-text">Même origine, même identité et même période / agence. Les cartes API partagées ont la même source, tandis que les anciens graphiques locaux BI/DS restent clairement distincts et non certifiés ERP.</p>
+        <p className="muted-text">BI 360 React, Data Science et Agentic lisent le même snapshot analytique autorisé. Les filtres agence/période et la session sont pilotés par le Command Center ; les domaines non couverts restent N/D.</p>
         {!token && <label className="aw-identity">Identité de test
           <select aria-label="Identité sandbox" value={demoIdentity} onChange={e=>setDemoIdentity(e.target.value)}>
             <option value="admin">Administrateur — créateur</option>
@@ -507,13 +520,13 @@ export default function App() {
       </Card>
       <div className="platform-tabs" role="tablist" aria-label="Choisir la plateforme">
         <button type="button" role="tab" aria-selected={portalTab === "bi"}
-          onClick={() => setPortalTab("bi")}>Data Analyse · BI</button>
+          onClick={() => setPortalTab("bi")}>BI 360 · Intelligence</button>
         <button type="button" role="tab" aria-selected={portalTab === "ds"}
           onClick={() => setPortalTab("ds")}>Data Science · Studio</button>
       </div>
       <div className="platform-frame-wrap">
         <iframe key={src} ref={iframeRef} src={src}
-          title={portalTab === "bi" ? "Data Analyse" : "Data Science"}
+          title={portalTab === "bi" ? "BI 360" : "Data Science"}
           sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
           onLoad={() => iframeRef.current?.contentWindow?.postMessage({
             type: "AI_NEGOCE_BRIDGE_STATE",

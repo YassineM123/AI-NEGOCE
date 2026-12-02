@@ -13,7 +13,7 @@ npm run agentic:dev
 
 URL: http://127.0.0.1:8444
 
-This runs the shared-origin portal independently of the existing frontend (port 8443), and also hosts Data Analyse at /platform/bi/ and Data Science at /platform/ds/. To enable the four read-only agent APIs and the shared analytics snapshot:
+This runs the shared-origin portal independently of the existing ERP frontend (port 8443), hosts the React BI 360 app at /platform/bi/ and Data Science at /platform/ds/, and starts the BI 360 dev server on an internal loopback port. To enable the four read-only agent APIs and the shared analytics snapshot:
 
 ```bash
 # terminal 1 — follow root README to configure the local-dev backend
@@ -56,12 +56,12 @@ npx playwright test --config dashboards/agentic-ai/playwright.config.ts
 
 Never claim that clicking Approve, Start or Mark as Read writes to an ERP. Real actions require authenticated server endpoints, isolation, human authorization, signed evidence and idempotency.
 
-## Les deux autres dashboards (conservés)
+## Les deux autres dashboards
 
-- [Data Analyse — HTML/CSV](../data-analysis/)
-- [Data Science — prototype HTML](../data-science/)
+- **BI 360 Enterprise** — React + TypeScript, réutilise les cartes KPI interactives et le contrat /api/v1/analytics/overview partagé.
+- [Data Science — application gouvernée](../data-science/) — interface HTML/JS avec analyses serveur.
 
-Ils restent indépendants dans leurs fichiers, mais sont aussi accessibles depuis le Command Center via un broker de session et le même snapshot BI gouverné. Les calculs CSV et les simulations locales ne sont pas encore migrés vers le backend.
+L'ancien Data Analyse HTML/CSV a été retiré du portail. BI 360, Data Science, les spécialistes Agentic et AI Director utilisent la même session parent, le même snapshot autorisé et les mêmes filtres agence/période. Les champs absents restent N/D avec justification ; aucune source CSV locale ne remplace silencieusement le snapshot. 
 
 ## AI Director et trois nouveaux spécialistes
 

@@ -10,13 +10,6 @@ const agenticPages=[
  "Décisions et approbations","Notifications","Plateformes BI / DS",
  "Connexions BI / Data Science","Historique & audit","Paramètres",
 ] as const
-const biPages=[
- ["overview","Synthese"],["direction","Vue consolidee"],["sales","Ventes & CA"],
- ["clients","Clients"],["articles","Articles"],["stock","Stock"],
- ["debts","Recouvrement"],["margin","Marges"],["cash","Encaissements"],
- ["quality","Qualite des donnees"],["coverage","Couverture"],
- ["orders","Commandes & devis"],["purchases","Achats"],["suppliers","Fournisseurs"],
-] as const
 const dsPages=[
  "home","clients","tasks","churn","affinity","forecast","inventory",
  "suppliers","production","cash","optim","quality","impact","models",
@@ -49,30 +42,35 @@ test("Agentic: every command-center page renders without uncaught errors",async(
  expect(errors,"Uncaught Agentic browser exceptions").toEqual([])
 })
 
-test("BI: all Standard pages display their actual titles and render content",async({page})=>{
+test("BI 360: every shared analytics tab renders and KPI cards remain interactive",async({page})=>{
  test.setTimeout(240_000)
  const errors=capturePageErrors(page)
  await page.goto("/")
  await page.getByRole("navigation",{name:"Navigation principale"})
   .getByRole("button",{name:"Plateformes BI / DS",exact:true}).click()
- const bi=page.frameLocator('iframe[title="Data Analyse"]')
- await expect(bi.locator("#nav")).toBeVisible()
- for(const [index,[id,title]] of biPages.entries()){
-  await test.step(`BI ${index+1}/${biPages.length}: ${title}`,async()=>{
-   const button=bi.locator(`#nav button[data-page="${id}"]`)
-   await expect(button).toBeVisible()
-   // The BI iframe sits below the command-center cards. Dispatch inside the
-   // frame so a sticky inner sidebar is not rejected as outside the parent
-   // viewport by Playwright's pointer actionability check.
-   await button.evaluate((element:HTMLElement)=>element.click())
-   await expect(button).toHaveClass(/active/)
-   await expect(bi.locator("#title")).toHaveText(title)
-   await expect(bi.locator("#content")).not.toContainText("Erreur de chargement:")
-   await expect(bi.locator("#content")).not.toContainText("Chargement...")
-   await snapshot(page,"bi",String(index+1).padStart(2,"0"))
+ await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
+ const bi=page.frameLocator('iframe[title="BI 360"]')
+ await expect(bi.locator('[data-platform-app="bi"]')).toBeVisible({timeout:45000})
+ const tabs=["Cockpit Direction","Ventes & Clients","Rentabilité","Achats & Fournisseurs","Stocks & Appro","Finances & Créances","Prévisions","Qualité & Sources"]
+ for(const [index,label] of tabs.entries()){
+  await test.step("BI 360 "+(index+1)+"/"+tabs.length+": "+label,async()=>{
+   const tab=bi.getByRole("tab",{name:label})
+   await expect(tab).toBeVisible()
+   await tab.click()
+   await expect(tab).toHaveAttribute("aria-selected","true")
+   await expect(bi.locator(".bi-shared-content")).toBeVisible()
+   await snapshot(page,"bi360",String(index+1).padStart(2,"0"))
   })
  }
- expect(errors,"Uncaught BI browser exceptions").toEqual([])
+ await bi.getByRole("tab",{name:"Cockpit Direction"}).click()
+ const first=bi.locator(".bi-kpi-insight").first()
+ await first.hover()
+ await expect(first.locator(".bi-kpi-hover-analysis")).toBeVisible()
+ await first.click()
+ await expect(bi.getByRole("dialog")).toBeVisible()
+ await page.keyboard.press("Escape")
+ await expect(bi.getByRole("dialog")).toBeHidden()
+ expect(errors,"Uncaught BI 360 browser exceptions").toEqual([])
 })
 
 test("Data Science: all sixteen navigable pages have meaningful visible output",async({page})=>{
@@ -81,6 +79,7 @@ test("Data Science: all sixteen navigable pages have meaningful visible output",
  await page.goto("/")
  await page.getByRole("navigation",{name:"Navigation principale"})
   .getByRole("button",{name:"Plateformes BI / DS",exact:true}).click()
+ await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
  await page.getByRole("tab",{name:/Data Science/}).click()
  const ds=page.frameLocator('iframe[title="Data Science"]')
  await expect(ds.locator("#app")).toBeVisible()
@@ -97,16 +96,19 @@ test("Data Science: all sixteen navigable pages have meaningful visible output",
  expect(errors,"Uncaught Data Science browser exceptions").toEqual([])
 })
 
-test("Responsive command-center, BI and Data Science preserve page navigation",async({page})=>{
+test("Responsive command-center, BI 360 and Data Science preserve navigation",async({page})=>{
  test.setTimeout(120_000)
  await page.setViewportSize({width:390,height:844})
- for(const [path,selector] of [
-  ["/",'nav[aria-label="Navigation principale"]'],
-  ["/platform/bi/","#nav"],
-  ["/platform/ds/","#app"],
- ] as const){
-  await page.goto(path)
-  await expect(page.locator(selector)).toBeAttached()
-  await expect(page.locator("body")).toBeVisible()
- }
+ await page.goto("/")
+ await expect(page.locator('nav[aria-label="Navigation principale"]')).toBeAttached()
+ await page.getByRole("button",{name:"Plateformes BI / DS",exact:true}).click()
+ await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
+ const bi=page.frameLocator('iframe[title="BI 360"]')
+ await expect(bi.locator('[data-platform-app="bi"]')).toBeVisible({timeout:45000})
+ await bi.getByRole("tab",{name:"Ventes & Clients"}).click()
+ await expect(bi.locator(".bi-shared-content")).toBeVisible()
+ await page.getByRole("tab",{name:/Data Science/}).click()
+ const ds=page.frameLocator('iframe[title="Data Science"]')
+ await expect(ds.locator("#app")).toBeAttached()
+ await expect(page.locator("body")).toBeVisible()
 })

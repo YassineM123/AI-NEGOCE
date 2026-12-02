@@ -2,24 +2,24 @@
 
 ## Architecture mise en place (sandbox)
 
-Trois applications indépendantes dans la même branche :
-- **Data Analyse** : dashboards/data-analysis/ (HTML/JS, visualisations et CSV locaux).
-- **Data Science** : dashboards/data-science/ (HTML/JS ; calculs serveur gouvernés en mode connecté, prévision pilote backtestée, simulations locales isolées en mode non connecté).
-- **Agentic AI** : dashboards/agentic-ai/ (React + Vite, 4 agents déterministes et AI Director dans server/agents/).
+Trois interfaces reliées dans la même branche :
+- **BI 360 Enterprise** : dashboards/bi-360/ (React + TypeScript, cartes KPI interactives, 8 modules).
+- **Data Science** : dashboards/data-science/ (HTML/JS ; calculs serveur gouvernés, prévisions pilotes backtestées et limites explicites).
+- **Agentic AI** : dashboards/agentic-ai/ (React + Vite, 4 spécialistes déterministes et AI Director dans server/agents/).
 
-**Point d'entrée unique** : http://127.0.0.1:8444. Le Command Center sert les deux autres interfaces sur /platform/bi/ et /platform/ds/ et utilise le proxy /api vers le backend Express localhost:3001. Le portail unifié ne publie plus les extractions CSV : BI et Data Science affichent uniquement le snapshot API PostgreSQL autorisé, ou N/D lorsqu'un domaine n'est pas disponible.
+**Point d'entrée unique** : http://127.0.0.1:8444. Le Command Center sert BI 360 sur /platform/bi/ via son serveur React interne, Data Science sur /platform/ds/ et utilise le proxy /api vers Express localhost:3001. L'ancien dashboard Data Analyse HTML/CSV est retiré du chemin applicatif et du dépôt. Le portail ne publie pas les extractions CSV : BI 360 et Data Science lisent le snapshot API autorisé, ou affichent N/D lorsqu'un domaine n'est pas disponible.
 
 Pour lancer le backend et les trois dashboards avec une seule commande :
 
     npm run dev:all
 
-Le portail démarre sur `http://127.0.0.1:8444`, lance automatiquement l'API locale sur le port `3001`, et expose Data Analyse et Data Science sous `/platform/bi/` et `/platform/ds/`.
+Le portail démarre sur `http://127.0.0.1:8444`, lance automatiquement l'API locale sur le port `3001` et le serveur BI 360 React interne sur le port loopback `8445`. BI 360 est exposé sous `/platform/bi/`, Data Science sous `/platform/ds/`.
 
 ## Session commune
 
 En développement, un seul clic « Connecter la session sandbox » crée la session locale. Le jeton reste **en mémoire dans l'application React parente** : il n'est ni stocké dans un navigateur ni transmis aux iframes.
 
-Les sous-applications BI et DS interrogent le parent par des messages strictement limités aux opérations context et overview. Le parent vérifie l'origine, la fenêtre émettrice et les permissions analytics.bi.read / analytics.ds.read avant d'appeler l'API avec son token. La déconnexion parent révoque cet accès au niveau de l'interface.
+BI 360 et Data Science interrogent le parent par des messages strictement limités aux opérations context et overview. Le parent vérifie l'origine, la fenêtre émettrice et les permissions analytics.bi.read / analytics.ds.read avant d'appeler l'API avec son token. Les iframes ne reçoivent jamais le jeton. BI 360 peut demander une navigation vers AI Director ou un spécialiste ; le parent n'accepte que les destinations autorisées. La déconnexion parent révoque l'accès au niveau de l'interface.
 
 **Ce flux de développement n'est pas du SSO production.** L'OIDC réel, les politiques CSP et une revue de sécurité des iframes restent obligatoires.
 
@@ -27,11 +27,11 @@ Les sous-applications BI et DS interrogent le parent par des messages strictemen
 
 Le sélecteur central agence + période pilote les trois applications. Périodes disponibles : T3 2026 (2026-07-01 → 2026-09-30), T4 2026 (2026-10-01 → 2026-12-31) et 2026 (2026-01-01 → 2026-12-31).
 
-Le backend fournit un snapshot versionné depuis /api/v1/analytics/overview, avec tenant, agence, dates, source et date d'arrêté. Les trois vues affichent le même snapshotId, CA HT et créances en TND à trois décimales dans leur bandeau « Snapshot partagé ».
+Le backend fournit un snapshot versionné depuis /api/v1/analytics/overview, avec tenant, agence, dates, source et date d'arrêté. Les trois vues affichent le même snapshotId, CA HT et créances en TND à trois décimales dans leur bandeau « Snapshot partagé ». Le nouveau BI 360 React récupère directement ce contrat partagé ; il ne consomme pas les anciens endpoints BI locaux sur SQLite.
 
-**Mode connecté (BI + Data Science)** : le même appel gouverné /api/v1/analytics/overview renvoie maintenant insights, un agrégat descriptif fondé sur les ventes postées TND, filtrées sur les mêmes agences et dates. Il inclut évolution mensuelle, documents uniques, clients distincts, top clients, récence, concentration, indicateur de variation entre mois clos, couverture des coûts et disponibilité des sources. Les pages BI Ventes, Direction et Clients ainsi que les pages DS Direction, Clients, Risques et Prévisions affichent ces chiffres source-backend ; les pages non calculables affichent N/D avec justification. Aucune source CSV locale n'est substituée en silence en mode connecté.
+**Mode connecté (BI + Data Science)** : le même appel gouverné /api/v1/analytics/overview renvoie maintenant insights, un agrégat descriptif fondé sur les ventes postées TND, filtrées sur les mêmes agences et dates. Il inclut évolution mensuelle, documents uniques, clients distincts, top clients, récence, concentration, indicateur de variation entre mois clos, couverture des coûts et disponibilité des sources. Les 8 modules BI 360 (Cockpit, Ventes, Rentabilité, Achats, Stocks, Finances, Prévisions et Qualité) affichent ces agrégats et modules descriptifs du même snapshot ; les domaines non calculables affichent N/D avec justification. Chaque carte KPI fournit une analyse au survol et un détail au clic. Aucune source CSV locale ni base SQLite parallèle n'est substituée en silence en mode connecté.
 
-**Limites restantes** : les simulations locales BI et Data Science restent accessibles seulement en mode non connecté. La version connectée Data Science reçoit les calculs serveur du même dataset et des mêmes filtres (portefeuille, récence, tendances, pilote CA si backtest admissible, stocks, créances et scénarios). modelServingVerified=false : aucun modèle n'est homologué en production. Les modules sans données complètes affichent N/D. Les rapports des quatre spécialistes Agentic et d'AI Director utilisent désormais les mêmes agences et les mêmes dates from/to que BI/DS. La date d'arrêté du dataset reste distincte de la période sélectionnée ; aucune série historique de stock n'est reconstruite. Les coûts par facture, échéances et PMP demeurent indisponibles sur l'extrait IAINEG. L'API repose sur les datasets injectés/sandbox, sans connecteur officiel ERP LAI.
+**Limites restantes** : les simulations locales Data Science restent accessibles seulement en mode non connecté. La version connectée Data Science reçoit les calculs serveur du même dataset et des mêmes filtres (portefeuille, récence, tendances, pilote CA si backtest admissible, stocks, créances et scénarios). modelServingVerified=false : aucun modèle n'est homologué en production. Les modules sans données complètes affichent N/D. Les rapports des quatre spécialistes Agentic et d'AI Director utilisent désormais les mêmes agences et les mêmes dates from/to que BI/DS. La date d'arrêté du dataset reste distincte de la période sélectionnée ; aucune série historique de stock n'est reconstruite. Les coûts par facture, échéances et PMP demeurent indisponibles sur l'extrait IAINEG. L'API repose sur les datasets injectés/sandbox, sans connecteur officiel ERP LAI.
 
 ## PostgreSQL commun (local-dev)
 
@@ -45,7 +45,7 @@ Depuis la racine du dépôt :
     # Configurer le sandbox local avec AUTH_MODE=local-dev et HOST=127.0.0.1
     npm run dev:all
 
-Ouvrir http://127.0.0.1:8444, choisir « Plateformes BI / DS » puis « Connecter la session sandbox ».
+Ouvrir http://127.0.0.1:8444, choisir « Plateformes BI / DS » puis « Connecter la session sandbox ». Sélectionner ensuite « BI 360 · Intelligence » ou « Data Science · Studio ».
 
 ## Validation
 

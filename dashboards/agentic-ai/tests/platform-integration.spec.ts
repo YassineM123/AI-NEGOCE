@@ -187,7 +187,7 @@ test("three apps reuse one session and reconcile exact agency/period KPI snapsho
   await page.getByRole("button", { name: "Plateformes BI / DS" }).click()
   await page.getByRole("button", { name: "Connecter la session sandbox" }).click()
   const agentic = page.locator('[data-platform-app="agentic"]')
-  const bi = page.frameLocator('iframe[title="Data Analyse"]')
+  const bi = page.frameLocator('iframe[title="BI 360"]')
   await expect(agentic.locator('[data-shared-kpi="revenue"]')).toHaveText("300.000")
   await expect(bi.locator('[data-shared-kpi="revenue"]')).toHaveText("300.000", { timeout: 30000 })
   await expect(bi.locator('[data-shared-kpi="receivables"]')).toHaveText("30.000")
@@ -254,7 +254,7 @@ test("three apps reuse one session and reconcile exact agency/period KPI snapsho
   await expect(ds.locator('[data-platform-app="ds"]')).toHaveAttribute("data-platform-snapshot", "snap-Sfax-2026-07-01")
   await expect(ds.locator('[data-ds-snapshot]')).toHaveAttribute("data-ds-snapshot","snap-Sfax-2026-07-01")
 
-  await page.getByRole("tab", { name: "Data Analyse · BI" }).click()
+  await page.getByRole("tab", { name: "BI 360 · Intelligence" }).click()
   await expect(bi.locator('[data-shared-kpi="revenue"]')).toHaveText("1100.000", { timeout: 30000 })
   await expect(agentic).toHaveAttribute("data-platform-snapshot", "snap-Sfax-2026-07-01")
   expect(sessionRequests).toBe(1) // single sign-in; frames cannot ask for their own dev token
@@ -285,32 +285,15 @@ test("three apps reuse one session and reconcile exact agency/period KPI snapsho
   await expect(bi.locator('[data-platform-app="bi"]')).toHaveCount(0)
 })
 
-test("direct BI route stays governed and never falls back to legacy CSV", async ({ page }) => {
+test("direct BI route requires the Command Center broker and never loads legacy CSV", async ({ page }) => {
   const legacyRequests: string[] = []
   page.on("request", (request) => {
     if (request.url().includes("/Database/extractions/") || request.url().includes("/data/extractions/"))
       legacyRequests.push(request.url())
   })
-
   await page.goto("/platform/bi/")
-
-  // The standalone route opens the local demo session by itself.
-  await expect(page.locator("#platformStatus")).toContainText("source partagée", { timeout: 30000 })
-  await expect(page.locator("#content")).not.toContainText("Erreur de chargement:")
-  expect(legacyRequests).toEqual([])
-
-  // Synthèse and Vue consolidée answer different questions.
-  await expect(page.getByRole("heading", { name: "Points d’attention" })).toBeVisible()
-  await page.locator('.nav-btn[data-page="direction"]').click()
-  await expect(page.getByRole("heading", { name: "Position consolidée" })).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Points d’attention" })).toHaveCount(0)
-
-  // Manual disconnect is respected and the button reconnects.
-  await page.getByRole("button", { name: "Déconnecter la démo" }).click()
-  await expect(page.locator("#content")).toContainText("Connectez la session démo")
-  await page.getByRole("button", { name: "Connecter la démo" }).click()
-  await expect(page.locator("#platformStatus")).toContainText("source partagée")
-  await expect(page.locator("#content")).not.toContainText("Erreur de chargement:")
+  await expect(page.getByRole("heading", { name: "BI 360 Enterprise" })).toBeVisible()
+  await expect(page.getByText("Ouvrez le BI 360 depuis le Command Center")).toBeVisible()
   expect(legacyRequests).toEqual([])
 })
 
@@ -325,58 +308,68 @@ test("the unified portal does not publish legacy CSV data routes", async ({ requ
   }
 })
 
-test("BI Standard comparison controls, tables and page navigation use the authorized API", async ({ page }) => {
+test("BI 360 shares the governed snapshot, supports KPI drilldowns and opens AI Director", async ({ page }) => {
+  test.setTimeout(120_000)
   const errors:string[]=[]
   page.on("pageerror",e=>errors.push(e.message))
-  const requests:URLSearchParams[]=[]
-  await page.route("**/api/v1/auth/dev-session",r=>r.fulfill({status:201,json:{token:"qa-bi-token"}}))
-  await page.route("**/api/v1/platform/context",r=>r.fulfill({json:contextFixture()}))
-  await page.route("**/api/v1/analytics/overview*",r=>{
-    expect(r.request().headers().authorization).toBe("Bearer qa-bi-token")
-    const q=new URL(r.request().url()).searchParams
-    requests.push(q)
-    return r.fulfill({json:overviewFixture(q)})
+  let sessionRequests=0
+  const analyticsRequests:URLSearchParams[]=[]
+  const legacyRequests:string[]=[]
+  page.on("request",request=>{
+    if(request.url().includes("/api/v1/bi/360/")) legacyRequests.push(request.url())
   })
-  await page.goto("/platform/bi/")
-  await expect(page.locator("#biComparison form")).toBeVisible()
-  await page.locator('[name="aagency"]').selectOption("Sfax")
-  await page.locator('[name="bagency"]').selectOption("Tunis Centre")
-  await page.getByRole("button",{name:"Comparer",exact:true}).click()
-  await expect(page.locator(".bi-compare-kpi").first()).toBeVisible()
-  expect(requests.some(q=>q.get("agency")==="Sfax")).toBe(true)
-  expect(requests.some(q=>q.get("agency")==="Tunis Centre")).toBe(true)
-  await page.locator('[data-bi-card="margin"]').click()
-  await expect(page.locator("[data-bi-metric]")).toHaveValue("margin")
-  const dl=page.waitForEvent("download")
-  await page.getByRole("button",{name:"Exporter le comparatif (CSV)"}).click()
-  expect((await dl).suggestedFilename()).toBe("comparatif-overview.csv")
-  await page.getByRole("button",{name:"Inverser A/B"}).click()
-  await expect(page.locator('[name="aagency"]')).toHaveValue("Tunis Centre")
-  await expect(page.locator(".bi-compare-kpi").first()).toBeVisible()
-  await page.getByRole("button",{name:"Même arrêté"}).click()
-  await expect(page.locator('[name="ato"]')).toHaveValue("2026-10-31")
-  await expect(page.locator(".bi-compare-kpi").first()).toBeVisible()
-  await page.getByRole("button",{name:"Réinitialiser"}).click()
-  await expect(page.locator(".bi-compare-kpi")).toHaveCount(0)
-  for(const id of ["direction","sales","clients","articles","margin","orders","debts","cash","purchases","suppliers","stock","quality","coverage"]){
-    await page.locator('#nav [data-page="'+id+'"]').click()
-    await expect(page.locator('#nav [data-page="'+id+'"]')).toHaveAttribute("aria-current","page")
-    await expect(page.locator("#content")).toHaveAttribute("aria-busy","false")
-    await expect(page.locator("#content")).not.toContainText("Erreur de chargement:")
-  }
-  await page.locator('#nav [data-page="direction"]').click()
-  const search=page.getByRole("searchbox",{name:"Rechercher dans le tableau"}).first()
-  await search.fill("aucune-correspondance")
-  await expect(page.locator(".bi-table-count").first()).toContainText("0 /")
-  await page.getByRole("button",{name:"Effacer",exact:true}).first().click()
-  await expect(page.locator(".bi-table-count").first()).not.toContainText("0 /")
-  await page.locator(".bi-sort").first().click()
-  await expect(page.locator("th[aria-sort]").first()).toHaveAttribute("aria-sort","ascending")
-  await page.locator(".bi-row-detail").first().click()
-  await expect(page.locator("#drawer")).toHaveAttribute("aria-hidden","false")
-  await page.keyboard.press("Escape")
-  await expect(page.locator("#drawer")).toHaveAttribute("aria-hidden","true")
-  await page.getByRole("button",{name:"Actualiser BI"}).click()
-  await expect(page.locator("#content")).toHaveAttribute("aria-busy","false")
+  await page.route("**/api/v1/auth/dev-session",route=>{
+    sessionRequests++
+    return route.fulfill({status:201,json:{token:"qa-bi-token"}})
+  })
+  await page.route("**/api/v1/platform/context",route=>route.fulfill({json:contextFixture()}))
+  await page.route("**/api/v1/analytics/overview?*",route=>{
+    expect(route.request().headers().authorization).toBe("Bearer qa-bi-token")
+    const query=new URL(route.request().url()).searchParams
+    analyticsRequests.push(new URLSearchParams(query))
+    return route.fulfill({json:overviewFixture(query)})
+  })
+  await page.goto("/")
+  await page.getByRole("button",{name:"Plateformes BI / DS"}).click()
+  await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
+  const bi=page.frameLocator('iframe[title="BI 360"]')
+  await expect(bi.locator('[data-platform-app="bi"]')).toBeVisible()
+  await expect(bi.getByRole("heading",{name:"BI 360 Enterprise"})).toBeVisible()
+  await expect(bi.locator('[data-shared-kpi="revenue"]')).toHaveText("300.000")
+  await expect(bi.locator('[data-shared-kpi="receivables"]')).toHaveText("30.000")
+  await expect(bi.locator('[data-insights-snapshot]')).toHaveAttribute("data-insights-snapshot","snap-all-2026-10-01")
+
+  const firstKpi=bi.locator(".bi-kpi-insight").first()
+  await firstKpi.hover()
+  await expect(firstKpi.locator(".bi-kpi-hover-analysis")).toBeVisible()
+  await firstKpi.click()
+  const dialog=bi.getByRole("dialog")
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("heading",{name:"Calcul de l’indicateur"})).toBeVisible()
+  await expect(dialog.getByRole("heading",{name:"Comparaison"})).toBeVisible()
+  await dialog.getByRole("button",{name:"Fermer le détail KPI"}).click()
+  await expect(dialog).toBeHidden()
+
+  await bi.getByRole("tab",{name:"Ventes & Clients"}).click()
+  await expect(bi.getByText("Client QA")).toBeVisible()
+  await bi.getByRole("button",{name:"Sources & statut"}).click()
+  await expect(bi.getByRole("heading",{name:"Provenance du snapshot API partagé"})).toBeVisible()
+  await bi.locator("#closeDrawer").click()
+  const download=page.waitForEvent("download")
+  await bi.getByRole("button",{name:"Exporter rapport & preuves"}).click()
+  expect((await download).suggestedFilename()).toBe("ai-negoce-bi-snap-all-2026-10-01.json")
+
+  await page.getByRole("combobox",{name:"Agence"}).selectOption("Sfax")
+  await expect(bi.locator('[data-shared-kpi="revenue"]')).toHaveText("100.000")
+  await expect(bi.locator('[data-platform-app="bi"]')).toHaveAttribute("data-platform-snapshot","snap-Sfax-2026-10-01")
+  await page.getByRole("combobox",{name:"Période"}).selectOption("T3 2026")
+  await expect(bi.locator('[data-shared-kpi="revenue"]')).toHaveText("1100.000")
+  await expect(bi.locator('[data-insights-snapshot]')).toHaveAttribute("data-insights-snapshot","snap-Sfax-2026-07-01")
+
+  await bi.getByRole("button",{name:"Analyser avec AI Director"}).click()
+  await expect(page.locator("#director-objective")).toContainText("Analyser les performances BI 360")
+  expect(sessionRequests).toBe(1)
+  expect(analyticsRequests.some(q=>q.get("agency")==="Sfax"&&q.get("from")==="2026-07-01"&&q.get("to")==="2026-09-30")).toBe(true)
+  expect(legacyRequests).toEqual([])
   expect(errors).toEqual([])
 })
