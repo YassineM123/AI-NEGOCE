@@ -1,0 +1,47 @@
+name: BI 360 KPI interactions
+
+on:
+  push:
+    branches: [feature/ai-negoce-complete-demo]
+    paths:
+      - "src/features/bi-360/**"
+      - "tests/e2e/app.spec.ts"
+      - ".github/workflows/bi-kpi-interactions.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kpi-interactions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Prepare deterministic ERP test data
+        run: |
+          npm run dataset:generate
+          npm run db:seed
+      - name: TypeScript validation
+        run: npm run typecheck
+      - name: Install Chromium
+        run: npx playwright install --with-deps chrome
+      - name: Test every BI 360 KPI hover and click interaction
+        run: npx playwright test tests/e2e/app.spec.ts --project=desktop --grep "every BI 360 KPI"
+      - name: Production build
+        run: npm run build
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bi-360-kpi-interaction-evidence
+          path: |
+            test-results/
+            reports/evidence/playwright_adhoc.json
+          if-no-files-found: warn
+          retention-days: 14
