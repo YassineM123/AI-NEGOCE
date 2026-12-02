@@ -16,6 +16,9 @@ jobs:
           test -f dist-agentic/index.html
           test -f dist-agentic/platform/bi/index.html
           test -f dist-agentic/platform/ds/index.html
-          test -d dist-agentic/data/extractions
+          test -f dist-agentic/platform/bi/assets/index-*.js
+          test ! -d dist-agentic/data/extractions
+          test ! -d dist-agentic/Database/extractions
+          test ! -d dashboards/data-analysis
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --config dashboards/agentic-ai/playwright.config.ts
