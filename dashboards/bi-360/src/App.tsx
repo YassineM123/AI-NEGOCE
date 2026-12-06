@@ -1,18 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
+import { comparisonText, previousRange, compatibleSnapshots, metricDefinitions, metricValue, } from "./comparison"
 import { analyticsOverviewSchema, type AnalyticsOverview } from "../../../shared/contracts/analytics-platform"
 import { KpiInsightCard, type KpiInsightDetail, type KpiInsightSeriesPoint } from "../../../src/features/bi-360/KpiInsightCard"
 
 type SharedFilters = { agency: string; from: string; to: string }
 type PortalState = { connected: boolean; filters: SharedFilters; revision: number }
-type Tab = "cockpit" | "sales" | "margin" | "purchases" | "stock" | "finance" | "forecast" | "quality"
+type Tab = "cockpit" | "sales" | "clients" | "articles" | "margin" | "orders" | "purchases" | "suppliers" | "stock" | "finance" | "cash" | "forecast" | "quality" | "coverage" | "catalog"
 type PendingRequest = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number }
 type ModuleData = Record<string, unknown> & { status?: string; reason?: string }
 const DEFAULT_FILTERS: SharedFilters = { agency: "all", from: "2026-10-01", to: "2026-12-31" }
-const TABS: Array<{ id: Tab; label: string }> = [
-  { id: "cockpit", label: "Cockpit Direction" }, { id: "sales", label: "Ventes & Clients" },
-  { id: "margin", label: "Rentabilité" }, { id: "purchases", label: "Achats & Fournisseurs" },
-  { id: "stock", label: "Stocks & Appro" }, { id: "finance", label: "Finances & Créances" },
-  { id: "forecast", label: "Prévisions" }, { id: "quality", label: "Qualité & Sources" },
+const TABS: Array<{ id: Tab; label: string; group: string }> = [
+  { id: "cockpit", label: "Cockpit Direction", group: "Pilotage" },
+  { id: "sales", label: "Ventes & Clients", group: "Analyse commerciale" },
+  { id: "clients", label: "Clients", group: "Analyse commerciale" },
+  { id: "articles", label: "Articles & familles", group: "Analyse commerciale" },
+  { id: "margin", label: "Rentabilité", group: "Analyse commerciale" },
+  { id: "orders", label: "Commandes & devis", group: "Analyse commerciale" },
+  { id: "finance", label: "Finances & Créances", group: "Finance" },
+  { id: "cash", label: "Encaissements", group: "Finance" },
+  { id: "purchases", label: "Achats & Fournisseurs", group: "Approvisionnement" },
+  { id: "suppliers", label: "Fournisseurs", group: "Approvisionnement" },
+  { id: "stock", label: "Stocks & Appro", group: "Approvisionnement" },
+  { id: "forecast", label: "Prévisions", group: "Analyse complémentaire" },
+  { id: "quality", label: "Qualité & Sources", group: "Validation" },
+  { id: "coverage", label: "Couverture", group: "Validation" },
+  { id: "catalog", label: "Catalogue des KPI", group: "Validation" },
 ]
 const AGENTS = [
   { id: "revenue", label: "Revenue Growth", description: "Clients, ventes et opportunités" },
@@ -74,13 +86,20 @@ export default function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [activeTab, setActiveTab] = useState<Tab>("cockpit")
+  const [query, setQuery] = useState("")
+  const [tableQuery, setTableQuery] = useState("")
+  const [comparisonDates, setComparisonDates] = useState(() => previousRange(DEFAULT_FILTERS.from, DEFAULT_FILTERS.to))
+  const [comparison, setComparison] = useState<{ aId: string; b: AnalyticsOverview; from: string; to: string } | null>(null)
+  const [compareBusy, setCompareBusy] = useState(false)
+  const [compareError, setCompareError] = useState("")
+  const comparisonSequence = useRef(0)
   const [sourceOpen, setSourceOpen] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const pending = useRef(new Map<string, PendingRequest>())
   const requestCounter = useRef(0)
   const requestRevision = useRef(0)
 
-  const requestParent = useCallback((operation: "overview"): Promise<unknown> => {
+  const requestParent = useCallback((operation: "overview", filters?: SharedFilters): Promise<unknown> => {
     if (!embedded || !portal.connected) return Promise.reject(new Error("Connectez la session centrale du Command Center."))
     const id = "req-" + (++requestCounter.current)
     return new Promise((resolve, reject) => {
@@ -89,7 +108,7 @@ export default function App() {
         reject(new Error("La source analytique commune ne répond pas."))
       }, 15000)
       pending.current.set(id, { resolve, reject, timer })
-      window.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation }, window.location.origin)
+      window.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation, ...(filters ? { filters } : {}) }, window.location.origin)
     })
   }, [embedded, portal.connected])
 
@@ -148,12 +167,45 @@ export default function App() {
       .finally(() => { if (currentRequest === requestRevision.current) setLoading(false) })
   }, [embedded, portal.connected, portal.revision, portal.filters, refresh, requestParent])
 
+  useEffect(() => {
+    comparisonSequence.current++
+    setComparison(null); setCompareBusy(false); setCompareError("")
+    setComparisonDates(previousRange(portal.filters.from, portal.filters.to))
+  }, [portal.revision, portal.filters.agency, portal.filters.from, portal.filters.to, portal.connected, refresh])
+  const compareOverview = overview && comparison?.aId === overview.snapshotId && compatibleSnapshots(overview, comparison.b) ? comparison.b : null
+  const applyComparison = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!overview || loading || !portal.connected) return
+    const { from, to } = comparisonDates
+    if (!from || !to || from > to || to > overview.snapshot.asOf) {
+      setCompareError("Choisissez une période B valide, au plus tard à la date d’arrêté de la source.")
+      return
+    }
+    const sequence = ++comparisonSequence.current
+    setCompareBusy(true); setCompareError(""); setComparison(null)
+    try {
+      const raw = await requestParent("overview", { agency: portal.filters.agency, from, to })
+      if (sequence !== comparisonSequence.current) return
+      const parsed = analyticsOverviewSchema.safeParse(raw)
+      if (!parsed.success || !compatibleSnapshots(overview, parsed.data)) {
+        throw new Error("Les deux périodes ne proviennent pas de la même révision autorisée. Actualisez la vue.")
+      }
+      setComparison({ aId: overview.snapshotId, b: parsed.data, from, to })
+    } catch (reason) {
+      if (sequence === comparisonSequence.current) setCompareError(reason instanceof Error ? reason.message : "Comparaison indisponible.")
+    } finally {
+      if (sequence === comparisonSequence.current) setCompareBusy(false)
+    }
+  }
+  const navigateTab = (tab: Tab) => { setActiveTab(tab); setTableQuery(""); setQuery("") }
+  const matching = (values: Array<string | number>) => values.join(" ").toLocaleLowerCase("fr").includes(tableQuery.trim().toLocaleLowerCase("fr"))
   const insights = overview?.insights
   const bi = overview?.bi.data
   const ds = overview?.dataScience.analysis
   const source = overview?.snapshot.source ?? "API analytique commune"
   const period = dateRange(portal.filters)
   const modules = insights?.modules as unknown as Record<string, unknown> | undefined
+  const articles = asModule(modules?.articles)
   const purchases = asModule(modules?.purchases)
   const margin = asModule(modules?.margin)
   const stock = asModule(modules?.stock)
@@ -179,7 +231,9 @@ export default function App() {
   const card = (title: string, value: string, formula: string, analysis: string,
     details: KpiInsightDetail[] = [], series: KpiInsightSeriesPoint[] = [], comparison?: string | null) => (
     <MetricCard key={title} title={title} value={value} formula={formula} analysis={analysis}
-      details={[...detailsBase, ...details]} series={series} comparison={comparison} period={period} source={source} />
+      details={[...detailsBase, ...details, ...(compareOverview ? [{ label: "Snapshot B", value: compareOverview.snapshotId }, {label:"Période B",value:comparisonDates.from+" → "+comparisonDates.to}] : [])]} series={series}
+      comparison={compareOverview && overview ? comparisonText(title, overview, compareOverview) : comparison}
+      subtitle={compareOverview && overview ? comparisonText(title, overview, compareOverview) : undefined} period={period} source={source} />
   )
   const unavailable = (title: string, reason: string) =>
     card(title, "N/D", "Non calculable avec les champs actuellement disponibles.",
@@ -189,6 +243,8 @@ export default function App() {
     label: item.month, value: item.revenue, formattedValue: money(item.revenue),
   }))
   const topCustomers = insights?.topCustomers ?? []
+  const articleRows = moduleArray<{ id: string; label: string; family: string; revenue: number; quantity: number | null; documents: number; marginPercent: number | null }>(articles, "topProducts")
+  const cashMonths = moduleArray<{month:string;amount:number;count:number}>(cash,"months")
   const totalSalesRows = insights?.summary.salesRows ?? 0
   const knownCostRows = insights?.coverage.costKnownRows ?? 0
   const missingCostRows = insights?.coverage.costMissingRows ?? bi?.missingCostRecords ?? 0
@@ -214,6 +270,7 @@ export default function App() {
       reportType: "AI_NEGOCE_BI_360_SHARED_SNAPSHOT", readOnly: true, erpWrites: 0,
       contractVersion: overview.contractVersion, snapshotId: overview.snapshotId, generatedAt: overview.generatedAt,
       scope: overview.scope, snapshot: overview.snapshot, filters: overview.bi.data.filters,
+      ...(compareOverview ? { comparison: { snapshotId: compareOverview.snapshotId, filters: compareOverview.bi.data.filters, bi: compareOverview.bi.data, insights: compareOverview.insights??null } } : {}),
       bi: overview.bi.data, insights: overview.insights ?? null,
       dataScience: overview.dataScience.analysis ?? null, warnings: overview.warnings,
     }, null, 2)
@@ -273,7 +330,7 @@ export default function App() {
       </div>
       <div className="bi-shared-two-columns">
         <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Évolution du chiffre d'affaires</h2><span>12 derniers mois · TND</span></div><TrendChart months={insights?.months??[]} /></section>
-        <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Principaux clients</h2><span>Ventes postées nettes HT</span></div><CustomerTable customers={topCustomers.slice(0,5)} /></section>
+        <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Principaux clients</h2><span>Ventes postées nettes HT</span></div><CustomerTable customers={topCustomers.filter(row=>matching([row.id,row.name])).slice(0,5)} /></section>
       </div>
     </>
   )
@@ -288,7 +345,7 @@ export default function App() {
       </div>
       <div className="bi-shared-two-columns">
         <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Historique mensuel</h2><span>Source analytique commune</span></div><TrendChart months={insights?.months??[]} /></section>
-        <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Classement clients</h2><span>Top 10</span></div><CustomerTable customers={topCustomers} /></section>
+        <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Classement clients</h2><span>Top 10</span></div><CustomerTable customers={topCustomers.filter(row=>matching([row.id,row.name]))} /></section>
       </div>
     </>
   )
@@ -307,7 +364,7 @@ export default function App() {
       </div>
       {marginObserved?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Marge par famille</h2><span>Coûts connus uniquement</span></div>
         <div className="bi-shared-table-wrap"><table><thead><tr><th>Famille</th><th>CA HT</th><th>Marge calculée</th><th>Taux</th><th>Coûts manquants</th></tr></thead><tbody>
-          {marginFamilies.map((row)=><tr key={row.family}><td>{row.family}</td><td>{money(row.revenue)}</td><td>{money(row.margin)}</td><td>{percent(row.marginPercent)}</td><td>{integer(row.missingCostRows)}</td></tr>)}
+          {marginFamilies.filter(row=>matching([row.family])).map((row)=><tr key={row.family}><td>{row.family}</td><td>{money(row.revenue)}</td><td>{money(row.margin)}</td><td>{percent(row.marginPercent)}</td><td>{integer(row.missingCostRows)}</td></tr>)}
         </tbody></table></div></section>:null}
     </>
   )
@@ -324,7 +381,7 @@ export default function App() {
       </div>
       {purchaseObserved?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Principaux fournisseurs</h2><span>Factures reliées</span></div>
         <div className="bi-shared-table-wrap"><table><thead><tr><th>Fournisseur</th><th>Montant</th><th>Documents</th><th>Part</th></tr></thead><tbody>
-          {purchaseSuppliers.slice(0,10).map((row)=><tr key={row.id}><td>{row.label}</td><td>{money(row.amount)}</td><td>{integer(row.documents)}</td><td>{percent(row.sharePercent)}</td></tr>)}
+          {purchaseSuppliers.filter(row=>matching([row.id,row.label])).slice(0,10).map((row)=><tr key={row.id}><td>{row.label}</td><td>{money(row.amount)}</td><td>{integer(row.documents)}</td><td>{percent(row.sharePercent)}</td></tr>)}
         </tbody></table></div></section>:<p className="bi-shared-notice">{purchaseReason}</p>}
     </>
   )
@@ -340,7 +397,7 @@ export default function App() {
       </div>
       {stockObserved?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Références à réapprovisionner</h2><span>Stock inférieur au seuil source</span></div>
         <div className="bi-shared-table-wrap"><table><thead><tr><th>Référence</th><th>Produit</th><th>Agence</th><th>Stock</th><th>Seuil</th></tr></thead><tbody>
-          {stockBelow.slice(0,12).map((row)=><tr key={row.reference+row.agency}><td>{row.reference}</td><td>{row.product}</td><td>{row.agency}</td><td>{integer(row.quantity)}</td><td>{integer(row.reorderPoint)}</td></tr>)}
+          {stockBelow.filter(row=>matching([row.reference,row.product,row.agency])).slice(0,12).map((row)=><tr key={row.reference+row.agency}><td>{row.reference}</td><td>{row.product}</td><td>{row.agency}</td><td>{integer(row.quantity)}</td><td>{integer(row.reorderPoint)}</td></tr>)}
         </tbody></table></div></section>:<p className="bi-shared-notice">{stockReason}</p>}
     </>
   )
@@ -357,7 +414,7 @@ export default function App() {
       </div>
       {receivablesObserved?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Balance âgée</h2><span>Échéances à la date d'arrêté</span></div>
         <div className="bi-shared-table-wrap"><table><thead><tr><th>Tranche</th><th>Montant</th><th>Documents</th></tr></thead><tbody>
-          {debtBuckets.map((row)=><tr key={row.label}><td>{row.label}</td><td>{money(row.amount)}</td><td>{integer(row.documents)}</td></tr>)}
+          {debtBuckets.filter(row=>matching([row.label])).map((row)=><tr key={row.label}><td>{row.label}</td><td>{money(row.amount)}</td><td>{integer(row.documents)}</td></tr>)}
         </tbody></table></div></section>:<p className="bi-shared-notice">{financeReason}</p>}
     </>
   )
@@ -405,10 +462,62 @@ export default function App() {
       </section>
     </>
   )
+  const renderClients = () => <>
+    <div className="bi-shared-kpi-grid">
+      {card("Clients actifs",integer(insights?.summary.customerCount),"Clients distincts ayant acheté sur la période.","Données autorisées du journal de ventes.")}
+      {card("Concentration Top 5",percent(insights?.summary.topFiveSharePercent),"Part du CA HT des cinq principaux clients.","Le classement ne représente pas toute la base client.")}
+      {card("Panier moyen HT",money(insights?.summary.documentCount && bi ? bi.revenue/insights.summary.documentCount : null),"CA HT / nombre de factures distinctes.","Montants TND de la période autorisée.")}
+    </div>
+    <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Classement clients</h2><span>Extrait du classement fourni par l’API</span></div>
+      <CustomerTable customers={topCustomers.filter(row=>matching([row.id,row.name]))}/></section>
+  </>
+  const renderArticles = () => <>
+    <div className="bi-shared-kpi-grid">
+      {articles?.status==="observed"?card("Articles distincts",integer(moduleNumber(articles,"productCount")),"Nombre de produits distincts dans les ventes postées.","La liste ci-dessous est limitée au classement fourni par l’API."):unavailable("Articles distincts",articles?.reason??"Source articles indisponible.")}
+    </div>
+    {articles?.status==="observed"?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Principaux articles</h2><span>Top 15 · données autorisées</span></div>
+      <div className="bi-shared-table-wrap"><table><thead><tr><th>Article</th><th>Famille</th><th>CA HT</th><th>Quantité</th><th>Factures</th><th>Taux de marge</th></tr></thead><tbody>
+        {articleRows.filter(row=>matching([row.id,row.label,row.family])).map(row=><tr key={row.id}><td>{row.label}</td><td>{row.family}</td><td>{money(row.revenue)}</td><td>{row.quantity??"N/D"}</td><td>{integer(row.documents)}</td><td>{percent(row.marginPercent)}</td></tr>)}
+      </tbody></table></div></section>:null}
+  </>
+  const renderOrders = () => <section className="bi-shared-panel">
+    <div className="bi-shared-panel-heading"><h2>Commandes & devis</h2><span>Source non disponible</span></div>
+    <p className="bi-shared-notice">Le flux devis et commandes clients reliés aux factures n’est pas fourni par le contrat analytique actuel. Aucun taux de conversion n’est calculé. Données nécessaires : identifiants, dates, statuts, montants et liens vers les factures.</p>
+  </section>
+  const renderCash = () => <>
+    <div className="bi-shared-kpi-grid">
+      {cashObserved?card("Encaissements enregistrés",money(moduleNumber(cash,"total")),"Somme des encaissements clients documentés.","Ne constitue pas une preuve de rapprochement bancaire."):unavailable("Encaissements enregistrés",cash?.reason??"Historique indisponible.")}
+      {cashObserved?card("Nombre d’encaissements",integer(moduleNumber(cash,"count")),"Nombre d’événements d’encaissement documentés.","Sur la période sélectionnée."):unavailable("Nombre d’encaissements","Historique indisponible.")}
+    </div>
+    <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Encaissements mensuels</h2><span>TND · source documentée</span></div>
+      {cashMonths.length?<div className="bi-shared-table-wrap"><table><thead><tr><th>Mois</th><th>Montant</th><th>Événements</th></tr></thead><tbody>{cashMonths.filter(row=>matching([row.month])).map(row=><tr key={row.month}><td>{row.month}</td><td>{money(row.amount)}</td><td>{integer(row.count)}</td></tr>)}</tbody></table></div>:<p className="bi-shared-notice">Aucune série exploitable.</p>}
+    </section>
+  </>
+  const renderSuppliers = () => <>
+    {renderPurchases()}
+    <p className="bi-shared-notice">Le délai commande–facture n’est pas un délai de livraison. OTIF et taux de réception restent N/D tant que les réceptions physiques ne sont pas disponibles.</p>
+  </>
+  const renderCoverage = () => <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Couverture des sources</h2><span>Snapshot partagé</span></div>
+    <div className="bi-shared-table-wrap"><table><thead><tr><th>Domaine</th><th>Statut</th><th>Limite</th></tr></thead><tbody>
+    {Object.entries(modules??{}).map(([key,val])=>{const module=asModule(val);return <tr key={key}><td>{key}</td><td>{module?.status??"N/D"}</td><td>{module?.reason??"Voir les définitions et la provenance."}</td></tr>})}
+    </tbody></table></div>
+    <p className="bi-shared-notice">Source : {source}. Rapprochement ERP LAI non homologué. Aucune donnée embarquée ni import CSV local dans cette version gouvernée.</p>
+  </section>
+  const renderCatalog = () => <section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Catalogue des KPI comparables</h2><span>Définitions et unités</span></div>
+    <div className="bi-shared-table-wrap"><table><thead><tr><th>Indicateur</th><th>Unité</th><th>Valeur A</th><th>Valeur B</th></tr></thead><tbody>
+      {metricDefinitions.filter(m=>matching([m.title,m.unit])).map(m=><tr key={m.title}><td>{m.title}</td><td>{m.unit}</td><td>{overview?metricValue(m,overview):"N/D"}</td><td>{compareOverview?metricValue(m,compareOverview):"N/D"}</td></tr>)}
+    </tbody></table></div></section>
   const renderActiveTab = () => {
     switch (activeTab) {
       case "cockpit": return renderCockpit()
       case "sales": return renderSales()
+      case "clients": return renderClients()
+      case "articles": return renderArticles()
+      case "orders": return renderOrders()
+      case "cash": return renderCash()
+      case "suppliers": return renderSuppliers()
+      case "coverage": return renderCoverage()
+      case "catalog": return renderCatalog()
       case "margin": return renderMargin()
       case "purchases": return renderPurchases()
       case "stock": return renderStock()
@@ -450,10 +559,31 @@ export default function App() {
     </section>
     {loading?<div className="bi-shared-loading" role="status">Chargement du snapshot analytique commun…</div>:null}
     {error?<div className="bi-shared-error" role="alert">{error}</div>:null}
-    {overview?<><nav className="bi-shared-tabs" role="tablist" aria-label="Modules BI 360">
-      {TABS.map((tab)=><button key={tab.id} type="button" role="tab" aria-selected={activeTab===tab.id}
-        className={activeTab===tab.id?"active":""} onClick={()=>setActiveTab(tab.id)}>{tab.label}</button>)}
-    </nav><section className="bi-shared-content" role="tabpanel" aria-label={TABS.find((tab)=>tab.id===activeTab)?.label}>{renderActiveTab()}</section>
+    {overview?<><div className="bi-v6-workspace"><aside className="bi-v6-sidebar"><div className="bi-v6-brand">Modules d’analyse <small>BI Standard · V6</small></div>
+      <label className="bi-v6-search">Rechercher un module<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Ventes, articles, stock…"/></label>
+      <nav className="bi-shared-tabs" role="tablist" aria-label="Modules BI 360" aria-orientation="vertical">
+      {TABS.filter(tab=>tab.label.toLocaleLowerCase("fr").includes(query.toLocaleLowerCase("fr"))).map((tab,index,items)=><React.Fragment key={tab.id}>
+        {(index===0||items[index-1].group!==tab.group)&&<span className="bi-v6-group">{tab.group}</span>}
+        <button type="button" role="tab" aria-selected={activeTab===tab.id} className={activeTab===tab.id?"active":""} onClick={()=>navigateTab(tab.id)}>{tab.label}</button>
+      </React.Fragment>)}
+      </nav></aside><div className="bi-v6-main">
+      <section className="bi-shared-panel bi-v6-compare" aria-label="Comparaison A / B">
+        <div className="bi-shared-panel-heading"><h2>Comparaison A / B</h2><span>Agence commune : {portal.filters.agency}</span></div>
+        <p className="bi-v6-scope">A · {period} (filtres du portail) · B · période indépendante, même agence</p>
+        <form onSubmit={applyComparison} className="bi-v6-controls">
+          <label>Début B<input aria-label="Début B" type="date" required value={comparisonDates.from} onChange={e=>{comparisonSequence.current++;setCompareBusy(false);setComparisonDates(v=>({...v,from:e.target.value}));setComparison(null)}}/></label>
+          <label>Fin B<input aria-label="Fin B" type="date" required value={comparisonDates.to} onChange={e=>{comparisonSequence.current++;setCompareBusy(false);setComparisonDates(v=>({...v,to:e.target.value}));setComparison(null)}}/></label>
+          <button type="submit" className="bi-shared-button" disabled={compareBusy||loading}>{compareBusy?"Comparaison…":"Appliquer la comparaison"}</button>
+          <button type="button" className="bi-shared-button bi-shared-button-secondary" disabled={compareBusy} onClick={()=>{setComparisonDates(previousRange(portal.filters.from,portal.filters.to));setComparison(null);setCompareError("")}}>Période précédente</button>
+          <button type="button" className="bi-shared-button bi-shared-button-secondary" disabled={compareBusy} onClick={()=>{setComparison(null);setCompareError("")}}>Effacer B</button>
+        </form>
+        {compareError?<p role="alert" className="bi-shared-error">{compareError}</p>:null}
+        {compareOverview?<p role="status" className="bi-v6-scope" data-comparison-snapshot={compareOverview.snapshotId}>Comparaison active · B : {comparisonDates.from} → {comparisonDates.to} · snapshot {compareOverview.snapshotId}. Les écarts portent sur les périodes choisies, non normalisées.</p>:null}
+      </section>
+      <div className="bi-v6-pagehead"><h2>{TABS.find(tab=>tab.id===activeTab)?.label}</h2><label>Filtrer les données affichées<input type="search" value={tableQuery} onChange={e=>setTableQuery(e.target.value)} placeholder="Client, article, référence…"/></label></div>
+      <section className="bi-shared-content" role="tabpanel" aria-label={TABS.find((tab)=>tab.id===activeTab)?.label}>{renderActiveTab()}</section>
+      {compareOverview&&overview&&["cockpit","sales","clients"].includes(activeTab)?<section className="bi-shared-panel"><div className="bi-shared-panel-heading"><h2>Évolution comparée du CA</h2><span>Deux périodes autorisées · TND</span></div><div className="bi-shared-two-columns"><div><h3>Période A</h3><TrendChart months={overview.insights?.months??[]}/></div><div><h3>Période B</h3><TrendChart months={compareOverview.insights?.months??[]}/></div></div></section>:null}
+      </div></div>
     <section className="bi-shared-agent-panel"><div><strong>Agents connectés</strong><p>Les agents et AI Director lisent les mêmes filtres et le même snapshot. Les propositions restent en lecture seule.</p></div>
       <div className="bi-shared-agent-actions">{AGENTS.map((agent)=><button key={agent.id} type="button" onClick={()=>openAgent(agent.id)} title={agent.description}>{agent.label}</button>)}
         <button type="button" onClick={()=>openAgent("director","Synthétiser les constats BI 360 et Data Science sur la période sélectionnée.")}>AI Director</button>
