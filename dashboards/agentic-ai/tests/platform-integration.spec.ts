@@ -344,7 +344,7 @@ test("BI 360 shares the governed snapshot, supports KPI drilldowns and opens AI 
   await bi.getByRole("button",{name:"Appliquer la comparaison"}).click()
   await expect(bi.locator("[data-comparison-snapshot]")).toHaveAttribute("data-comparison-snapshot","snap-all-2026-07-01")
   await expect(bi.locator(".bi-kpi-insight").first()).toContainText("B :")
-  expect(analyticsRequests.some(q=>q.get("agency")==="all"&&q.get("from")==="2026-07-01"&&q.get("to")==="2026-09-30")).toBe(true)
+  expect(analyticsRequests.some(q=>q.get("agency")===null&&q.get("from")==="2026-07-01"&&q.get("to")==="2026-09-30")).toBe(true)
   await bi.getByRole("button",{name:"Effacer B"}).click()
   await expect(bi.locator("[data-comparison-snapshot]")).toHaveCount(0)
 
