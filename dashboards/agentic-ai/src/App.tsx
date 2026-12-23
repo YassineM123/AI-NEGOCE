@@ -96,10 +96,19 @@ function MiniChart({ values = [36, 51, 47, 64, 62, 78, 72, 91] }: { values?: num
   return <div className="mini-chart"><div className="chart-caption"><b>Évolution observée / illustrative</b><Pill tone="gray">DÉMO</Pill></div><svg viewBox="0 0 460 180" role="img" aria-label="Courbe illustrative du chiffre d'affaires"><path className="chart-grid" d="M24 35H440M24 80H440M24 125H440M24 155H440" /><polyline points={pts} fill="none" stroke="#0c5be9" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />{values.map((n, i) => <circle key={i} cx={24 + i * 410 / Math.max(1, values.length - 1)} cy={155 - n * 1.2} r="4" fill="white" stroke="#0c5be9" strokeWidth="2.5" />)}</svg><div className="chart-labels"><span>Période N-1</span><span>Période N</span></div></div>
 }
 
+type PortalTab = "bi" | "ds" | "biv6"
+const isPlatformTab = (value: unknown): value is PortalTab => value === "bi" || value === "ds" || value === "biv6"
+// Every embedded platform reads the same PostgreSQL snapshot through the bridge below.
+const PLATFORM_FRAMES: Record<PortalTab, { src: string; title: string }> = {
+  bi: { src: "/platform/bi/", title: "BI 360" },
+  ds: { src: "/platform/ds/", title: "Data Science" },
+  biv6: { src: "/platform/bi-v6/", title: "BI Standard V6" },
+}
+
 export default function App() {
   const openPlatform = new URLSearchParams(window.location.search).get("openPlatform")
-  const initialPlatform: "bi" | "ds" = openPlatform === "ds" ? "ds" : "bi"
-  const [page, setPage] = useState<Page>(openPlatform === "bi" || openPlatform === "ds" ? "platforms" : "overview")
+  const initialPlatform: PortalTab = isPlatformTab(openPlatform) ? openPlatform : "bi"
+  const [page, setPage] = useState<Page>(isPlatformTab(openPlatform) ? "platforms" : "overview")
   const [selectedAgent, setSelectedAgent] = useState<AgentKey>("revenue")
   const [missions, setMissions] = useState<Mission[]>(initialMissions)
   const [decisions, setDecisions] = useState<Decision[]>(initialDecisions)
@@ -110,7 +119,7 @@ export default function App() {
   const [agency, setAgency] = useState("all")
   const [period, setPeriod] = useState("T4 2026")
   const [refreshSeq, setRefreshSeq] = useState(0)
-  const [portalTab, setPortalTab] = useState<"bi" | "ds">(initialPlatform)
+  const [portalTab, setPortalTab] = useState<PortalTab>(initialPlatform)
   const [sharedOverview, setSharedOverview] = useState<AnalyticsOverview | null>(null)
   const [sharedError, setSharedError] = useState("")
   const snapshotsSeen = useRef<Record<string,string>>({})
@@ -152,7 +161,7 @@ export default function App() {
   const [notificationRules, setNotificationRules] = useState({ alerts: true, approvals: true, summary: false })
 
   useEffect(() => {
-    if (openPlatform === "bi" || openPlatform === "ds") {
+    if (isPlatformTab(openPlatform)) {
       window.history.replaceState({}, "", window.location.pathname)
     }
   }, [openPlatform])
@@ -306,7 +315,7 @@ export default function App() {
       }
       if (msg.type === "AI_NEGOCE_BRIDGE_OPEN_PLATFORM") {
         const target = (event.data as {platform?:unknown}).platform
-        if (token && (target === "bi" || target === "ds")) {
+        if (token && isPlatformTab(target)) {
           setPortalTab(target)
           setPage("platforms")
         }
@@ -321,14 +330,14 @@ export default function App() {
         void fetchPlatformContext(token).then((data) => reply(data))
           .catch(() => reply(null, "Contexte non autorisé"))
       } else if (msg.operation === "overview") {
-        const required = portalTab === "bi" ? "analytics.bi.read" : "analytics.ds.read"
+        const required = portalTab === "ds" ? "analytics.ds.read" : "analytics.bi.read"
         void fetchPlatformContext(token).then((context) => {
           if (!context.permissions.includes(required)) throw new Error("Permission de plateforme absente")
-          // Independent comparative requests are available only to the BI iframe.
+          // Independent ranges are available only to the BI iframes (BI 360 comparisons, BI V6 month history).
           // The server still enforces tenant and agency scope; never send tokens to the iframe.
           const rawFilters = (event.data as { filters?: unknown }).filters
           if (rawFilters !== undefined) {
-            if (portalTab !== "bi" || !rawFilters || typeof rawFilters !== "object") throw new Error("Comparaison réservée à BI")
+            if (portalTab === "ds" || !rawFilters || typeof rawFilters !== "object") throw new Error("Comparaison réservée à BI")
             const f = rawFilters as Partial<SharedFilters>
             if (typeof f.agency !== "string" || !f.agency || f.agency.length > 80 ||
                 typeof f.from !== "string" || typeof f.to !== "string" ||
@@ -503,7 +512,7 @@ export default function App() {
     </section>
   }
   function platformsPage() {
-    const src = portalTab === "bi" ? "/platform/bi/" : "/platform/ds/"
+    const src = PLATFORM_FRAMES[portalTab].src
     return <>
       <UnifiedExperience overview={sharedOverview} agency={agency}
         from={sharedFilters.from} to={sharedFilters.to} connected={Boolean(token)}
@@ -530,10 +539,12 @@ export default function App() {
           onClick={() => setPortalTab("bi")}>BI 360 · Intelligence</button>
         <button type="button" role="tab" aria-selected={portalTab === "ds"}
           onClick={() => setPortalTab("ds")}>Data Science · Studio</button>
+        <button type="button" role="tab" aria-selected={portalTab === "biv6"}
+          onClick={() => setPortalTab("biv6")}>BI Standard V6</button>
       </div>
       <div className="platform-frame-wrap">
         <iframe key={src} ref={iframeRef} src={src}
-          title={portalTab === "bi" ? "BI 360" : "Data Science"}
+          title={PLATFORM_FRAMES[portalTab].title}
           sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
           onLoad={() => iframeRef.current?.contentWindow?.postMessage({
             type: "AI_NEGOCE_BRIDGE_STATE",

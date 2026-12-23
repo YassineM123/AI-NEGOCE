@@ -300,6 +300,12 @@ test("direct BI route opens the replacement BI 360 inside the Command Center", a
   expect(legacyRequests).toEqual([])
 })
 
+test("BI 360 opened on its internal dev port lands in the Command Center instead of looping", async ({ page, baseURL }) => {
+  await page.goto(`http://127.0.0.1:${process.env.BI360_PORT || "8461"}/platform/bi/`)
+  await expect(page.locator('iframe[title="BI 360"]')).toBeAttached()
+  expect(new URL(page.url()).origin).toBe(baseURL)
+})
+
 test("the unified portal does not publish legacy CSV data routes", async ({ request }) => {
   for (const url of [
     "/Database/extractions/ventes/journal_ventes_2026_demo.csv",

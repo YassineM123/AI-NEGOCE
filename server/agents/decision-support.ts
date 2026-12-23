@@ -83,10 +83,16 @@ export function proposeTransferCandidates(data:Dataset,scope:AgencyScope,period:
   for(const x of rows)counter.set(key(x.reference,x.agency),(counter.get(key(x.reference,x.agency))??0)+1)
   const valid=rows.filter(x=>counter.get(key(x.reference,x.agency))===1)
   const shortage=valid.filter(x=>x.quantity<x.reorderPoint)
+  // Surplus positions indexed by SKU once (in `valid` order, so ties sort as before): scanning
+  // every position for each shortage was quadratic and blocked the API for seconds.
+  const surplusBySku=new Map<string,typeof valid>()
+  for(const x of valid)if(x.quantity>x.reorderPoint){
+    const list=surplusBySku.get(x.reference)
+    if(list)list.push(x);else surplusBySku.set(x.reference,[x])
+  }
   const options=[]
   for(const recipient of shortage){
-    const possible=valid.filter(x=>x.reference===recipient.reference&&x.agency!==recipient.agency &&
-      x.quantity>x.reorderPoint)
+    const possible=(surplusBySku.get(recipient.reference)??[]).filter(x=>x.agency!==recipient.agency)
       .sort((a,b)=>(b.quantity-b.reorderPoint)-(a.quantity-a.reorderPoint))
     const source=possible[0]
     if(!source)continue

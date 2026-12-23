@@ -128,11 +128,53 @@ function autoStartBi360(): Plugin {
       const cli = path.resolve(repoRoot, "node_modules/vite/bin/vite.js")
       const config = path.resolve(repoRoot, "dashboards/bi-360/vite.config.ts")
       child = spawn(process.execPath, [cli, "--config", config, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
-        cwd: repoRoot, stdio: "inherit", env: process.env,
+        // BI 360 opened directly on its internal port must redirect to this portal, not to its own origin.
+        cwd: repoRoot, stdio: "inherit", env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
       })
       child.on("error", (error) => server.config.logger.error("[bi360] " + error.message))
       child.on("exit", (code) => {
         if (code) server.config.logger.error("[bi360] exited with code " + code)
+        child = null
+      })
+      server.httpServer?.once("close", stop)
+    },
+  }
+}
+// BI Standard V6 (React): embedded in the portal and fed by the same shared PostgreSQL snapshot as BI 360, through the session bridge.
+function autoStartBiV6(): Plugin {
+  let child: ChildProcess | null = null
+  const port = Number.parseInt(process.env.BI_V6_PORT || "8462", 10)
+  const appDir = path.resolve(repoRoot, "dashboards/bi-standard-v6")
+  const portInUse = () => new Promise<boolean>((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1" })
+    socket.once("connect", () => { socket.destroy(); resolve(true) })
+    socket.once("error", () => resolve(false))
+  })
+  const stop = () => {
+    if (child && !child.killed) child.kill()
+    child = null
+  }
+  return {
+    name: "agentic-auto-start-bi-v6",
+    apply: "serve",
+    async configureServer(server) {
+      if (process.env.AUTO_START_BI_V6 === "false") return
+      const cli = path.resolve(appDir, "node_modules/vite/bin/vite.js")
+      if (!fs.existsSync(cli)) {
+        server.config.logger.warn("[bi-v6] Dependencies missing: run `npm --prefix dashboards/bi-standard-v6 install`. BI V6 skipped.")
+        return
+      }
+      if (await portInUse()) {
+        server.config.logger.info(`[bi-v6] Port ${port} already in use; assuming BI V6 is running`)
+        return
+      }
+      child = spawn(process.execPath, [cli, "--base", "/platform/bi-v6/", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
+        // Opened directly on its internal port, V6 redirects to this portal to get the shared session.
+        cwd: appDir, stdio: "inherit", env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
+      })
+      child.on("error", (error) => server.config.logger.error("[bi-v6] " + error.message))
+      child.on("exit", (code) => {
+        if (code) server.config.logger.error("[bi-v6] exited with code " + code)
         child = null
       })
       server.httpServer?.once("close", stop)
@@ -172,7 +214,7 @@ function autoStartApi(): Plugin {
 }
 export default defineConfig({
   root,
-  plugins: [react(), denyLegacyDataRoutes(), servePlatforms(), autoStartBi360(), autoStartApi()],
+  plugins: [react(), denyLegacyDataRoutes(), servePlatforms(), autoStartBi360(), autoStartBiV6(), autoStartApi()],
   server: {
     host: "127.0.0.1",
     port: 8444,
@@ -181,6 +223,7 @@ export default defineConfig({
     proxy: {
       "/api": `http://127.0.0.1:${Number.parseInt(process.env.API_PORT || "3001", 10)}`,
       "/platform/bi/": { target: `http://127.0.0.1:${Number.parseInt(process.env.BI360_PORT || "8461", 10)}`, changeOrigin: false },
+      "/platform/bi-v6/": { target: `http://127.0.0.1:${Number.parseInt(process.env.BI_V6_PORT || "8462", 10)}`, changeOrigin: false },
     },
   },
   build: {

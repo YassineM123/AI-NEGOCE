@@ -77,7 +77,8 @@ export default function App() {
   useEffect(() => {
     if (embedded || redirecting.current) return
     redirecting.current = true
-    const destination = new URL("/", window.location.origin)
+    // On its internal dev port (8461) the portal is another origin: redirect there, not to ourselves.
+    const destination = new URL("/", import.meta.env.VITE_PORTAL_ORIGIN || window.location.origin)
     destination.searchParams.set("openPlatform", "bi")
     window.location.replace(destination.toString())
   }, [embedded])
