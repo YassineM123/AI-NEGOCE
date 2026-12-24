@@ -1,5 +1,18 @@
 # AI-NEGOCE Intelligence Suite
 
+AI extension for an ERP, developed at ZEN Groupe. It brings an AI copilot, business intelligence and smart OCR into one interface connected to a secured API.
+
+**Status:** in progress. External integrations stay disabled until they are configured and verified.
+
+| Part | Technologies |
+| --- | --- |
+| Frontend | React, TypeScript, Vite |
+| API | Node.js, Express |
+| Database | PostgreSQL |
+| Security | OIDC/JWT, server-side permissions, audit log |
+
+## Documentation (français)
+
 Interface React conservée et reliée à une API Express sécurisée. La fondation V1 inclut OIDC/JWT, permissions serveur, périmètres agence, PostgreSQL, audit, conversations persistantes et adaptateurs OCR/ERP. Les intégrations externes restent désactivées tant qu’elles ne sont pas configurées et vérifiées.
 
 ## Démarrage local
