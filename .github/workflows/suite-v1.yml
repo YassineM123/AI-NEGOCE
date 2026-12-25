@@ -1,0 +1,27 @@
+name: Intelligence Suite V1
+on:
+  push:
+    branches: [feature/intelligence-suite-v1-unified]
+  pull_request:
+    paths:
+      - 'dashboards/agentic-ai/**'
+      - 'dashboards/data-science/**'
+      - 'dashboards/unified-suite/**'
+      - 'package.json'
+      - '.github/workflows/suite-v1.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run suite:test
+      - run: node --check dashboards/unified-suite/prototype/app.js
+      - run: npm run agentic:typecheck
+      - run: npm run agentic:build

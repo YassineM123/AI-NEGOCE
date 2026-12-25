@@ -13,6 +13,10 @@ import {
   type SpecialistAgent, type DirectorReport,
 } from "./api"
 import UnifiedExperience from "./UnifiedExperience"
+import { SuiteHeader, SuiteSidebar, DsTabs } from "./suite/SuiteNavigation"
+import ComparisonWorkspace from "./suite/analytics/ComparisonWorkspace"
+import type { BiView, DsView, SuiteModule } from "./suite/navigation"
+import "./suite/suite.css"
 import DecisionScenarioLab from "./DecisionScenarioLab"
 import SpecialistDecisionSupport from "./SpecialistDecisionSupport"
 import DecisionIntelligencePanel from "./DecisionIntelligencePanel"
@@ -109,6 +113,11 @@ export default function App() {
   const openPlatform = new URLSearchParams(window.location.search).get("openPlatform")
   const initialPlatform: PortalTab = isPlatformTab(openPlatform) ? openPlatform : "bi"
   const [page, setPage] = useState<Page>(isPlatformTab(openPlatform) ? "platforms" : "overview")
+  const suiteMode = /^\/suite(?:\/|$)/.test(window.location.pathname)
+  const [suiteModule, setSuiteModule] = useState<SuiteModule>("bi")
+  const [biView, setBiView] = useState<BiView>("summary")
+  const [dsView, setDsView] = useState<DsView>("home")
+  const [legacyBi, setLegacyBi] = useState(false)
   const [selectedAgent, setSelectedAgent] = useState<AgentKey>("revenue")
   const [missions, setMissions] = useState<Mission[]>(initialMissions)
   const [decisions, setDecisions] = useState<Decision[]>(initialDecisions)
@@ -306,8 +315,10 @@ export default function App() {
         if (token && target === "director") {
           if (typeof payload.objective === "string" && payload.objective.trim().length >= 5 && payload.objective.length <= 500)
             setDirectorObjective(payload.objective.trim())
+          if (suiteMode) setSuiteModule("agent")
           setPage("director")
         } else if (token && typeof target === "string" && allowed.includes(target)) {
+          if (suiteMode) setSuiteModule("agent")
           setSelectedAgent(target as AgentKey)
           setPage("agent")
         }
@@ -316,6 +327,7 @@ export default function App() {
       if (msg.type === "AI_NEGOCE_BRIDGE_OPEN_PLATFORM") {
         const target = (event.data as {platform?:unknown}).platform
         if (token && isPlatformTab(target)) {
+          if (suiteMode) { setSuiteModule(target === "ds" ? "ds" : "bi"); setLegacyBi(target !== "ds") }
           setPortalTab(target)
           setPage("platforms")
         }
@@ -355,7 +367,7 @@ export default function App() {
     window.addEventListener("message", handleMessage)
     sendState()
     return () => window.removeEventListener("message", handleMessage)
-  }, [token, sharedFilters, page, portalTab, refreshSeq])
+  }, [token, sharedFilters, page, portalTab, refreshSeq, suiteMode, suiteModule, legacyBi])
 
   const activeMission = missions.find((item) => item.id === missionId) ?? missions[0]
   const activeDecision = decisions.find((item) => item.id === decisionId) ?? decisions[0]
@@ -371,6 +383,7 @@ export default function App() {
   const sampleImpact = "—"
 
   const navigate = (dest: Page, agent?: AgentKey) => {
+    if (suiteMode) setSuiteModule("agent")
     if (agent) setSelectedAgent(agent)
     setPage(dest)
     setNotificationOpen(false)
@@ -945,6 +958,24 @@ export default function App() {
     </>
   }
 
+  const switchSuiteModule = (next: SuiteModule) => {
+    setSuiteModule(next)
+    setLegacyBi(false)
+    if (next === "ds") { setPortalTab("ds"); setPage("platforms") }
+    else if (next === "agent") setPage("overview")
+    else setPortalTab("bi")
+  }
+  const openLegacyBi = () => { setSuiteModule("bi"); setLegacyBi(true); setPortalTab("biv6"); setPage("platforms") }
+  const openDsView = (view: DsView) => {
+    setDsView(view)
+    setPortalTab("ds")
+    // The existing same-origin DS dashboard owns its own page state.
+    // Navigate using its existing validated data-nav buttons without exposing the token.
+    iframeRef.current?.contentDocument?.querySelector<HTMLElement>('nav [data-nav="' + view + '"]')?.click()
+  }
+  const suiteNav = (common: boolean) => navigation.filter(item =>
+    common ? ["connections","audit","settings"].includes(item.page) : !["platforms","connections","audit","settings"].includes(item.page)
+  ).map(item => <button key={item.page} type="button" className={"nav-link " + (suiteModule === "agent" && (page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span></button>)
   const title = page === "overview" ? "Centre de commandement — Agentic AI" : page === "missions" ? "Centre de missions" : page === "agents" ? "Mes agents" : page === "director" ? "AI Director — Orchestration centrale" : page === "decisions" ? "Décisions et approbations" : page === "notifications" ? "Notifications automatiques" : page === "connections" ? "Connexions BI / Data Science" : page === "platforms" ? "Plateformes — BI et Data Science" : page === "audit" ? "Historique & audit" : page === "settings" ? "Paramètres" : byAgent(selectedAgent).name + " Agent"
   const subtitle = page === "overview" ? "Orchestration des agents IA, suivi des missions, décisions et impact business sur l'ERP."
     : page === "missions" ? "Suivez les missions de l'ensemble des agents et contrôlez les étapes de validation."
@@ -957,15 +988,25 @@ export default function App() {
     : page === "audit" ? "Traçabilité de l'activité, des décisions et des opérations."
     : page === "settings" ? "Personnalisez les préférences et supervisez la configuration." : ""
 
-  return <div className="app-shell">
+  return <div className={suiteMode ? "suite-shell" : "app-shell"}>
+    {suiteMode && <SuiteHeader module={suiteModule} onModule={switchSuiteModule} connected={Boolean(token)} onConnect={connectSandbox} onDisconnect={disconnectSandbox} identity={demoIdentity} onIdentity={setDemoIdentity} busy={backendStatus==="loading"}/>}
     <aside className="sidebar">
+      {suiteMode ? <SuiteSidebar module={suiteModule} biView={biView} dsView={dsView} onBi={view=>{setBiView(view);setLegacyBi(false)}} onDs={openDsView} onLegacy={openLegacyBi} legacy={legacyBi} agentNavigation={suiteNav(false)} commonNavigation={suiteNav(true)}/> : <>
       <div className="brand"><div className="brand-mark"><Icon name="layers" size={27}/></div><div><strong>AI-NÉGOCE</strong><span>Intelligence Suite</span></div></div><p className="brand-sub">ERP & Agentic AI Enterprise</p>
       <nav aria-label="Navigation principale">{navigation.map((item) => <button key={item.page} type="button" aria-label={item.label} className={"nav-link " + ((page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span>{item.page === "decisions" && pendingDecisions.length > 0 && <em>{pendingDecisions.length}</em>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-rule" /><b>Plateformes</b><div className="sidebar-system"><i className="system-dot amber"/>ERP LAI <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>BI 360 <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Science <span>à connecter</span></div></div>
+      </>}
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="header-filter"><label>Entreprise : <b>AI-NÉGOCE Distribution</b><Icon name="down" size={15}/></label><label>Agence : <select aria-label="Agence" value={agency} onChange={(e) => {setAgency(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option value="all">Toutes les agences</option>{["Tunis Centre", "Sfax", "Sousse", "Bizerte", "Nabeul", "Non ventilée (extraction)"].map((a) => <option key={a} value={a}>{a}</option>)}</select></label><label>Période : <select aria-label="Période" value={period} onChange={(e) => {setPeriod(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option>T4 2026</option><option>T3 2026</option><option>2026</option></select></label></div><div className="topbar-right"><button aria-label="Notifications" className="bell-button" onClick={() => token ? navigate("notifications") : setNotificationOpen((p) => !p)}><Icon name="bell" size={21}/>{!token && unread > 0 && <i/>}</button><div className="user-avatar">AD</div><div className="user-info"><b>Administrateur</b><span>Environnement démo</span></div><Icon name="down" size={15}/></div></header>
       <main className="main-content">
+        {suiteMode && suiteModule === "bi" && !legacyBi ? <ComparisonWorkspace view={biView} onView={setBiView} token={token} platform={platform} initial={sharedFilters} refresh={refreshSeq} onConnect={connectSandbox} onLegacy={openLegacyBi}/> :
+         suiteMode && suiteModule === "ds" ? <>
+          <DsTabs view={dsView} onView={openDsView}/>
+          <div className="platform-frame-wrap"><iframe ref={iframeRef} src="/platform/ds/" title="Data Science"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+            onLoad={()=>{iframeRef.current?.contentWindow?.postMessage({type:"AI_NEGOCE_BRIDGE_STATE",revision:bridgeVersion.current,connected:Boolean(token),filters:sharedFilters},window.location.origin);openDsView(dsView)}}/></div>
+         </> : <>
         {page !== "agent" && <div className="page-heading"><div><div className="breadcrumb">AI-NÉGOCE / AGENTIC INTELLIGENCE</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions"><Action light icon="refresh" onClick={() => { if (token) { setRefreshSeq((n) => n + 1); setToast("Actualisation de la session et des rapports en cours."); } else setToast("Connectez la session centrale pour actualiser."); }}>Rafraîchir</Action>{(page === "overview" || page === "missions" || page === "director") && <Action icon="play" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Lancer une mission</Action>}</div></div>}
         <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. Le chat LLM exige une clé modèle réelle. Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>
         {sharedSnapshotPanel()}
@@ -989,6 +1030,7 @@ export default function App() {
           : page === "platforms" ? platformsPage()
           : page === "connections" ? connectionsPage()
           : page === "audit" ? auditPage() : settingsPage()}
+        </>}
       </main>
     </div>
     {notificationOpen && !token && <div className="notifications-popover"><div className="popover-head"><b>Notifications ({unread})</b><button aria-label="Fermer" className="icon-button" onClick={() => setNotificationOpen(false)}><Icon name="close"/></button></div>{alerts.map((n) => <button type="button" key={n.id} className={"popover-notice " + (!n.seen ? "unread" : "")} onClick={() => readAlert(n)}><span className={"alert-marker marker-" + priorityTone[n.priority]}><Icon name="bell" size={17}/></span><span><b>{n.title}</b><small>{n.detail}</small><em>{n.timestamp}</em></span></button>)}</div>}

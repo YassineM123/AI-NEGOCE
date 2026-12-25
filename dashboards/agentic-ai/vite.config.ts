@@ -18,6 +18,7 @@ const staticRoutes = [
   { prefix: "/platform/ds/", directory: path.resolve(repoRoot, "dashboards/data-science") },
   // Only the 100%-fictional "Maquettes" scenarios; real/pseudonymized extractions stay blocked.
   { prefix: "/platform/bi-demo/", directory: path.resolve(repoRoot, "Database/extractions/demonstration") },
+  { prefix: "/platform/suite-preview/", directory: path.resolve(repoRoot, "dashboards/unified-suite/prototype") },
 ] as const
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -70,6 +71,7 @@ function servePlatforms(): Plugin {
       for (const item of [
         { src: staticRoutes[0].directory, dest: "platform/ds" },
         { src: staticRoutes[1].directory, dest: "platform/bi-demo" },
+        { src: staticRoutes[2].directory, dest: "platform/suite-preview" },
       ]) {
         const dest = path.resolve(target, item.dest)
         mkdirSync(path.dirname(dest), { recursive: true })

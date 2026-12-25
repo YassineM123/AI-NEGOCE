@@ -41,7 +41,9 @@
     "demo:database:audit": "tsx scripts/audit-demo-database.ts",
     "analytics:seed": "tsx --env-file-if-exists=.env scripts/seed-analytics-database.ts",
     "analytics:demo:change": "tsx --env-file-if-exists=.env scripts/demo-analytics-revision.ts",
-    "analytics:demo:live": "tsx --env-file-if-exists=.env scripts/live-synthetic-demo.ts"
+    "analytics:demo:live": "tsx --env-file-if-exists=.env scripts/live-synthetic-demo.ts",
+    "suite:dev": "npm run agentic:dev -- --open /suite",
+    "suite:test": "node --test dashboards/agentic-ai/src/suite/analytics/model.test.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",

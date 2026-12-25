@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI-NÉGOCE — Maquette fictive isolée</title><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head><body><header class="preview-notice">Maquette isolée — données fictives, aucune connexion ERP, aucun agent réel.</header><div id="negoce-suite-bi-comparison">
+
+<div class="window">
+<header class="top">
+ <div class="brand"><div class="logo">N</div><div><div class="brand-name">AI-NÉGOCE</div><div class="brand-sub">Intelligence Suite · V1</div></div></div>
+ <nav class="module-nav" aria-label="Modules principaux">
+  <button type="button" data-module="bi" aria-pressed="true"><span class="ico"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i></span>Data Analytics</button>
+  <button type="button" data-module="ds" aria-pressed="false"><span class="ico"><i data-lucide="chart-line" aria-hidden="true"></i></span>Data Science</button>
+  <button type="button" data-module="agent" aria-pressed="false"><span class="ico"><i data-lucide="workflow" aria-hidden="true"></i></span>Agentic AI</button>
+ </nav>
+ <div class="top-tools">
+  <button type="button" class="top-btn" data-open="map" aria-label="Rechercher et ouvrir toutes les fonctions"><span class="ico"><i data-lucide="layout-grid" aria-hidden="true"></i></span><span>Fonctions</span></button>
+  <button type="button" class="top-btn" data-open="actions:notifications" aria-label="Notifications"><span class="ico"><i data-lucide="bell" aria-hidden="true"></i></span></button>
+  <button type="button" class="top-btn" data-open="settings:accounts" aria-label="Profil utilisateur"><span class="avatar">AD</span></button>
+ </div>
+</header>
+<div class="workspace">
+ <aside class="side">
+  <div class="tenant"><span class="tenant-mark"><i data-lucide="building-2" aria-hidden="true"></i></span><div><b>Société de démo</b><small>Environnement de test</small></div></div>
+  <div class="side-section" data-el="section">Pilotage</div>
+  <nav class="side-nav" data-el="nav" aria-label="Pages du module"></nav>
+  <div class="side-section">Outils communs</div>
+  <nav class="side-nav tools" data-el="tools" aria-label="Outils et administration"></nav>
+  <div class="side-footer"><div class="side-status"><span class="status-dot"></span>Mode démonstration</div>AI-NÉGOCE · Version 1.0</div>
+ </aside>
+ <main class="main">
+  <div class="context">
+   <div class="crumb"><span data-el="crumb">Data Analytics</span><span> / </span><b data-el="crumbpage">Activité &amp; finances</b></div>
+   <div class="context-right"><span class="demo">Données fictives</span><select class="select" data-el="period" aria-label="Période du tableau de bord"><option value="dec">Décembre 2026</option><option value="nov">Novembre 2026</option></select></div>
+  </div>
+  <div class="mainpad">
+   <div class="head"><div><h1 data-el="title"></h1><div class="subtext" data-el="subtitle"></div></div><div class="actions" data-el="headeractions"></div></div>
+   <nav class="localtabs" data-el="tabs" role="tablist" aria-label="Détails du module"></nav>
+   <div data-el="content" aria-live="polite"></div>
+   <div class="foot"><span data-el="footnote">Montants en dinars tunisiens · Jeu de données fictif</span><span>AI-NÉGOCE Intelligence Suite</span></div>
+  </div>
+ </main>
+</div>
+</div>
+<div class="overlay" data-el="overlay" aria-hidden="true">
+ <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="negoce-unified-dialog">
+  <div class="dlghead"><h2 id="negoce-unified-dialog" data-el="dlgtitle">Détail</h2><button class="close" type="button" data-do="close" aria-label="Fermer"><i data-lucide="x" aria-hidden="true"></i></button></div>
+  <div class="dlgbody" data-el="dlgbody"></div>
+  <div class="dlgfoot" data-el="dlgfoot"></div>
+ </section>
+</div>
+
+</div>
+</body></html>
