@@ -1047,7 +1047,7 @@ export default function App() {
           </section>}
 
         {page === "overview" ? overview()
-          : page === "actions" ? (token ? <ActionCenter key={token} token={token} agency={agency} role={platform?.principal.role??"unknown"} userId={platform?.principal.id??""}
+          : page === "actions" ? (token ? <ActionCenter token={token} agency={agency} role={platform?.principal.role??"unknown"} userId={platform?.principal.id??""}
             canConfigure={platform?.principal.role==="admin"&&(platform.principal.agencies==="*"||platform.principal.agencies.includes("*"))} refresh={refreshSeq}/> : <Card title="Centre d’actions"><p>Connectez la session sandbox pour consulter les alertes et dossiers persistants.</p><Action onClick={connectSandbox}>Connecter sandbox</Action></Card>)
           : page === "missions" ? (token ? <AdvancedMissions token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to}/> : missionsPage())
           : page === "agents" ? agentsPage()

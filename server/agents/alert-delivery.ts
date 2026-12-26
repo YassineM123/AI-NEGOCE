@@ -16,11 +16,11 @@ function route(env:Env,org:string,agency:string,channel:AlertChannel):{url:strin
     const secret=env[prefix+"_TOKEN"]
     if(!secret||secret.length<16)return null
     const routes:unknown=JSON.parse(env.AGENTIC_ALERT_ROUTES_JSON||"{}")
-    if(!routes||typeof routes!=="object"||Array.isArray(routes)||!Object.hasOwn(routes,org))return null
+    if(!routes||typeof routes!=="object"||Array.isArray(routes)||!Object.prototype.hasOwnProperty.call(routes,org))return null
     const tenant=(routes as Record<string,unknown>)[org]
-    if(!tenant||typeof tenant!=="object"||Array.isArray(tenant)||!Object.hasOwn(tenant,agency))return null
+    if(!tenant||typeof tenant!=="object"||Array.isArray(tenant)||!Object.prototype.hasOwnProperty.call(tenant,agency))return null
     const branch=(tenant as Record<string,unknown>)[agency]
-    if(!branch||typeof branch!=="object"||Array.isArray(branch)||!Object.hasOwn(branch,channel))return null
+    if(!branch||typeof branch!=="object"||Array.isArray(branch)||!Object.prototype.hasOwnProperty.call(branch,channel))return null
     const recipient=(branch as Record<string,unknown>)[channel]
     if(typeof recipient!=="string"||recipient.length>254||
       !(channel==="email"?/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient):/^\+[1-9]\d{7,14}$/.test(recipient)))return null
