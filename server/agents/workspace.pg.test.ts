@@ -5,6 +5,7 @@ import { Pool } from "pg"
 import { beforeAll, afterAll, describe, expect, it } from "vitest"
 import { PostgresStore } from "../store.js"
 import { AgenticWorkspace } from "./workspace.js"
+import { defaultDataset } from "../services.js"
 
 const url=process.env.TEST_DATABASE_URL
 const schema="agentic_"+crypto.randomBytes(6).toString("hex")
@@ -80,6 +81,38 @@ describe.skipIf(!url)("Agentic PostgreSQL durability, locks and RLS",()=>{
       expect(await s.listApprovals("agent-org-b",reviewer)).toEqual([])
     }finally{await store.close()}
   })
+  it("P2 reporting survives reconnect and competing scheduler workers cannot duplicate a slot",async()=>{
+    const a=new PostgresStore(scoped()),b=new PostgresStore(scoped())
+    const first=new AgenticWorkspace(a),second=new AgenticWorkspace(b)
+    const org="agent-org-a",other="agent-org-b"
+    const d=defaultDataset(),data={...d,
+      sales:[{...d.sales[0],agency:"Sfax",date:"2026-12-25",revenue:123.456,cost:null}],
+      metadata:{...d.metadata,asOf:"2026-12-25",source:"QA P2 PostgreSQL"}}
+    try{
+      await a.forTenant(org).recordUser({id:adminActor.id,displayName:"Test admin",role:"admin",agencies:["*"]})
+      expect((await a.forTenant(org).listSeenUsers()).some(u=>u.id===adminActor.id)).toBe(true)
+      expect(await a.forTenant(other).listSeenUsers()).toEqual([])
+      await a.forTenant(org).audit({actorId:adminActor.id,action:"report.qa",resourceType:"reporting",resourceId:"test"})
+      expect((await a.forTenant(org).listRecentAudit()).some(e=>e.action==="report.qa")).toBe(true)
+      expect(await a.forTenant(other).listRecentAudit()).toEqual([])
+      await first.saveReportSchedule(org,adminActor,{title:"Daily PG",agency:"Sfax",sections:["sales"],cadence:"daily",enabled:true,emailEnabled:true})
+      const runs=await Promise.all([first.runDueReports(org,data,"2026-12-26T08:00:00Z"),second.runDueReports(org,data,"2026-12-26T08:00:00Z")])
+      expect(runs.reduce((n,v)=>n+v,0)).toBe(1)
+      const deliveries=await Promise.all([first.claimReportEmails(org,"2026-12-26T08:01:00Z"),second.claimReportEmails(org,"2026-12-26T08:01:00Z")])
+      expect(deliveries.flat()).toHaveLength(1)
+      expect(await second.listReports(other,adminActor)).toEqual([])
+    }finally{await Promise.all([a.close(),b.close()])}
+    const c=new PostgresStore(scoped())
+    try{
+      const third=new AgenticWorkspace(c),reports=await third.listReports(org,adminActor)
+      expect(reports).toHaveLength(1)
+      expect(reports[0].sections[0].metrics[0].value).toBe(123.456)
+      expect(reports[0].email?.status).toBe("sending")
+      expect(await third.listReports(org,reviewer)).toEqual([])
+      expect(await third.claimReportEmails(org,"2026-12-26T08:05:00Z")).toEqual([])
+      expect((await third.getReport(org,adminActor,reports[0].id)).email?.status).toBe("unknown")
+    }finally{await c.close()}
+  })
   it("RLS prevents direct cross-organization access even under the application role",async()=>{
     const pool=new Pool({connectionString:scoped()})
     const client=await pool.connect()
@@ -93,3 +126,4 @@ describe.skipIf(!url)("Agentic PostgreSQL durability, locks and RLS",()=>{
     }finally{client.release();await pool.end()}
   })
 })
+
