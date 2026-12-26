@@ -7,7 +7,7 @@ import {
   type DecisionState, type Mission, type MissionState, type Priority,
 } from "./data"
 import {
-  createLocalDemoSession, createReinvestigation, fetchPlatformContext, fetchRevenueGrowth,
+  createLocalDemoSession, createReinvestigation, createDataScienceMission, type DataScienceSelection, fetchPlatformContext, fetchRevenueGrowth,
   fetchSpecialistReport, fetchDirectorReport, fetchSharedOverview,
   type PlatformContext, type AnalyticsOverview, type SharedFilters, type RevenueResult, type SpecialistReport,
   type SpecialistAgent, type DirectorReport,
@@ -363,6 +363,27 @@ export default function App() {
           return fetchSharedOverview(token, sharedFilters)
         }).then((data) => reply(data))
           .catch(() => reply(null, "Snapshot non autorisé ou indisponible"))
+      } else if (msg.operation === "ds_handoff") {
+        if(portalTab!=="ds"||!(suiteMode?suiteModule==="ds":page==="platforms")){reply(null,"Source Data Science requise");return}
+        const payload=(event.data as {payload?:unknown}).payload as {snapshotId?:unknown;selection?:Partial<DataScienceSelection>}|undefined
+        const selection=payload?.selection
+        if(typeof payload?.snapshotId!=="string"||!/^[a-f0-9]{24}$/.test(payload.snapshotId)||
+          !selection||!["stock","cash","customer","affinity","profit","supplier","purchase_price","forecast"].includes(selection.kind??"")||
+          typeof selection.agency!=="string"||!selection.agency||selection.agency==="all"||selection.agency.length>80||
+          !Array.isArray(selection.keys)||selection.keys.length<1||selection.keys.length>4||
+          selection.keys.some(k=>typeof k!=="string"||!k||k.length>250)){
+          reply(null,"Sélection Data Science invalide");return
+        }
+        if(!window.confirm("Créer un brouillon de mission pour cette recommandation ? Aucune analyse automatique ni écriture ERP.")){
+          reply({cancelled:true});return
+        }
+        void createDataScienceMission(token,sharedFilters,payload.snapshotId,selection as DataScienceSelection).then(result=>{
+          if(bridgeVersion.current!==version)return
+          reply(result)
+          setToast(result.created?"Mission Data Science créée : analyse et validation humaine requises.":"Cette recommandation possède déjà une mission.")
+          if(suiteMode)setSuiteModule("agent")
+          setPage("missions")
+        }).catch(error=>{if(bridgeVersion.current===version)reply(null,error instanceof Error?error.message:"Mission non créée")})
       } else {
         reply(null, "Opération refusée")
       }
@@ -1041,3 +1062,4 @@ export default function App() {
     {toast && <div className="toast" role="status"><Icon name="check" size={17}/>{toast}</div>}
   </div>
 }
+

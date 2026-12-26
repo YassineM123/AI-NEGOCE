@@ -44,7 +44,7 @@ export function buildExecutionTrace(input:{
     {id:"scope",agent:"backend",tool:"auth.agency_scope",status:"completed",dependencies:[],
       findings:0,explanation:"Identité, rôle, agence et source autorisés côté serveur."},
     ...input.runs.slice(0,4).map((run,index)=>({
-      id:"analysis."+String(index+1),agent:run.agent,tool:TOOLS[run.agent],
+      id:"analysis."+String(index+1),agent:run.agent,tool:run.tool==="data_science.recommendation_review"?run.tool:TOOLS[run.agent],
       status:run.status==="no_data"?"no_data" as const:"completed" as const,
       dependencies:["scope"],findings:run.findings,
       explanation:run.status==="no_data"?
@@ -65,3 +65,4 @@ export function buildExecutionTrace(input:{
     modelCalls:0,estimatedModelTokens:0,erpWrites:0,maxToolCalls:4,
     toolsInvoked:input.runs.length,steps,warnings:input.warnings?.slice(0,10)??[]}
 }
+

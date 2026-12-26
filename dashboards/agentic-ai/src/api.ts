@@ -72,6 +72,17 @@ export async function fetchPlatformContext(token: string, signal?: AbortSignal):
 export type { PlatformContext, AnalyticsOverview }
 
 export type SharedFilters = { agency: string; from: string; to: string }
+export type DataScienceSelection={kind:"stock"|"cash"|"customer"|"affinity"|"profit"|"supplier"|"purchase_price"|"forecast";agency:string;keys:string[]}
+export async function createDataScienceMission(token:string,filters:SharedFilters,snapshotId:string,selection:DataScienceSelection){
+  const res=await fetch(API_BASE+"/api/v1/agentic/workspace/missions/from-data-science",{
+    method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({snapshotId,viewAgency:filters.agency,from:filters.from||undefined,to:filters.to||undefined,selection}),
+  })
+  const body=await res.json().catch(()=>null)
+  if(!res.ok)throw new Error(body?.error?.message||"Mission non créée (HTTP "+res.status+")")
+  if(typeof body?.mission?.id!=="string"||typeof body.created!=="boolean"||body.erpWrites!==0)throw new Error("Réponse de mission invalide")
+  return {missionId:body.mission.id as string,created:body.created as boolean}
+}
 export async function fetchSharedOverview(
   token: string, filters: SharedFilters, signal?: AbortSignal,
 ): Promise<AnalyticsOverview> {
@@ -231,3 +242,4 @@ export async function createReinvestigation(
   return {missionId:created.mission.id,findings:result.mission.lastRun?.findings??0,
     approvalId:result.approval?.id??null,sourceSnapshotId:current.snapshotId}
 }
+

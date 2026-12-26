@@ -46,6 +46,19 @@ export function buildPlatformContext(input: {
   return platformContextSchema.parse(result)
 }
 
+export function analyticsSnapshotId(organizationId:string,scope:AgencyScope,dataset:Dataset,from?:string,to?:string){
+  const snapshotKey = JSON.stringify({
+    organizationId: organizationId,
+    scope: scope,
+    from: from ?? null,
+    to: to ?? null,
+    asOf: dataset.metadata.asOf ?? new Date().toISOString().slice(0,10),
+    source:dataset.metadata.source,lastUpdated:dataset.metadata.lastUpdated,
+    snapshotRevision:dataset.metadata.snapshotRevision??null,
+  })
+  return crypto.createHash("sha256").update(snapshotKey).digest("hex").slice(0,24)
+}
+
 export function buildAnalyticsOverview(input: {
   principal: Principal
   organization: Organization
@@ -60,18 +73,9 @@ export function buildAnalyticsOverview(input: {
   const insights=buildAnalyticsInsights(input.dataset,filters)
   const canReadDataScience=hasPermission(input.principal.role,"analytics.ds.read")
   const pseudonymizedExtract = input.dataset.metadata.source.includes("Database/extractions")
-  const snapshotKey = JSON.stringify({
-    organizationId: input.principal.organizationId,
-    scope: input.scope,
-    from: input.from ?? null,
-    to: input.to ?? null,
-    asOf: bi.metadata.asOf,
-    source:bi.metadata.source,lastUpdated:bi.metadata.lastUpdated,
-    snapshotRevision:input.dataset.metadata.snapshotRevision??null,
-  })
   return analyticsOverviewSchema.parse({
     contractVersion: ANALYTICS_CONTRACT_VERSION,
-    snapshotId: crypto.createHash("sha256").update(snapshotKey).digest("hex").slice(0, 24),
+    snapshotId: analyticsSnapshotId(input.principal.organizationId,input.scope,input.dataset,input.from,input.to),
     generatedAt: new Date().toISOString(),
     scope: input.scope,
     snapshot: {
@@ -127,3 +131,4 @@ export function buildAnalyticsOverview(input: {
     ],
   })
 }
+

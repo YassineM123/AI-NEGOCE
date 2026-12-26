@@ -1,4 +1,5 @@
 import crypto from "node:crypto"
+import type { DataScienceOrigin } from "./data-science-handoff.js"
 import type { ExecutionTrace } from "./execution-trace.js"
 import type { Store } from "../store.js"
 import type { Dataset } from "../services.js"
@@ -71,6 +72,7 @@ export type WorkspaceMission = {
   createdBy: string; status: MissionStatus; dueAt: string | null
   version: number; createdAt: string; updatedAt: string
   steps?: WorkspaceStep[]
+  dataScienceOrigin?: DataScienceOrigin
   execution?: MissionExecution
   lastRun: null | { asOf: string; source: string; summary: string; findings: number; evidence: string[];
     trace?: ExecutionTrace;
@@ -218,6 +220,26 @@ export class AgenticWorkspace {
       note(w,"mission.created:"+mission.id,input.agency,"user",actor.id,
         "mission","Mission enregistrée",mission.title,mission.id)
       return mission
+    })
+  }
+  createDataScienceMission(org:string,actor:Actor,input:{
+    agency:string;agent:AgentKey;title:string;objective:string;from?:string;to?:string;origin:DataScienceOrigin
+  }){
+    if(!visibleAgency(input.agency,actor)||input.agency==="all"||input.origin.selection.agency!==input.agency)throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      const existing=w.missions.find(m=>m.createdBy===actor.id&&m.agency===input.agency&&m.status!=="cancelled"&&
+        m.dataScienceOrigin?.recommendationId===input.origin.recommendationId)
+      if(existing)return {mission:existing,created:false}
+      if(w.missions.length>=500)throw new WorkspaceFull()
+      const at=now()
+      const mission:WorkspaceMission={
+        id:uuid(),agency:input.agency,agent:input.agent,title:input.title,objective:input.objective,
+        from:input.from,to:input.to,createdBy:actor.id,status:"draft",dueAt:null,version:1,
+        createdAt:at,updatedAt:at,lastRun:null,steps:createSteps(at,actor.id),dataScienceOrigin:input.origin,
+      }
+      w.missions.unshift(mission)
+      note(w,"mission.created:"+mission.id,input.agency,"user",actor.id,"mission","Mission Data Science enregistrée",mission.title,mission.id)
+      return {mission,created:true}
     })
   }
   cancelMission(org:string,actor:Actor,id:string,expectedVersion:number,reason:string) {
@@ -734,3 +756,4 @@ export class AgenticWorkspace {
     })
   }
 }
+

@@ -41,9 +41,9 @@
     }
   });
 
-  async function bridgeCall(operation) {
+  async function bridgeCall(operation, payload) {
     if (!portalReady || !currentState.connected) throw new Error("Session du Command Center déconnectée");
-    if (operation !== "context" && operation !== "overview") throw new Error("Opération non autorisée");
+    if (operation !== "context" && operation !== "overview" && operation !== "ds_handoff") throw new Error("Opération non autorisée");
     const id = "req-" + (++counter);
     return new Promise((resolve, reject) => {
       const timer = global.setTimeout(() => {
@@ -51,7 +51,7 @@
         reject(new Error("Le serveur d'analytique ne répond pas"));
       }, 15000);
       pending.set(id, { resolve, reject, timer });
-      global.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation }, origin);
+      global.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_REQUEST", id, operation, payload }, origin);
     });
   }
   async function directCall(path, init) {
@@ -96,6 +96,10 @@
       if (!["revenue", "finance", "supply", "strategy", "director"].includes(agent)) return false;
       global.parent.postMessage({ type:"AI_NEGOCE_BRIDGE_OPEN_AGENT",agent },origin);
       return true;
+    },
+    async createDataScienceMission(snapshotId,selection) {
+      if(!portal)throw new Error("Ouvrez le Command Center pour créer une mission sécurisée.");
+      return bridgeCall("ds_handoff",{snapshotId,selection});
     },
     async connectLocalDemo() {
       if (portal) {
@@ -146,3 +150,4 @@
   });
   if (portal) global.parent.postMessage({ type: "AI_NEGOCE_BRIDGE_READY" }, origin);
 })(window);
+

@@ -18,6 +18,7 @@ const AGENTS: {key:AgentDomain;label:string}[]=[
 type Mission={
   id:string;agency:string;agent:AgentDomain;title:string;objective:string;
   from?:string;to?:string;
+  dataScienceOrigin?:{version:string;snapshotId:string;source:string;asOf:string;selection:{kind:string;agency:string;keys:string[]};fact:{title:string;explanation:string;actionType:string;evidence:string[]}};
   createdBy:string;status:"draft"|"in_progress"|"awaiting_approval"|"reviewed"|"cancelled";
   dueAt:string|null;version:number;createdAt:string;updatedAt:string;
   steps?:Array<{key:string;label:string;status:"completed"|"active"|"pending"|"blocked"}>;
@@ -145,6 +146,7 @@ export function AdvancedMissions({token,agency,from,to}:{token:string;agency:str
             <div className="aw-inline"><div><strong>{m.title}</strong><small>{label(m.agent)} · {m.agency} · {m.from??"Toutes dates"} → {m.to??"Toutes dates"} · {when(m.createdAt)}</small></div>
               <span className={"aw-status aw-status-"+m.status}>{status(m.status)}</span>
             </div>
+            {m.dataScienceOrigin&&<p className="muted"><strong>Data Science · recommandation vérifiée</strong> · {m.dataScienceOrigin.selection.agency} · {m.dataScienceOrigin.asOf} · snapshot {m.dataScienceOrigin.snapshotId}</p>}
             <p>{m.objective}</p>
             {m.lastRun&&<div className="aw-result"><strong>{m.lastRun.summary}</strong>
               <span>Source : {m.lastRun.source} · arrêté au {m.lastRun.asOf}</span>
@@ -446,3 +448,4 @@ export function AdvancedOverview({token,agency,role,from,to,onNavigate}:{
     <AgenticV2Panel token={token} agency={agency} role={role||"unknown"} from={from} to={to}/>
   </div>
 }
+

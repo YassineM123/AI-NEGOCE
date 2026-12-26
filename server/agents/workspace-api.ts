@@ -11,6 +11,8 @@ import { evaluateAgenticForecast } from "./predictive.js"
 import { buildGroundedPrompt,compactHistory,deterministicBrief } from "./context-budget.js"
 import { buildExecutionTrace,type DomainRun } from "./execution-trace.js"
 import { previewMissionPlan } from "./mission-plan.js"
+import { analyticsSnapshotId } from "../analytics-platform.js"
+import { HANDOFF_KINDS, DS_HANDOFF_TOOL, resolveDataScienceHandoff, makeDataScienceOrigin, sameDataScienceFact } from "./data-science-handoff.js"
 import { routeAnalyticalQuestion } from "./agent-router.js"
 import { requirePermission } from "../permissions.js"
 import { analyzeFinancialStrategy } from "./financial-strategy.js"
@@ -20,7 +22,7 @@ import { investigateWithDirector } from "./ai-director.js"
 import {
   AgenticWorkspace, AGENT_KEYS,
   WorkspaceConflict, WorkspaceForbidden, WorkspaceFull, WorkspaceMissing, WorkspaceBudgetExceeded,
-  type AgentKey, type Actor,
+  type AgentKey, type Actor, type WorkspaceMission,
 } from "./workspace.js"
 
 const uuid=z.string().uuid()
@@ -33,7 +35,7 @@ const allAgents = requireRoles("admin","manager","commercial","accountant")
 const MAX_MESSAGE = 1500
 
 /** Fingerprint only permitted agency rows; changed source requires a new mission. */
-function scopedFingerprint(dataset:Dataset,scope:AgencyScope,period:ReportPeriod={}){
+function scopedFingerprint(dataset:Dataset,scope:AgencyScope,period:ReportPeriod={},extended=false){
   const allowed=(agency:string)=>scope==="*"||scope.includes(agency)
   const hash=crypto.createHash("sha256")
   hash.update(JSON.stringify({source:dataset.metadata.source,asOf:dataset.metadata.asOf,
@@ -45,9 +47,30 @@ function scopedFingerprint(dataset:Dataset,scope:AgencyScope,period:ReportPeriod
   // invalidate previously approved dossiers, without hashing another agency.
   for(const r of dataset.collections??[])if(allowed(r.agency))hash.update(JSON.stringify(r))
   for(const r of dataset.supplierDocuments??[])if(allowed(r.agency))hash.update(JSON.stringify(r))
+  if(extended){
+    hash.update(JSON.stringify(dataset.metadata.snapshotRevision??null))
+    for(const rows of [dataset.stockMovements??[],dataset.procurementLines??[],dataset.customerProfiles??[]])
+      for(const r of rows)if(allowed(r.agency))hash.update(JSON.stringify(r))
+  }
   return hash.digest("hex")
 }
 
+
+function planForMission(mission:WorkspaceMission,s:AgencyScope,dataset:Dataset){
+  const plan=previewMissionPlan({agent:mission.agent,objective:mission.objective,scope:s,dataset,period:periodOf(mission)})
+  const origin=mission.dataScienceOrigin
+  if(!origin)return plan
+  if(origin.selection.agency!==mission.agency||origin.fingerprint!==scopedFingerprint(dataset,s,periodOf(mission),true))
+    throw new WorkspaceConflict("Source Data Science modifiée : actualisez la recommandation et créez un nouveau dossier")
+  const selected=resolveDataScienceHandoff(dataset,{agencies:s,...periodOf(mission)},origin.selection)
+  if(!selected||selected.agent!==mission.agent||!sameDataScienceFact(selected.fact,origin.fact))
+    throw new WorkspaceConflict("Recommandation Data Science devenue indisponible")
+  return {...plan,status:"ready" as const,plannedTools:1,tools:[{
+    ...plan.tools[0],agent:selected.agent,tool:DS_HANDOFF_TOOL,goal:"Revalider la recommandation Data Science sélectionnée",
+    status:"ready" as const,availableRecords:1,required:["Snapshot commun","Référence métier"],capabilityIds:[],
+    caveats:["Validation métier obligatoire ; aucune écriture ERP."],
+  }],warnings:["Recommandation individuelle vérifiée côté serveur ; contrôle humain obligatoire."]}
+}
 
 function agentAllowed(role:string,agent:AgentKey) {
   if(["admin","manager"].includes(role))return true
@@ -180,6 +203,38 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       return res.status(201).json({mission})
     } catch(error){return apiError(res,error)}
   })
+  app.post(base+"/missions/from-data-science",allAgents,requirePermission("analytics.ds.read"),requirePermission("agentic.read"),deps.requireErpData,async(req,res)=>{
+    const parse=z.object({
+      snapshotId:z.string().regex(/^[a-f0-9]{24}$/),viewAgency:agencySchema,
+      from:z.iso.date().optional(),to:z.iso.date().optional(),
+      selection:z.object({kind:z.enum(HANDOFF_KINDS),agency:agencySchema,keys:z.array(z.string().min(1).max(250)).min(1).max(4)}).strict(),
+    }).strict().safeParse(req.body)
+    if(!parse.success||!withPeriod.safeParse(parse.data).success)return res.status(400).json({error:{code:"INVALID_REQUEST"}})
+    const {snapshotId,viewAgency,from,to,selection}=parse.data
+    const view=scope(req,viewAgency),local=scope(req,selection.agency)
+    if(!view||!local||selection.agency==="all"||local==="*"||local.length!==1||local[0]!==selection.agency||
+      (view!=="*"&&!view.includes(selection.agency)))return fail(res)
+    try{
+      const dataset=deps.dataset()
+      if(snapshotId!==analyticsSnapshotId(org(req),view,dataset,from,to))
+        throw new WorkspaceConflict("Snapshot Data Science obsolète : actualisez le tableau de bord")
+      const displayed=resolveDataScienceHandoff(dataset,{agencies:view,from,to},selection)
+      const selected=resolveDataScienceHandoff(dataset,{agencies:local,from,to},selection)
+      if(!displayed||!selected||displayed.agent!==selected.agent||!sameDataScienceFact(displayed.fact,selected.fact))
+        throw new WorkspaceConflict("Recommandation indisponible dans ce périmètre : actualisez le tableau")
+      if(!agentAllowed(req.principal!.role,selected.agent))return res.status(403).json({error:{code:"FORBIDDEN"}})
+      const origin=makeDataScienceOrigin(selection,snapshotId,dataset.metadata.source,dataset.metadata.asOf,
+        scopedFingerprint(dataset,local,{from,to},true),selected.fact)
+      const result=await workspace.createDataScienceMission(org(req),actor(req),{
+        agency:selection.agency,agent:selected.agent,title:selected.title,objective:selected.fact.explanation,from,to,origin,
+      })
+      if(result.created)await audit(req,"mission.created_from_data_science",result.mission.id,{
+        agency:selection.agency,agent:selected.agent,snapshotId,recommendationId:origin.recommendationId,erpWrites:0,
+      })
+      res.setHeader("Cache-Control","no-store")
+      return res.status(result.created?201:200).json({...result,erpWrites:0})
+    }catch(error){return apiError(res,error)}
+  })
   app.post(base+"/missions/:id/cancel",allAgents,async(req,res)=>{
     const id=uuid.safeParse(req.params.id)
     const parsed=z.object({
@@ -205,8 +260,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
         return res.status(403).json({error:{code:"FORBIDDEN"}})
       const s=scope(req,mission.agency)
       if(!s)return fail(res)
-      const plan=previewMissionPlan({agent:mission.agent,objective:mission.objective,
-        scope:s,dataset:deps.dataset(),period:periodOf(mission)})
+      const plan=planForMission(mission,s,deps.dataset())
       res.setHeader("Cache-Control","no-store")
       return res.json({missionId:mission.id,version:mission.version,plan})
     }catch(error){return apiError(res,error)}
@@ -224,13 +278,11 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       const s=scope(req,mission.agency)
       if(!s)return fail(res)
       const dataset=deps.dataset()
-      const plan=previewMissionPlan({
-        agent:mission.agent,objective:mission.objective,scope:s,dataset,period:periodOf(mission),
-      })
+      const plan=planForMission(mission,s,dataset)
       const session=await workspace.beginExecution(
         org(req),actor(req),mission.id,parsed.data.expectedVersion,{
           source:dataset.metadata.source,asOf:dataset.metadata.asOf,
-          sourceFingerprint:scopedFingerprint(dataset,s,periodOf(mission)),
+          sourceFingerprint:scopedFingerprint(dataset,s,periodOf(mission),Boolean(mission.dataScienceOrigin)),
           tools:plan.tools.map(t=>({id:t.id,agent:t.agent,tool:t.tool})),
         })
       const initial=session.execution
@@ -246,7 +298,9 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
           continue
         }
         try{
-          const report=extractReport(task.agent,s,dataset,mission.objective,periodOf(mission))
+          const report=task.tool===DS_HANDOFF_TOOL&&mission.dataScienceOrigin?
+            {facts:[mission.dataScienceOrigin.fact],findings:1,warnings:["Constat Data Science revalidé ; aucune action automatique."]}:
+            extractReport(task.agent,s,dataset,mission.objective,periodOf(mission))
           await workspace.checkpointExecution(org(req),actor(req),mission.id,initial.id,
             task.id,{
               status:report.facts.length||report.findings?"completed":"no_data",
@@ -280,16 +334,16 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       const trace=buildExecutionTrace({objective:mission.objective,scope:s,period:periodOf(mission),
         startedAt:execution.startedAt,finishedAt:new Date().toISOString(),
         runs,findings,warnings:execution.steps.flatMap(t=>t.warnings)})
-      const prediction=evaluateAgenticForecast(dataset,{agencies:s,...periodOf(mission)})
+      const prediction=mission.dataScienceOrigin?null:evaluateAgenticForecast(dataset,{agencies:s,...periodOf(mission)})
       const result=await workspace.submitRun(org(req),actor(req),mission.id,parsed.data.expectedVersion,{
         asOf:dataset.metadata.asOf,source:dataset.metadata.source,
-        prediction:{
+        ...(prediction?{prediction:{
           status:prediction.status,modelVersion:prediction.model.version,
           month:prediction.predictions[0]?.month??null,
           revenueTnd:prediction.predictions[0]?.revenueTnd??null,wape:prediction.backtest.wape,
-        },
-        summary:"Analyse "+(execution.steps.some(t=>t.status==="no_data")?"partielle":"terminée")+
-          " : "+findings+" constat(s) pour "+mission.title,
+        }}:{}),
+        summary:mission.dataScienceOrigin?.fact.explanation??("Analyse "+(execution.steps.some(t=>t.status==="no_data")?"partielle":"terminée")+
+          " : "+findings+" constat(s) pour "+mission.title),
         trace,findings,evidence:facts.flatMap(f=>f.evidence).slice(0,25),
         actionType:facts[0]?.actionType,
       },execution.id)
@@ -327,7 +381,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
         if(!allowed)return fail(res)
         const mission=await workspace.getMission(org(req),actor(req),requested.missionId)
         if(!mission.execution?.sourceFingerprint ||
-          mission.execution.sourceFingerprint!==scopedFingerprint(deps.dataset(),allowed,periodOf(mission)))
+          mission.execution.sourceFingerprint!==scopedFingerprint(deps.dataset(),allowed,periodOf(mission),Boolean(mission.dataScienceOrigin)))
           throw new WorkspaceConflict("Source ou données modifiées : relancer une mission avant approbation")
       }
       const approval=await workspace.reviewApproval(
@@ -406,7 +460,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       if(!allowed)return fail(res)
       const mission=await workspace.getMission(org(req),actor(req),action.missionId)
       if(!mission.execution?.sourceFingerprint ||
-        mission.execution.sourceFingerprint!==scopedFingerprint(deps.dataset(),allowed,periodOf(mission)))
+        mission.execution.sourceFingerprint!==scopedFingerprint(deps.dataset(),allowed,periodOf(mission),Boolean(mission.dataScienceOrigin)))
         throw new WorkspaceConflict("Source ou données modifiées : relancer la mission avant l'export")
       await audit(req,"approved_action.exported",id.data,{
         agency:action.agency,approvalId:action.approvalId,erpWrites:0,
@@ -575,3 +629,4 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     }
   })
 }
+
