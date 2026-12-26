@@ -37,6 +37,7 @@ import { analyzeFinancialStrategy } from "./agents/financial-strategy.js"
 import { analyzeSupplyChain } from "./agents/supply-chain.js"
 import { analyzeBusinessStrategy } from "./agents/business-strategy.js"
 import { investigateWithDirector, DIRECTOR_AGENTS } from "./agents/ai-director.js"
+import { registerReportingRoutes } from "./reporting/api.js"
 import { registerAgenticWorkspaceRoutes } from "./agents/workspace-api.js"
 import {decisionSimulationSchema,simulateDecision} from "./agents/explainable-scenarios.js"
 import { createLlmProvider, type LlmProvider } from "./llm/index.js"
@@ -393,6 +394,7 @@ export function createApp(deps = defaultDependencies()) {
     }).catch(next)
   }
   registerAgenticWorkspaceRoutes(app, { store, dataset: data, llm: deps.llm, requireErpData })
+  registerReportingRoutes(app, {store,dataset:data,requireErpData,llmConfigured:Boolean(deps.llm&&deps.llm.isConfigured()&&deps.llm.name!=="mock"),sandboxOrganization:config.ERP_SANDBOX_ORGANIZATION,production:config.NODE_ENV==="production"})
 
   // Demonstration-only what-if endpoint. Never reclassify user supplied bank/
   // supply assumptions as observed ERP facts. Read-only, agency-authorized.
@@ -1828,3 +1830,4 @@ export function createApp(deps = defaultDependencies()) {
   )
   return app
 }
+

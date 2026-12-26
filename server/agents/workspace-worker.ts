@@ -4,6 +4,7 @@ import { AgenticWorkspace } from "./workspace.js"
 import { loadExtractedDemo } from "../demo-database.js"
 import { defaultDataset } from "../services.js"
 import { readAnalyticalDataset } from "../analytics-database.js"
+import { dispatchReportEmail } from "../reporting/email.js"
 import { dispatchAlertDelivery } from "./alert-delivery.js"
 
 // Durable in-app due reminders: run as a separate single-purpose process.
@@ -24,9 +25,10 @@ const workspace=new AgenticWorkspace(store)
 // Explicit demo opt-in. Real ERP proactive monitoring requires a tenant-specific
 // validated connector; never broadcast one global synthetic dataset to clients.
 const proactiveDemo=process.env.AGENTIC_PROACTIVE_DEMO==="1" && process.env.NODE_ENV!=="production"
+const reportingDemo=process.env.AGENTIC_REPORTING_DEMO==="1" && process.env.NODE_ENV!=="production"
 const sandboxOrg=process.env.ERP_SANDBOX_ORGANIZATION||"demo-fictive"
 const postgresAnalytics=process.env.UNIFIED_ANALYTICS_SOURCE==="postgres"
-const legacyDemo=proactiveDemo&&!postgresAnalytics
+const legacyDemo=(proactiveDemo||reportingDemo)&&!postgresAnalytics
   ? (process.env.DEMO_DATA_SOURCE==="extractions"?loadExtractedDemo().dataset:defaultDataset())
   : null
 let running=false
@@ -59,7 +61,7 @@ async function cycle() {
       lastRetentionDay=today
       if(removed)console.log("[agentic-worker] expired chat records pruned:",removed)
     }
-    if(proactiveDemo){
+    if(proactiveDemo||reportingDemo){
       const authorized=await adminPool.query(
         "SELECT 1 FROM organizations WHERE id=$1 AND status='active' AND is_synthetic=true LIMIT 1",[sandboxOrg])
       if(!authorized.rowCount)return
@@ -69,6 +71,7 @@ async function cycle() {
         const snapshot=postgresAnalytics?await readAnalyticalDataset(store.forTenant(sandboxOrg)):null
         const demoData=postgresAnalytics?snapshot?.dataset:legacyDemo
         if(!demoData){console.warn("[agentic-worker] proactive scan skipped: authorized snapshot absent");return}
+        if(proactiveDemo){
         const result=await workspace.scanSignals(sandboxOrg,demoData)
         if(result.created)console.log("[agentic-worker] proactive demo alerts:",result.created)
         // Relay only for the explicitly authorized synthetic sandbox. The relay
@@ -77,6 +80,15 @@ async function cycle() {
         for(const delivery of deliveries){
           const result=await dispatchAlertDelivery(sandboxOrg,delivery)
           await workspace.completeAlertDelivery(sandboxOrg,delivery.id,result)
+        }
+        }
+        if(reportingDemo){
+          const count=await workspace.runDueReports(sandboxOrg,demoData)
+          if(count)console.log("[agentic-worker] sandbox reports created:",count)
+          for(const report of await workspace.claimReportEmails(sandboxOrg)){
+            const status=await dispatchReportEmail(sandboxOrg,report)
+            await workspace.completeReportEmail(sandboxOrg,report.id,report.email!.id,status)
+          }
         }
       }catch{console.error("[agentic-worker] sandbox proactive cycle failed")}
     }
@@ -93,4 +105,5 @@ async function shutdown() {
 }
 process.on("SIGTERM",()=>{void shutdown()})
 process.on("SIGINT",()=>{void shutdown()})
+
 

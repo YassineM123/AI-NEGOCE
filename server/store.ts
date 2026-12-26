@@ -98,6 +98,8 @@ export interface TenantStore {
   addMessage(id: string, message: Conversation["messages"][number]): Promise<void>
   /** Upserts the user as seen in the verified token (history and foreign keys only). */
   recordUser(user: UserRecord): Promise<void>
+  listSeenUsers(): Promise<(UserRecord & {lastSeenAt:string})[]>
+  listRecentAudit(): Promise<(Omit<StoredAuditEvent,"organizationId"|"metadata">)[]>
   recordApprovalEvent(event: ApprovalEvent): Promise<void>
   getFinancialRules(): Promise<StoredFinancialRules | undefined>
   /**
@@ -290,6 +292,11 @@ export class MemoryStore implements Store {
       recordUser: async (u) => {
         this.users.set(`${org}|${u.id}`, { ...u, organizationId: org, lastSeenAt: new Date().toISOString() })
       },
+      listSeenUsers: async ()=>[...this.users.values()].filter(u=>u.organizationId===org)
+        .sort((a,b)=>b.lastSeenAt.localeCompare(a.lastSeenAt)).slice(0,200)
+        .map(({id,displayName,role,agencies,lastSeenAt})=>({id,displayName,role,agencies,lastSeenAt})),
+      listRecentAudit: async ()=>this.audits.filter(a=>a.organizationId===org).slice().reverse().slice(0,200)
+        .map(({actorId,action,resourceType,resourceId,createdAt})=>({actorId,action,resourceType,resourceId,createdAt})),
       recordApprovalEvent: async (e) => {
         if (!doc(e.documentId)) throw new Error("Document outside tenant")
         this.approvalEvents.push({ ...e, organizationId: org, createdAt: new Date().toISOString() })
@@ -572,6 +579,12 @@ export class PostgresStore implements Store {
             [org, u.id, u.displayName, u.role, u.agencies],
           )
         }),
+      listSeenUsers: ()=>tx(async c=>(await c.query(
+        'SELECT id,display_name AS "displayName",role,agencies,last_seen_at AS "lastSeenAt" FROM users WHERE organization_id=$1 ORDER BY last_seen_at DESC,id LIMIT 200',[org]
+      )).rows.map(row=>({...row,lastSeenAt:new Date(row.lastSeenAt).toISOString()}))),
+      listRecentAudit: ()=>tx(async c=>(await c.query(
+        'SELECT actor_id AS "actorId",action,resource_type AS "resourceType",resource_id AS "resourceId",created_at AS "createdAt" FROM audit_logs WHERE organization_id=$1 ORDER BY created_at DESC,id DESC LIMIT 200',[org]
+      )).rows.map(row=>({...row,createdAt:new Date(row.createdAt).toISOString()}))),
       recordApprovalEvent: (e) =>
         tx(async (c) => {
           await c.query(
@@ -613,3 +626,4 @@ export class PostgresStore implements Store {
     await this.pool.end()
   }
 }
+

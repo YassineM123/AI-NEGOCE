@@ -5,6 +5,9 @@ import type { Store } from "../store.js"
 import type { Dataset } from "../services.js"
 import { effectivePolicy, evaluateAgencyAlerts, alertFingerprint, alertSourceFresh, factKey, type AlertPolicy, type AlertKind, type AlertOrigin, type AlertCandidate } from "./alert-engine.js"
 import { ALERT_CHANNELS, type AlertDelivery, type DeliveryStatus } from "./alert-delivery.js"
+import { agencyExists, buildReport, canReadReport, canSection, isGlobalAdmin, performance, scheduleWindow,
+  type ReportInput, type ReportSchedule, type SavedReport, type ScheduleInput } from "../reporting/model.js"
+import type { AgencyScope } from "../auth.js"
 export type { AlertPolicy } from "./alert-engine.js"
 
 export const AGENT_KEYS = [
@@ -117,6 +120,8 @@ export type AgenticWorkspaceData = {
   activeTurns?: Record<string,{expiresAt:string;agent:AgentKey;agency:string;questionHash:string}>
   alertPolicy?:AlertPolicy
   alertDeliveries?:AlertDelivery[]
+  reports?:SavedReport[]
+  reportSchedules?:ReportSchedule[]
 }
 export class WorkspaceConflict extends Error {}
 export class WorkspaceForbidden extends Error {}
@@ -197,6 +202,160 @@ export class AgenticWorkspace {
     const result = fn(w)
     if (write) map.set(organizationId, w)
     return result
+  }
+  listReports(org:string,actor:Actor) {
+    return this.visit(org,false,w=>(w.reports??[]).filter(r=>canReadReport(actor,r)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
+  }
+  getReport(org:string,actor:Actor,id:string) {
+    return this.visit(org,false,w=>{
+      const r=w.reports?.find(x=>x.id===id&&canReadReport(actor,x))
+      if(!r)throw new WorkspaceMissing()
+      return r
+    })
+  }
+  createReport(org:string,actor:Actor,scope:AgencyScope,input:ReportInput,data:Dataset,synthetic:boolean,at=now()) {
+    if(!input.sections.every(s=>canSection(actor,s))||
+      (scope==="*"? !actor.agencies.includes("*"):!scope.length||!scope.every(s=>actor.agencies.includes("*")||actor.agencies.includes(s))))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      w.reports??=[]
+      if(w.reports.length>=100)throw new WorkspaceFull()
+      const r=buildReport(org,actor,scope,input,data,w,at,synthetic)
+      w.reports.unshift(r);return r
+    })
+  }
+  deleteReport(org:string,actor:Actor,id:string) {
+    return this.visit(org,true,w=>{
+      const r=w.reports?.find(x=>x.id===id&&canReadReport(actor,x))
+      if(!r)throw new WorkspaceMissing()
+      if(r.email?.status==="sending")throw new WorkspaceConflict("Envoi en cours")
+      w.reports=w.reports!.filter(x=>x.id!==id)
+      return r.id
+    })
+  }
+  listReportSchedules(org:string,actor:Actor) {
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,false,w=>w.reportSchedules??[])
+  }
+  saveReportSchedule(org:string,actor:Actor,input:ScheduleInput,id?:string,at=now()){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      w.reportSchedules??=[]
+      const old=id?w.reportSchedules.find(s=>s.id===id):undefined
+      if(id&&!old)throw new WorkspaceMissing()
+      if(!old&&w.reportSchedules.length>=25)throw new WorkspaceFull()
+      const r:ReportSchedule={...old,...input,id:old?.id??uuid(),createdBy:old?.createdBy??actor.id,
+        createdAt:old?.createdAt??at,updatedAt:at}
+      w.reportSchedules=old?w.reportSchedules.map(s=>s.id===id?r:s):[...w.reportSchedules,r]
+      // Any pending attachment from an edited schedule must be re-authorized.
+      if(old)for(const report of w.reports??[])if(report.scheduleId===id&&report.email?.status==="queued"){
+        report.email.status="cancelled";report.email.code="SCHEDULE_CHANGED";report.email.updatedAt=at
+      }
+      return r
+    })
+  }
+  pauseReportSchedule(org:string,actor:Actor,id:string,at=now()){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      const s=w.reportSchedules?.find(s=>s.id===id)
+      if(!s)throw new WorkspaceMissing()
+      s.enabled=false;s.updatedAt=at
+      for(const r of w.reports??[])if(r.scheduleId===id&&r.email?.status==="queued"){
+        r.email.status="cancelled";r.email.code="SCHEDULE_PAUSED";r.email.updatedAt=at
+      }
+      return s
+    })
+  }
+  deleteReportSchedule(org:string,actor:Actor,id:string,at=now()){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      if(!w.reportSchedules?.some(s=>s.id===id))throw new WorkspaceMissing()
+      w.reportSchedules=w.reportSchedules.filter(s=>s.id!==id)
+      for(const r of w.reports??[])if(r.scheduleId===id&&r.email?.status==="queued"){
+        r.email.status="cancelled";r.email.code="SCHEDULE_REMOVED";r.email.updatedAt=at
+      }
+      return id
+    })
+  }
+  /** Only called by the synthetic-tenant worker; complete source period required. */
+  runDueReports(org:string,data:Dataset,at=now()){
+    return this.visit(org,true,w=>{
+      let generated=0
+      for(const s of w.reportSchedules??[]){
+        if(!s.enabled)continue
+        const slot=scheduleWindow(s.cadence,at)
+        if(!slot||s.lastKey===slot.key)continue
+        s.lastRunAt=at
+        if(!agencyExists(data,s.agency)){s.lastStatus="agency_unavailable";continue}
+        if(!data.metadata.asOf||data.metadata.asOf<slot.to||data.metadata.asOf>at.slice(0,10)){
+          s.lastStatus="source_incomplete";continue
+        }
+        w.reports??=[]
+        if(w.reports.length>=100){s.lastStatus="capacity_reached";continue}
+        const actor:Actor={id:s.createdBy,role:"admin",agencies:["*"]}
+        const r=buildReport(org,actor,s.agency==="all"?"*":[s.agency],{...s,from:slot.from,to:slot.to},data,w,at,true)
+        r.scheduleId=s.id;r.scheduleKey=slot.key
+        if(s.emailEnabled&&s.agency!=="all")r.email={id:uuid(),status:"queued",createdAt:at,updatedAt:at}
+        w.reports.unshift(r);s.lastKey=slot.key;s.lastStatus="generated";generated++
+      }
+      return generated
+    })
+  }
+  queueReportEmail(org:string,actor:Actor,id:string,at=now()){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      const r=w.reports?.find(r=>r.id===id&&canReadReport(actor,r))
+      if(!r)throw new WorkspaceMissing()
+      if(!r.synthetic||r.scope==="*"||r.scope.length!==1||r.scope[0]!==r.agency||r.email)
+        throw new WorkspaceConflict("Envoi réservé à un rapport sandbox mono-agence, sans tentative précédente")
+      r.email={id:uuid(),status:"queued",createdAt:at,updatedAt:at}
+      return r
+    })
+  }
+  claimReportEmails(org:string,at=now()){
+    return this.visit(org,true,w=>{
+      const result:SavedReport[]=[]
+      for(const r of w.reports??[]){
+        const d=r.email
+        if(!d)continue
+        if(d.status==="sending"&&d.leaseUntil&&d.leaseUntil<=at){d.status="unknown";d.code="WORKER_LEASE_EXPIRED";d.updatedAt=at;delete d.leaseUntil}
+        if(d.status!=="queued")continue
+        if(Date.parse(at)-Date.parse(d.createdAt)>86400000||
+          (r.scheduleId&&!w.reportSchedules?.some(s=>s.id===r.scheduleId&&s.enabled&&s.emailEnabled))){
+          d.status="cancelled";d.code="EXPIRED_OR_DISABLED";d.updatedAt=at;continue
+        }
+        if(result.length>=10)continue
+        d.status="sending";d.updatedAt=at;d.leaseUntil=new Date(Date.parse(at)+120000).toISOString();result.push(structuredClone(r))
+      }
+      return result
+    })
+  }
+  completeReportEmail(org:string,id:string,emailId:string,result:{status:Exclude<DeliveryStatus,"queued"|"sending">;code:string},at=now()){
+    return this.visit(org,true,w=>{
+      const d=w.reports?.find(r=>r.id===id)?.email
+      if(!d||d.id!==emailId||d.status!=="sending")return false
+      d.status=result.status;d.code=result.code.slice(0,80);d.updatedAt=at;delete d.leaseUntil;return true
+    })
+  }
+  administration(org:string,actor:Actor){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,false,w=>({performance:performance(w,"*"),alertPolicy:effectivePolicy(w.alertPolicy),
+      reports:w.reports?.length??0,schedules:w.reportSchedules?.length??0,
+      quotaToday:w.llmQuota?.[now().slice(0,10)+":__organization__"]?.calls??0}))
+  }
+  exportReportConfiguration(org:string,actor:Actor){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,false,w=>({version:1 as const,alertPolicy:effectivePolicy(w.alertPolicy),
+      schedules:(w.reportSchedules??[]).map(({title,agency,sections,cadence,enabled,emailEnabled})=>({title,agency,sections,cadence,enabled,emailEnabled}))}))
+  }
+  restoreReportConfiguration(org:string,actor:Actor,configuration:{alertPolicy:AlertPolicy;schedules:ScheduleInput[]},at=now()){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      w.alertPolicy=effectivePolicy({...configuration.alertPolicy,emailEnabled:false,whatsappEnabled:false})
+      w.reportSchedules=configuration.schedules.map(s=>({...s,enabled:false,emailEnabled:false,id:uuid(),createdBy:actor.id,createdAt:at,updatedAt:at}))
+      for(const r of w.reports??[])if(r.email?.status==="queued"){r.email.status="cancelled";r.email.code="CONFIG_RESTORED";r.email.updatedAt=at}
+      for(const d of w.alertDeliveries??[])if(d.status==="queued"){d.status="cancelled";d.code="CONFIG_RESTORED";d.updatedAt=at}
+      return {schedules:w.reportSchedules.length,externalDeliveryEnabled:false}
+    })
   }
   listMissions(org: string, actor: Actor) {
     return this.visit(org, false, (w) => w.missions
@@ -831,5 +990,6 @@ export class AgenticWorkspace {
     })
   }
 }
+
 
 
