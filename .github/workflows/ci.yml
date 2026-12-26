@@ -10,8 +10,11 @@ jobs:
       - run: npm ci
       - run: npm run format:check
       - run: npm run typecheck
-      - name: Check client demo BI JavaScript syntax
-        run: node --check dashboards/data-analysis/app.js
+      - name: Check current dashboard JavaScript syntax
+        run: |
+          node --check dashboards/unified-suite/prototype/app.js
+          node --check dashboards/data-science/governed-ds.js
+          node --check dashboards/data-science/platform-client.js
       - run: npm run dataset:generate
       - run: npm run db:seed
       - name: Audit generated ERP foreign-key histories and stock reconciliation
