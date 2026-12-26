@@ -1,5 +1,6 @@
 import {describe,expect,it} from "vitest"
 import {buildDataScienceAnalysis} from "./data-science-platform.js"
+import {governedDataScienceSchema} from "../shared/contracts/analytics-platform.js"
 import {buildAnalyticsInsights} from "./analytics-insights.js"
 import {defaultDataset,filteredSales,overview,type Dataset} from "./services.js"
 
@@ -105,4 +106,17 @@ describe("Data Science governed by exact same BI dataset, agency and period",()=
     expect(ds.scenarios.basisRevenueTnd).toBeNull()
     expect(ds.scenarios.options.every(s=>s.revenueTnd===null)).toBe(true)
   })
+})
+
+
+describe("decision intelligence API contract",()=>{
+ it("serializes the new scoped engines and their abstentions",()=>{
+  const data=continuous(),scope={agencies:["Sfax"],from:"2025-01-01",to:"2026-06-15"}
+  const analysis=governedDataScienceSchema.parse(buildDataScienceAnalysis(data,scope))
+  expect(analysis.decisionIntelligence?.mode).toBe("human_review_read_only")
+  expect(analysis.decisionForecasts?.verifiedProduction).toBe(false)
+  expect(analysis.decisionIntelligence?.customers.rows.every(r=>r.agency==="Sfax")).toBe(true)
+  expect(analysis.decisionIntelligence?.stock.status).toBe("not_available")
+  expect(analysis.decisionIntelligence?.profitability.status).toBe("not_available")
+ })
 })

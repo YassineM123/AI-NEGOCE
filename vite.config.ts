@@ -497,7 +497,10 @@ function autoStartApi(): Plugin {
           stdio: "inherit",
           // This bootstrap is development-only and the API stays on loopback.
           // Direct API starts still require an explicit AUTH_MODE.
-          env: { ...process.env, AUTH_MODE: process.env.AUTH_MODE || "local-dev" },
+          env: {
+            ...process.env,
+            AUTH_MODE: process.env.AUTH_MODE || "local-dev",
+          },
         },
       )
       child.on("exit", (code) => {

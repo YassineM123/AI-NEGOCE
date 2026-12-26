@@ -9,6 +9,8 @@ import {evaluateAgenticForecast} from "./agents/predictive.js"
 import {forecastSkuDemand} from "./sku-demand-model.js"
 import {analyzeLinkedBusinessEvidence} from "./linked-business-evidence.js"
 import {backtestCustomerInactivity,backtestCollections,backtestSupplierDocuments} from "./data-science-advanced.js"
+import {buildDecisionIntelligence} from "./decision-intelligence.js"
+import {buildDecisionForecasts} from "./decision-forecasts.js"
 const m=(n:number)=>Math.round(n*1000)
 const money=(n:number)=>Math.round(n)/1000
 const between=(d:string,f:Filters)=>(!f.from||d>=f.from)&&(!f.to||d<=f.to)
@@ -76,6 +78,8 @@ export function buildDataScienceAnalysis(data:Dataset,filters:Filters={}){
         i.summary.monthlyChangePercent>=20?"growing" as const:"stable" as const,
       method:"consecutive_closed_months_only" as const},
     skuDemand:forecastSkuDemand(data,filters),
+    decisionIntelligence:buildDecisionIntelligence(data,filters),
+    decisionForecasts:buildDecisionForecasts(data,filters),
     linkedEvidence:analyzeLinkedBusinessEvidence(data,filters),
     advancedModels:{
       inactivity:backtestCustomerInactivity(data,filters),

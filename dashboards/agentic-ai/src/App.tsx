@@ -27,6 +27,7 @@ const PERIODS: Record<string, { from: string; to: string }> = {
   "T4 2026": { from: "2026-10-01", to: "2026-12-31" },
   "T3 2026": { from: "2026-07-01", to: "2026-09-30" },
   "2026": { from: "2026-01-01", to: "2026-12-31" },
+  "Historique 2025–2026": { from: "2025-01-01", to: "2026-12-31" },
 }
 
 type ChatMessage = { role: "user" | "assistant"; content: string; time: string }
@@ -127,6 +128,8 @@ export default function App() {
   const [decisionId, setDecisionId] = useState("DEC-2026-041")
   const [agency, setAgency] = useState("all")
   const [period, setPeriod] = useState("T4 2026")
+  const [customRange,setCustomRange]=useState({from:"2025-01-01",to:"2026-12-31"})
+  const [rangeDraft,setRangeDraft]=useState(customRange)
   const [refreshSeq, setRefreshSeq] = useState(0)
   const [portalTab, setPortalTab] = useState<PortalTab>(initialPlatform)
   const [sharedOverview, setSharedOverview] = useState<AnalyticsOverview | null>(null)
@@ -137,7 +140,7 @@ export default function App() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const bridgeVersion = useRef(0)
   const sharedFilters: SharedFilters = useMemo(
-    () => ({ agency, ...PERIODS[period] }), [agency, period],
+    () => ({ agency, ...(period==="Personnalisée"?customRange:PERIODS[period]) }), [agency, period, customRange],
   )
   const [query, setQuery] = useState("")
   const [missionFilter, setMissionFilter] = useState("all")
@@ -998,7 +1001,7 @@ export default function App() {
       </>}
     </aside>
     <div className="workspace">
-      <header className="topbar"><div className="header-filter"><label>Entreprise : <b>AI-NÉGOCE Distribution</b><Icon name="down" size={15}/></label><label>Agence : <select aria-label="Agence" value={agency} onChange={(e) => {setAgency(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option value="all">Toutes les agences</option>{["Tunis Centre", "Sfax", "Sousse", "Bizerte", "Nabeul", "Non ventilée (extraction)"].map((a) => <option key={a} value={a}>{a}</option>)}</select></label><label>Période : <select aria-label="Période" value={period} onChange={(e) => {setPeriod(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option>T4 2026</option><option>T3 2026</option><option>2026</option></select></label></div><div className="topbar-right"><button aria-label="Notifications" className="bell-button" onClick={() => token ? navigate("notifications") : setNotificationOpen((p) => !p)}><Icon name="bell" size={21}/>{!token && unread > 0 && <i/>}</button><div className="user-avatar">AD</div><div className="user-info"><b>Administrateur</b><span>Environnement démo</span></div><Icon name="down" size={15}/></div></header>
+      <header className="topbar"><div className="header-filter"><label>Entreprise : <b>AI-NÉGOCE Distribution</b><Icon name="down" size={15}/></label><label>Agence : <select aria-label="Agence" value={agency} onChange={(e) => {setAgency(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option value="all">Toutes les agences</option>{["Tunis Centre", "Sfax", "Sousse", "Bizerte", "Nabeul", "Non ventilée (extraction)"].map((a) => <option key={a} value={a}>{a}</option>)}</select></label><label>Période : <select aria-label="Période" value={period} onChange={(e) => {setPeriod(e.target.value);setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}><option>T4 2026</option><option>T3 2026</option><option>2026</option>{suiteMode&&<><option>Historique 2025–2026</option><option>Personnalisée</option></>}</select></label>{suiteMode&&period==="Personnalisée"&&<><label>Du <input type="date" aria-label="Début période" value={rangeDraft.from} onChange={e=>setRangeDraft({...rangeDraft,from:e.target.value})}/></label><label>Au <input type="date" aria-label="Fin période" value={rangeDraft.to} onChange={e=>setRangeDraft({...rangeDraft,to:e.target.value})}/></label><button type="button" className="action action-light" onClick={()=>{if(!rangeDraft.from||!rangeDraft.to||rangeDraft.from>rangeDraft.to){setToast("Période invalide");return}setCustomRange({...rangeDraft});setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}>Appliquer</button></>}</div><div className="topbar-right"><button aria-label="Notifications" className="bell-button" onClick={() => token ? navigate("notifications") : setNotificationOpen((p) => !p)}><Icon name="bell" size={21}/>{!token && unread > 0 && <i/>}</button><div className="user-avatar">AD</div><div className="user-info"><b>Administrateur</b><span>Environnement démo</span></div><Icon name="down" size={15}/></div></header>
       <main className="main-content">
         {suiteMode && suiteModule === "bi" && !legacyBi ? <ComparisonWorkspace view={biView} onView={setBiView} token={token} platform={platform} initial={sharedFilters} refresh={refreshSeq} onConnect={connectSandbox} onLegacy={openLegacyBi}/> :
          suiteMode && suiteModule === "ds" ? <>

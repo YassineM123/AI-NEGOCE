@@ -43,7 +43,8 @@
     "analytics:demo:change": "tsx --env-file-if-exists=.env scripts/demo-analytics-revision.ts",
     "analytics:demo:live": "tsx --env-file-if-exists=.env scripts/live-synthetic-demo.ts",
     "suite:dev": "npm run agentic:dev -- --open /suite",
-    "suite:test": "node --test dashboards/agentic-ai/src/suite/analytics/model.test.ts"
+    "suite:test": "node --test dashboards/agentic-ai/src/suite/analytics/model.test.ts",
+    "ds:decision:test": "node --test server/decision-intelligence.node-check.ts"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",

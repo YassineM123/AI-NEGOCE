@@ -12,16 +12,16 @@ export const BI_GROUPS = [
 export type BiView = typeof BI_GROUPS[number]["views"][number]["id"]
 export const DS_GROUPS = [
   {id:"direction",label:"Vue du jour & clients",icon:"home",views:[
-    {id:"home",label:"Vue du jour"},{id:"clients",label:"Clients 360°"},{id:"tasks",label:"Tâches & équipes"},
+    {id:"home",label:"Vue du jour"},{id:"clients",label:"Clients 360° & RFM"},{id:"tasks",label:"Tâches & équipes"},
   ]},
   {id:"predictions",label:"Prévisions & risques",icon:"chart",views:[
-    {id:"forecast",label:"Prévisions & tendances"},{id:"churn",label:"Risques clients"},{id:"affinity",label:"Opportunités produits"},{id:"cash",label:"Trésorerie & retards"},
+    {id:"forecast",label:"Prévisions & tendances"},{id:"churn",label:"Risques clients"},{id:"affinity",label:"Ventes croisées"},{id:"cash",label:"Encaissements & relances"},
   ]},
   {id:"operations",label:"Opérations & simulations",icon:"layers",views:[
-    {id:"inventory",label:"Stocks & réassort"},{id:"suppliers",label:"Fournisseurs"},{id:"production",label:"Production"},{id:"optim",label:"Scénarios & optimisation"},
+    {id:"inventory",label:"Stock intelligent"},{id:"suppliers",label:"Fournisseurs"},{id:"production",label:"Production"},{id:"optim",label:"Rentabilité & scénarios"},
   ]},
   {id:"control",label:"Contrôle & modèles",icon:"shield",views:[
-    {id:"quality",label:"Qualité & anomalies"},{id:"impact",label:"Impact des actions"},{id:"models",label:"Modèles & MLOps"},{id:"assistant",label:"Assistant de direction"},{id:"data",label:"Sources de données"},
+    {id:"quality",label:"Qualité & anomalies"},{id:"impact",label:"Impact des actions"},{id:"models",label:"Modèles & validation"},{id:"assistant",label:"Assistant de direction"},{id:"data",label:"Sources de données"},
   ]},
 ] as const
 export type DsView = typeof DS_GROUPS[number]["views"][number]["id"]

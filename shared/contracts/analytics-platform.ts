@@ -1,4 +1,5 @@
 import { z } from "zod"
+import {decisionIntelligenceSchema,decisionForecastsSchema} from "./decision-intelligence.js"
 
 export const ANALYTICS_CONTRACT_VERSION = "1.0" as const
 
@@ -111,6 +112,8 @@ export type AnalyticsInsights = z.infer<typeof analyticsInsightsSchema>
 
 /** Experimental, read-only Data Science outputs on the governed BI dataset. */
 export const governedDataScienceSchema=z.object({
+  decisionIntelligence:decisionIntelligenceSchema.optional(),
+  decisionForecasts:decisionForecastsSchema.optional(),
   version:z.literal("ds-scoped-v1"),mode:z.literal("governed_read_only"),
   source:z.string(),asOf:z.string(),referenceDate:z.string(),
   portfolio:z.object({

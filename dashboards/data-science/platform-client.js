@@ -93,7 +93,7 @@
     getFilters() { return { ...currentState.filters }; },
     openAgent(agent) {
       if (!portal || !portalReady || !currentState.connected) return false;
-      if (!["revenue", "finance", "supply", "strategy"].includes(agent)) return false;
+      if (!["revenue", "finance", "supply", "strategy", "director"].includes(agent)) return false;
       global.parent.postMessage({ type:"AI_NEGOCE_BRIDGE_OPEN_AGENT",agent },origin);
       return true;
     },

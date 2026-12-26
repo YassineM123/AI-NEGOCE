@@ -5,6 +5,69 @@
  * backend snapshot via the parent portal; no locally generated models or CSV
  * are mixed into connected views. The parent keeps the bearer token.
  */
+// Connected decision support. Only governed server data, never local fixture overlays.
+const decisionExports=new Map();
+function decisionCsv(value){
+ let s=value==null?'':String(value);
+ // Neutralise spreadsheet formula injection without changing genuine numeric values.
+ if(typeof value==='string'&&/^\s*[=+\-@\t\r]/.test(s))s="'"+s;
+ return '"'+s.replaceAll('"','""')+'"';
+}
+global.document.addEventListener('click',function(event){
+ const button=event.target instanceof Element?event.target.closest('[data-decision-export]'):null;
+ if(!button)return;
+ const data=decisionExports.get(button.getAttribute('data-decision-export'));
+ if(!data||!data.rows.length)return;
+ const keys=[...new Set(data.rows.flatMap(r=>Object.keys(r)))];
+ const lines=[['snapshot','source','arrete','debut','fin','agences',...keys],...data.rows.map(r=>[data.snapshot,data.source,data.asOf,data.from,data.to,data.agencies,...keys.map(k=>r[k])])];
+ const url=URL.createObjectURL(new Blob(['\ufeff'+lines.map(r=>r.map(decisionCsv).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
+ const link=document.createElement('a');link.href=url;link.download='ai-negoce-'+data.name+'-'+data.asOf+'.csv';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+function decisionPanels(x,ds,h){
+ decisionExports.clear();
+ const d=ds.decisionIntelligence,f=ds.decisionForecasts;
+ if(!d||d.version!=='ds-decision-intelligence-v1')return null;
+ const {fCard,fKpis,table,fWarning,html,fmt}=h;
+ const amount=v=>v==null?'N/D':new Intl.NumberFormat('fr-TN',{minimumFractionDigits:3,maximumFractionDigits:3}).format(v)+' DT';
+ const n=v=>v==null?'N/D':fmt(v);
+ const pct=v=>v==null?'N/D':fmt(v*100)+' %';
+ const note=s=>'<p class="f-note">'+html(s)+'</p>';
+ const empty=s=>fWarning(html(s));
+ const c=(label,key,format)=>({label,key,...(format?{format:r=>format(r[key]),num:format===amount||format===n||format===pct}:{})});
+ const statusLabel={backtested_pilot:'Pilote admissible',insufficient_history:'Historique insuffisant',rejected_backtest:'Backtest rejeté',critical:'Critique',high:'Haute',medium:'Modérée',scheduled:'À échéance',prioritaire_a_reactiver:'Prioritaire à réactiver',inactif:'Inactif',a_fideliser:'À fidéliser',a_surveiller:'À surveiller',fideles_a_valeur:'Fidèle à valeur',nouveau_ou_occasionnel:'Nouveau / occasionnel',actif:'Actif'};
+ const label=v=>html(statusLabel[v]||v||'N/D');
+ const exportButton=(name,rows)=>{if(!rows.length)return '';decisionExports.set(name,{name,rows,snapshot:x.snapshotId,source:ds.source,asOf:ds.asOf,from:x.bi.data.filters.from||'',to:x.bi.data.filters.to||'',agencies:x.scope==='*'?'Toutes':x.scope.join(', ')});return '<button type="button" class="btn tiny" data-decision-export="'+html(name)+'">Exporter CSV</button>'};
+ const agentButton=(agent,caption)=>'<button type="button" class="btn tiny" data-agentic-open="'+html(agent)+'">'+html(caption)+'</button>';
+ const renderTable=(cols,rows)=>rows.length?table(cols,rows.slice(0,20))+(rows.length>20?'<details><summary style="cursor:pointer;margin:8px 0">Afficher les '+(rows.length-20)+' autres lignes</summary>'+table(cols,rows.slice(20))+'</details>':''):empty('Aucune donnée admissible dans le périmètre.');
+ const card=(title,id,cols,rows,description,icon='chart',agent=null)=>fCard(title,renderTable(cols,rows)+note(description)+(agent?'<div class="f-actions">'+agentButton(agent,'Examiner avec l’agent')+'</div>':''),{icon,action:exportButton(id,rows)});
+ const stock=d.stock,cash=d.cash,clients=d.customers,affinity=d.affinity,margin=d.profitability,suppliers=d.suppliers;
+ const stockCols=[c('Référence','reference'),c('Agence','agency'),c('Disponible','quantity',n),c('Seuil','threshold',n),c('Besoin seuil','shortage',n),c('Surplus','surplus',n),c('Couverture j','coverageDays',n),c('Transfert étudié','proposedTransfer',n),c('Besoin résiduel','remainingGap',n),c('Action','action')];
+ const stockCard=fCard('Réapprovisionnement · besoins à examiner',fKpis([{icon:'box',label:'Sous seuil',value:stock.status==='available'?n(stock.belowThreshold):'N/D'},{icon:'trend',label:'Transferts à examiner',value:stock.status==='available'?n(stock.transferCount):'N/D'},{icon:'wallet',label:'Valeur surplus estimée',value:amount(stock.surplusValueTnd)},{icon:'clock',label:'Dormants potentiels',value:stock.status==='available'?n(stock.dormantCandidates):'N/D'}])+renderTable(stockCols,stock.rows)+note(stock.note)+'<div class="f-actions">'+agentButton('supply','Examiner avec Supply Chain')+'</div>',{icon:'box',action:exportButton('stock',stock.rows)});
+ const transferCard=card('Transferts inter-agences à valider','transferts',[c('Produit','product'),c('Référence','reference'),c('De','fromAgency'),c('Vers','toAgency'),c('Quantité','quantity',n),{label:'Statut',format:()=> 'À valider'}],stock.transfers,'Les quantités des donateurs sont réservées dans ce calcul ; aucun ordre ou mouvement n’est créé. Vérifier stock alloué, unités et transport.','box','supply');
+ const dormantCard=card('Surstock et dormants potentiels','dormants',[c('Référence','reference'),c('Agence','agency'),c('Dernière vente','lastSale'),c('Surplus','surplus',n),c('Valeur surplus','surplusValueTnd',amount),{label:'Dormant potentiel',format:r=>r.dormantCandidate?'Oui':'Non'}],stock.rows.filter(r=>r.surplus>0||r.dormantCandidate),stock.note,'box','supply');
+ const cashCard=fCard('Plan de relance par facture',fKpis([{icon:'wallet',label:'Encours',value:amount(cash.outstandingTnd)},{icon:'clock',label:'Échu',value:amount(cash.overdueTnd)},{icon:'database',label:'Factures éligibles',value:cash.status==='available'?n(cash.documents):'N/D'}])+renderTable([c('Facture','invoiceId'),c('Client','customer'),c('Agence','agency'),c('Échéance','dueDate'),c('Encours','outstandingTnd',amount),c('Retard j','daysOverdue',n),c('Priorité','priority',label),c('Action','action')],cash.rows)+note(cash.note)+'<div class="f-actions">'+agentButton('finance','Examiner avec Finance')+'</div>',{icon:'wallet',action:exportButton('relances',cash.rows)});
+ const dueCard=card('Échéancier 30 / 60 / 90 jours','echeancier',[c('Horizon','label'),c('Encours contractuel','amountTnd',amount)],cash.due,'Échéances affichées indépendamment de la probabilité de paiement. Ne pas confondre avec un solde bancaire.','wallet');
+ const clientCard=fCard('RFM · clients à traiter',renderTable([c('Client','customer'),c('Agence','agency'),c('Dernière vente','lastPurchase'),c('Récence j','recencyDays',n),c('Factures','frequency',n),c('CA net','netRevenueTnd',amount),c('Segment','segment',label),c('Action','action')],clients.rows)+note(clients.note)+'<div class="f-actions">'+agentButton('revenue','Examiner avec Revenue Growth')+'</div>',{icon:'users',action:exportButton('clients-rfm',clients.rows)});
+ const segmentCard=card('Segments du portefeuille','segments-rfm',[c('Segment','segment',label),c('Clients','clients',n),c('CA net','revenueTnd',amount)],clients.segments,'Les identifiants clients manquants excluent '+n(clients.missingIdentityRows)+' lignes.','users');
+ const affinityCard=card('Ventes croisées · associations de panier','ventes-croisees',[c('Agence','agency'),c('Article A','nameA'),c('Article B','nameB'),c('Paniers communs','count',n),c('Support','support',pct),c('Confiance A → B','confidenceAB',pct),c('Confiance B → A','confidenceBA',pct),c('Lift','lift',n)],affinity.rows,affinity.note+' Paniers admissibles : '+n(affinity.baskets)+' ; exclus : '+n(affinity.excludedBaskets)+'.','chart','revenue');
+ const marginCols=[c('Entité','label'),c('Agence','agency'),c('CA net','revenueTnd',amount),c('Couverture %','coveragePercent',n),c('Marge brute','grossMarginTnd',amount),c('Taux %','marginPercent',n),c('Marge simulée +3 %','marginAtPlus3PercentTnd',amount)];
+ const profitProducts=card('Rentabilité par article · simulation tarifaire','marges-articles',marginCols,margin.products,margin.note+' Groupes exclus faute de coûts fiables : '+n(margin.excluded)+'.','wallet','strategy');
+ const profitClients=card('Rentabilité par client','marges-clients',marginCols,margin.clients,margin.note,'wallet','strategy');
+ const supplierCard=card('Fournisseurs · historique documentaire','fournisseurs',[c('Fournisseur','supplier'),c('Agence','agency'),c('Pièces','documentCount',n),c('Montant','amountTnd',amount),c('Délai documentaire j','meanDocumentLagDays',n)],suppliers.rows,suppliers.note,'database','supply');
+ const priceCard=card('Comparaison documentaire prix d’achat','prix-achat',[c('Article','sku'),c('Agence','agency'),c('Fournisseurs','suppliers',n),c('Prix bas observé','lowestObservedTnd',amount),c('Prix haut observé','highestObservedTnd',amount),c('Écart unitaire','spreadTnd',amount),c('Fournisseur prix bas','lowestSupplier'),c('Date','lowestDate')],suppliers.prices,suppliers.note,'wallet','supply');
+ const modelCols=[c('Périmètre','label'),c('Dimension','dimension'),c('Agence','agency'),c('Statut','status',label),c('Modèle','model'),c('Mois','trainingMonths',n),c('WAPE','wape',pct),c('Référence WAPE','baselineWape',pct),c('Biais','bias',pct),c('Justification','reason')];
+ const predictionCols=[c('Périmètre','label'),c('Agence','agency'),c('Mois','month'),c('Prévision pilote','amountTnd',amount),c('Bas ± MAE','lowerTnd',amount),c('Haut ± MAE','upperTnd',amount)];
+ const forecastRows=(f?.rows||[]).filter(r=>r.kind==='sales'),paymentRows=(f?.rows||[]).filter(r=>r.kind==='collections');
+ const points=rows=>rows.flatMap(r=>r.predictions.map(p=>({label:r.label,agency:r.agency,...p})));
+ const salesForecast=card('Prévisions de ventes à trois mois · agence / famille','previsions-ventes',predictionCols,points(forecastRows),f?.note||'Historique indisponible.','trend','revenue');
+ const paymentForecast=card('Prévision des encaissements documentaires','previsions-paiements',predictionCols,points(paymentRows),(f?.note||'Historique indisponible.')+' Il ne s’agit pas de cash-flow bancaire.','trend','finance');
+ const modelCard=card('Registre des pilotes · backtest et abstentions','modeles',modelCols,[...forecastRows,...paymentRows].map(({predictions,...r})=>r),f?.note||'Modèles non disponibles.','shield');
+ const summary=fCard('Centre de décisions · contrôle humain',fKpis([{icon:'box',label:'Stocks sous seuil',value:stock.status==='available'?n(stock.belowThreshold):'N/D'},{icon:'wallet',label:'Échu à examiner',value:amount(cash.overdueTnd)},{icon:'users',label:'Clients prioritaires',value:clients.status==='available'?n(clients.segments.find(s=>s.segment==='prioritaire_a_reactiver')?.clients??0):'N/D'},{icon:'chart',label:'Règles de panier',value:n(affinity.rules)},{icon:'trend',label:'Pilotes admissibles',value:f?n(f.admitted):'N/D'},{icon:'alert',label:'Marges négatives',value:margin.status==='available'?n(margin.negativeMarginGroups):'N/D'}])+note('Données gouvernées, actions à examiner par le responsable métier. Aucune transmission, aucun achat ni relance automatique.')+'<div class="f-actions">'+agentButton('director','Ouvrir AI Director')+'</div>',{icon:'shield'});
+ const dataCard=fCard('Couverture et limites des moteurs',table([c('Domaine','domain'),c('Lignes éligibles','eligible',n),c('Exclues / manquantes','excluded',n)],[{domain:'Stock',eligible:stock.evaluated,excluded:stock.excluded},{domain:'Créances',eligible:cash.documents,excluded:cash.excluded},{domain:'Clients RFM',eligible:clients.customers,excluded:clients.missingIdentityRows},{domain:'Paniers',eligible:affinity.baskets,excluded:affinity.excludedBaskets},{domain:'Marge',eligible:margin.fullyCosted,excluded:margin.excluded}])+note(d.limitations.join(' ')),{icon:'shield'});
+ const sections={home:[summary,stockCard,cashCard,clientCard,salesForecast],inventory:[summary,stockCard,transferCard,dormantCard],cash:[cashCard,dueCard,paymentForecast],clients:[clientCard,segmentCard],churn:[clientCard,segmentCard],affinity:[affinityCard],forecast:[salesForecast,modelCard],optim:[profitProducts,profitClients],suppliers:[supplierCard,priceCard],models:[modelCard,dataCard],quality:[dataCard],data:[dataCard],tasks:[summary],assistant:[summary]};
+ return sections;
+}
+
 global.AINegoceGovernedDataScience=function(x,page,h){
  const ds=x.dataScience?.analysis;
  if(!ds||ds.version!=="ds-scoped-v1")return null;
@@ -179,7 +242,9 @@ global.AINegoceGovernedDataScience=function(x,page,h){
     warn(message)+"<p>La vue locale de simulation reste séparée du portail connecté. Aucun chiffre de simulation n'est mélangé au snapshot.</p>",
     {icon:"shield"});
  const grid=(...parts)=>'<div class="f-grid f-halves">'+parts.join("")+"</div>";
+ const extra=decisionPanels(x,ds,h);
  let body=scope;
+ if(extra?.[page]?.length)body+=extra[page].join("");
  if(page==="home")body+=grid(history,clients,seg,advancedPanel,linkedPanel,scenariosTable,sourcePanel);
  else if(page==="clients")body+=grid(clients,seg);
  else if(page==="churn")body+=grid(seg,advancedPanel,clients);
@@ -189,7 +254,7 @@ global.AINegoceGovernedDataScience=function(x,page,h){
  else if(page==="optim")body+=grid(scenariosTable,forecastInfo);
  else if(page==="quality"||page==="data")body+=grid(sourcePanel,linkedPanel,history);
  else if(page==="models")body+=grid(forecastInfo,skuPanel,advancedPanel,linkedPanel,sourcePanel);
- else if(page==="affinity")body+=availability("Affinité et recommandations croisées : liens article–panier et catalogue vérifié nécessaires.");
+ else if(page==="affinity"){if(!extra)body+=availability("Affinité et recommandations croisées : liens article–panier et catalogue vérifié nécessaires.");}
  else if(page==="suppliers")body+=grid(advancedPanel,linkedPanel,sourcePanel);
  else if(page==="production")body+=availability("Planification production : nomenclatures, capacités et besoins matières indisponibles.");
  else if(page==="impact")body+=availability("Impact observé : interventions historiques et groupes de comparaison absents.");
@@ -198,7 +263,7 @@ global.AINegoceGovernedDataScience=function(x,page,h){
  else body+=grid(history,sourcePanel);
  const heading=page==="forecast"?"Prévisions CA · modèle pilote":page==="churn"?
   "Risque d'inactivité · constats":page==="cash"?"Créances et retards documentés":
-  page==="optim"?"Scénarios stratégiques chiffrés":page==="inventory"?
+  page==="optim"?"Rentabilité et scénarios stratégiques":page==="inventory"?
   "Stocks · seuils de réapprovisionnement":"Data Science · analyses gouvernées";
  return fAll(heading,"Même source BI / Agentic · filtres synchronisés · aucune écriture ERP",
    metrics,body,false);
