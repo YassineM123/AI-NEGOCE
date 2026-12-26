@@ -3,9 +3,11 @@ import { PostgresStore } from "../store.js"
 import { AgenticWorkspace } from "./workspace.js"
 import { loadExtractedDemo } from "../demo-database.js"
 import { defaultDataset } from "../services.js"
+import { readAnalyticalDataset } from "../analytics-database.js"
+import { dispatchAlertDelivery } from "./alert-delivery.js"
 
 // Durable in-app due reminders: run as a separate single-purpose process.
-// It never executes ERP actions or sends external messages.
+// It never executes ERP actions. Optional minimized external relay is sandbox-only.
 // Each due notification has a deterministic per-day key, deduplicated under a row lock.
 const url=process.env.DATABASE_URL
 if (!url) {
@@ -23,7 +25,8 @@ const workspace=new AgenticWorkspace(store)
 // validated connector; never broadcast one global synthetic dataset to clients.
 const proactiveDemo=process.env.AGENTIC_PROACTIVE_DEMO==="1" && process.env.NODE_ENV!=="production"
 const sandboxOrg=process.env.ERP_SANDBOX_ORGANIZATION||"demo-fictive"
-const demoData=proactiveDemo
+const postgresAnalytics=process.env.UNIFIED_ANALYTICS_SOURCE==="postgres"
+const legacyDemo=proactiveDemo&&!postgresAnalytics
   ? (process.env.DEMO_DATA_SOURCE==="extractions"?loadExtractedDemo().dataset:defaultDataset())
   : null
 let running=false
@@ -56,15 +59,26 @@ async function cycle() {
       lastRetentionDay=today
       if(removed)console.log("[agentic-worker] expired chat records pruned:",removed)
     }
-    if(demoData){
+    if(proactiveDemo){
       const authorized=await adminPool.query(
-        "SELECT 1 FROM organizations WHERE id=$1 AND status='active' LIMIT 1",[sandboxOrg])
+        "SELECT 1 FROM organizations WHERE id=$1 AND status='active' AND is_synthetic=true LIMIT 1",[sandboxOrg])
       if(!authorized.rowCount)return
-
       try{
+        // Same data source as BI / DS / Agentic; never substitute legacy data when
+        // a governed PostgreSQL snapshot is absent.
+        const snapshot=postgresAnalytics?await readAnalyticalDataset(store.forTenant(sandboxOrg)):null
+        const demoData=postgresAnalytics?snapshot?.dataset:legacyDemo
+        if(!demoData){console.warn("[agentic-worker] proactive scan skipped: authorized snapshot absent");return}
         const result=await workspace.scanSignals(sandboxOrg,demoData)
-        if(result.created) console.log("[agentic-worker] proactive demo alerts:",result.created)
-      }catch(error){ console.error("[agentic-worker] demo proactive scan failed",error) }
+        if(result.created)console.log("[agentic-worker] proactive demo alerts:",result.created)
+        // Relay only for the explicitly authorized synthetic sandbox. The relay
+        // is disabled by default, receives a generic message, and cannot write ERP.
+        const deliveries=await workspace.claimAlertDeliveries(sandboxOrg)
+        for(const delivery of deliveries){
+          const result=await dispatchAlertDelivery(sandboxOrg,delivery)
+          await workspace.completeAlertDelivery(sandboxOrg,delivery.id,result)
+        }
+      }catch{console.error("[agentic-worker] sandbox proactive cycle failed")}
     }
   }catch(error){console.error("[agentic-worker] cycle failed",error)}
   finally{running=false}
@@ -79,3 +93,4 @@ async function shutdown() {
 }
 process.on("SIGTERM",()=>{void shutdown()})
 process.on("SIGINT",()=>{void shutdown()})
+

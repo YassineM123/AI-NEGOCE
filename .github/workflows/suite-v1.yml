@@ -29,8 +29,9 @@ jobs:
       - run: npm run suite:test
       - run: npm run ds:decision:test
       - run: node --check dashboards/data-science/governed-ds.js
-      - run: npx vitest run server/data-science-platform.test.ts server/analytics-platform.test.ts server/agents/data-science-handoff.api.test.ts
+      - run: npx vitest run server/data-science-platform.test.ts server/analytics-platform.test.ts server/agents/data-science-handoff.api.test.ts server/agents/action-center.api.test.ts
       - run: node --check dashboards/unified-suite/prototype/app.js
       - run: npm run agentic:typecheck
       - run: npm run agentic:build
+
 

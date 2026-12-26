@@ -21,8 +21,9 @@ import DecisionScenarioLab from "./DecisionScenarioLab"
 import SpecialistDecisionSupport from "./SpecialistDecisionSupport"
 import DecisionIntelligencePanel from "./DecisionIntelligencePanel"
 import { AGENT_DOMAIN, AdvancedMissions, AdvancedApprovals, AdvancedNotifications, AdvancedAgentChat, AdvancedOverview } from "./AdvancedWorkspace"
+import ActionCenter from "./ActionCenter"
 
-type Page = "overview" | "missions" | "agents" | "agent" | "director" | "decisions" | "notifications" | "platforms" | "connections" | "audit" | "settings"
+type Page = "overview" | "actions" | "missions" | "agents" | "agent" | "director" | "decisions" | "notifications" | "platforms" | "connections" | "audit" | "settings"
 const PERIODS: Record<string, { from: string; to: string }> = {
   "T4 2026": { from: "2026-10-01", to: "2026-12-31" },
   "T3 2026": { from: "2026-07-01", to: "2026-09-30" },
@@ -36,6 +37,7 @@ type Tone = "blue" | "green" | "amber" | "red" | "gray"
 const navigation: { page: Page; label: string; icon: string }[] = [
   { page: "overview", label: "Vue d'ensemble", icon: "home" },
   { page: "missions", label: "Centre de missions", icon: "target" },
+  { page: "actions", label: "Centre d’actions", icon: "bell" },
   { page: "agents", label: "Mes agents", icon: "users" },
   { page: "director", label: "AI Director", icon: "layers" },
   { page: "decisions", label: "Décisions et approbations", icon: "shield" },
@@ -382,7 +384,7 @@ export default function App() {
           reply(result)
           setToast(result.created?"Mission Data Science créée : analyse et validation humaine requises.":"Cette recommandation possède déjà une mission.")
           if(suiteMode)setSuiteModule("agent")
-          setPage("missions")
+          setPage("actions")
         }).catch(error=>{if(bridgeVersion.current===version)reply(null,error instanceof Error?error.message:"Mission non créée")})
       } else {
         reply(null, "Opération refusée")
@@ -1000,9 +1002,9 @@ export default function App() {
   const suiteNav = (common: boolean) => navigation.filter(item =>
     common ? ["connections","audit","settings"].includes(item.page) : !["platforms","connections","audit","settings"].includes(item.page)
   ).map(item => <button key={item.page} type="button" className={"nav-link " + (suiteModule === "agent" && (page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span></button>)
-  const title = page === "overview" ? "Centre de commandement — Agentic AI" : page === "missions" ? "Centre de missions" : page === "agents" ? "Mes agents" : page === "director" ? "AI Director — Orchestration centrale" : page === "decisions" ? "Décisions et approbations" : page === "notifications" ? "Notifications automatiques" : page === "connections" ? "Connexions BI / Data Science" : page === "platforms" ? "Plateformes — BI et Data Science" : page === "audit" ? "Historique & audit" : page === "settings" ? "Paramètres" : byAgent(selectedAgent).name + " Agent"
+  const title = page === "overview" ? "Centre de commandement — Agentic AI" : page === "missions" ? "Centre de missions" : page === "actions" ? "Centre d’actions" : page === "agents" ? "Mes agents" : page === "director" ? "AI Director — Orchestration centrale" : page === "decisions" ? "Décisions et approbations" : page === "notifications" ? "Notifications automatiques" : page === "connections" ? "Connexions BI / Data Science" : page === "platforms" ? "Plateformes — BI et Data Science" : page === "audit" ? "Historique & audit" : page === "settings" ? "Paramètres" : byAgent(selectedAgent).name + " Agent"
   const subtitle = page === "overview" ? "Orchestration des agents IA, suivi des missions, décisions et impact business sur l'ERP."
-    : page === "missions" ? "Suivez les missions de l'ensemble des agents et contrôlez les étapes de validation."
+    : page === "actions" ? "Risques métier, dossiers Data Science, validation et suivi opérationnel." : page === "missions" ? "Suivez les missions de l'ensemble des agents et contrôlez les étapes de validation."
     : page === "agents" ? "Parlez à chaque agent et suivez les recommandations, notifications et analyses."
     : page === "director" ? "Pilotage central, délégation des missions et arbitrage métier."
     : page === "decisions" ? "Revue et validation humaine des recommandations proposées par les agents."
@@ -1045,6 +1047,8 @@ export default function App() {
           </section>}
 
         {page === "overview" ? overview()
+          : page === "actions" ? (token ? <ActionCenter key={token} token={token} agency={agency} role={platform?.principal.role??"unknown"} userId={platform?.principal.id??""}
+            canConfigure={platform?.principal.role==="admin"&&(platform.principal.agencies==="*"||platform.principal.agencies.includes("*"))} refresh={refreshSeq}/> : <Card title="Centre d’actions"><p>Connectez la session sandbox pour consulter les alertes et dossiers persistants.</p><Action onClick={connectSandbox}>Connecter sandbox</Action></Card>)
           : page === "missions" ? (token ? <AdvancedMissions token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to}/> : missionsPage())
           : page === "agents" ? agentsPage()
           : page === "agent" ? agentPage()
@@ -1062,4 +1066,5 @@ export default function App() {
     {toast && <div className="toast" role="status"><Icon name="check" size={17}/>{toast}</div>}
   </div>
 }
+
 

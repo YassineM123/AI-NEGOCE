@@ -3,7 +3,9 @@ import type { DataScienceOrigin } from "./data-science-handoff.js"
 import type { ExecutionTrace } from "./execution-trace.js"
 import type { Store } from "../store.js"
 import type { Dataset } from "../services.js"
-import { buildAnalyticsInsights } from "../analytics-insights.js"
+import { effectivePolicy, evaluateAgencyAlerts, alertFingerprint, alertSourceFresh, factKey, type AlertPolicy, type AlertKind, type AlertOrigin, type AlertCandidate } from "./alert-engine.js"
+import { ALERT_CHANNELS, type AlertDelivery, type DeliveryStatus } from "./alert-delivery.js"
+export type { AlertPolicy } from "./alert-engine.js"
 
 export const AGENT_KEYS = [
   "revenue_growth", "financial_strategy", "supply_chain_intelligence",
@@ -28,10 +30,12 @@ export type ApprovedAction = {
 }
 export type WorkspaceSignal = {
   id: string; key: string; agency: string
-  kind: "revenue_decline" | "overdue_receivables" | "stock_below_reorder"
+  kind: AlertKind
   severity: "medium" | "high"; title: string; explanation: string
   source: string; asOf: string; evidence: string[]; createdAt: string
   acknowledgedAt: string | null; acknowledgedBy: string | null
+  candidate?:AlertCandidate;fingerprint?:string;policy?:Required<AlertPolicy>
+  missionId?:string;lastSeenAt?:string;supersededAt?:string
 }
 const createSteps = (time: string, actorId: string): WorkspaceStep[] => [
   {key:"scope",label:"01 · Cadrage et périmètre",status:"completed",completedAt:time,completedBy:actorId},
@@ -73,6 +77,7 @@ export type WorkspaceMission = {
   version: number; createdAt: string; updatedAt: string
   steps?: WorkspaceStep[]
   dataScienceOrigin?: DataScienceOrigin
+  alertOrigin?:AlertOrigin
   execution?: MissionExecution
   lastRun: null | { asOf: string; source: string; summary: string; findings: number; evidence: string[];
     trace?: ExecutionTrace;
@@ -110,8 +115,8 @@ export type AgenticWorkspaceData = {
   signals: WorkspaceSignal[]
   llmQuota?: Record<string,{date:string;calls:number}>
   activeTurns?: Record<string,{expiresAt:string;agent:AgentKey;agency:string;questionHash:string}>
-  alertPolicy?: {enabled:boolean;revenueDeclinePercent:number;overdueTnd:number;
-    stockAlertEnabled:boolean;cooldownDays:number}
+  alertPolicy?:AlertPolicy
+  alertDeliveries?:AlertDelivery[]
 }
 export class WorkspaceConflict extends Error {}
 export class WorkspaceForbidden extends Error {}
@@ -122,10 +127,6 @@ const blank = (): AgenticWorkspaceData => ({ missions:[], approvals:[], notifica
 const caches = new WeakMap<Store, Map<string, AgenticWorkspaceData>>()
 const now = () => new Date().toISOString()
 const hash = (data:unknown)=>crypto.createHash("sha256").update(JSON.stringify(data)).digest("hex")
-const ALERT_DEFAULTS={enabled:true,revenueDeclinePercent:20,overdueTnd:1000,
-  stockAlertEnabled:true,cooldownDays:7} as const
-export type AlertPolicy={enabled:boolean;revenueDeclinePercent:number;overdueTnd:number;
-  stockAlertEnabled:boolean;cooldownDays:number}
 const uuid = () => crypto.randomUUID()
 const visibleAgency = (agency: string, actor: Actor) =>
   actor.agencies.includes("*") || actor.agencies.includes(agency)
@@ -154,6 +155,7 @@ function validRecord(w: AgenticWorkspaceData) {
   // JSONB workspaces created with migration 008 predate Agentic v2.
   if (!Array.isArray(w.actions)) w.actions=[]
   if (!Array.isArray(w.signals)) w.signals=[]
+  if (!Array.isArray(w.alertDeliveries)) w.alertDeliveries=[]
   if (!w.llmQuota || typeof w.llmQuota!=="object") w.llmQuota={}
   if (!w.activeTurns || typeof w.activeTurns!=="object") w.activeTurns={}
   return w
@@ -511,7 +513,7 @@ export class AgenticWorkspace {
   }
   getAlertPolicy(org:string,actor:Actor){
     if(!reviewer(actor))throw new WorkspaceForbidden()
-    return this.visit(org,false,w=>({...ALERT_DEFAULTS,...w.alertPolicy}))
+    return this.visit(org,false,w=>effectivePolicy(w.alertPolicy))
   }
   updateAlertPolicy(org:string,actor:Actor,policy:AlertPolicy){
     if(actor.role!=="admin")throw new WorkspaceForbidden()
@@ -522,14 +524,30 @@ export class AgenticWorkspace {
         policy.overdueTnd>100_000_000||
         !Number.isInteger(policy.cooldownDays)||policy.cooldownDays<0||
         policy.cooldownDays>90)throw new WorkspaceConflict("Seuils d'alerte non valides")
-      w.alertPolicy={...policy}
+      const merged=effectivePolicy({...w.alertPolicy,...policy})
+      if(!Number.isInteger(merged.inactiveDays)||merged.inactiveDays<30||merged.inactiveDays>365||
+        !Number.isFinite(merged.importantCustomerMinTnd)||merged.importantCustomerMinTnd<0||merged.importantCustomerMinTnd>100_000_000||
+        !Number.isFinite(merged.lowMarginPercent)||merged.lowMarginPercent<0||merged.lowMarginPercent>50)
+        throw new WorkspaceConflict("Seuils clients ou marge non valides")
+      w.alertPolicy=merged
       return w.alertPolicy
     })
   }
   listSignals(org:string,actor:Actor) {
     if(!reviewer(actor))throw new WorkspaceForbidden()
     return this.visit(org,false,(w)=>w.signals.filter(s=>visibleAgency(s.agency,actor))
-      .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
+      .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(signal=>{
+        const m=w.missions.find(m=>m.id===signal.missionId&&visibleMission(m,actor))
+        const a=m&&w.approvals.find(a=>a.missionId===m.id)
+        const action=m&&w.actions.find(a=>a.missionId===m.id)
+        return {...signal,
+          mission:m?{id:m.id,status:m.status,version:m.version,createdBy:m.createdBy,title:m.title,
+            summary:m.lastRun?.summary??null,findings:m.lastRun?.findings??null}:null,
+          approval:a?{id:a.id,status:a.status,version:a.version,requestedBy:a.requestedBy,expiresAt:a.expiresAt,comment:a.comment}:null,
+          action:action?{id:action.id,approvedUntil:action.approvedUntil,status:action.status}:null,
+          deliveries:(w.alertDeliveries??[]).filter(d=>d.signalId===signal.id),
+        }
+      }))
   }
   acknowledgeSignal(org:string,actor:Actor,id:string) {
     if(!reviewer(actor))throw new WorkspaceForbidden()
@@ -542,67 +560,124 @@ export class AgenticWorkspace {
       return signal
     })
   }
+  /** Convert a server-owned, still-current alert into one draft, atomically. */
+  createAlertMission(org:string,actor:Actor,id:string,data:Dataset,at=now()){
+    if(!reviewer(actor))throw new WorkspaceForbidden()
+    return this.visit(org,true,w=>{
+      const signal=w.signals.find(s=>s.id===id&&visibleAgency(s.agency,actor))
+      if(!signal)throw new WorkspaceMissing()
+      const existing=w.missions.find(m=>m.alertOrigin?.signalId===signal.id)
+      if(existing&&visibleMission(existing,actor))return {mission:existing,created:false}
+      if(signal.supersededAt||!signal.candidate||!signal.fingerprint||!signal.policy||
+        !alertSourceFresh(data,at)||signal.fingerprint!==alertFingerprint(data,signal.agency))
+        throw new WorkspaceConflict("Alerte obsolète ou non reconfirmée : actualisez les sources")
+      const candidate=evaluateAgencyAlerts(data,signal.agency,signal.policy).find(c=>c.kind===signal.kind)
+      if(!candidate||candidate.agent!==signal.candidate.agent||factKey(candidate.fact)!==factKey(signal.candidate.fact))
+        throw new WorkspaceConflict("Constat d'alerte devenu indisponible")
+      if(w.missions.length>=500)throw new WorkspaceFull()
+      const origin:AlertOrigin={version:"alert-handoff-v1",signalId:signal.id,kind:signal.kind,source:signal.source,
+        asOf:signal.asOf,fingerprint:signal.fingerprint,policy:signal.policy,fact:candidate.fact}
+      const mission:WorkspaceMission={id:uuid(),agency:signal.agency,agent:candidate.agent,title:candidate.fact.title,
+        objective:candidate.fact.explanation,to:signal.asOf,createdBy:actor.id,status:"draft",dueAt:null,version:1,
+        createdAt:at,updatedAt:at,lastRun:null,steps:createSteps(at,actor.id),alertOrigin:origin}
+      w.missions.unshift(mission)
+      signal.missionId=mission.id
+      note(w,"mission.created:"+mission.id,mission.agency,"user",actor.id,"mission","Mission créée depuis une alerte",mission.title,mission.id)
+      return {mission,created:true}
+    })
+  }
   /**
-   * Deterministic daily scanner — one alert per source/agency/rule/date of data
-   * (not per polling cycle). No data copied between organizations.
-   * The caller must only pass a dataset authorised for this tenant.
+   * Daily proactive scanner with same-day refresh, cooldown for notifications,
+   * evidence and tenant/agency isolation. Unconfirmed is NOT proven resolved.
    */
-  scanSignals(org:string,data:Dataset,at=now()) {
-    return this.visit(org,true,(w)=>{
-      const policy={...ALERT_DEFAULTS,...w.alertPolicy}
+  scanSignals(org:string,data:Dataset,at=now(),scope:"*"|string[]="*") {
+    return this.visit(org,true,w=>{
+      const policy=effectivePolicy(w.alertPolicy)
       if(!policy.enabled)return {created:0,reason:"disabled" as const}
-      const asOf=data.metadata.asOf??at.slice(0,10)
-      if(Date.parse(at)-Date.parse(asOf+"T00:00:00Z")>90*86400000)
-        return {created:0,reason:"stale_source" as const}
-      const agencies=new Set([
-        ...data.sales.map(r=>r.agency),...data.receivables.map(r=>r.agency),
-        ...data.inventory.map(r=>r.agency),
-      ])
-      let created=0
-      const publish=(agency:string,kind:WorkspaceSignal["kind"],
-        title:string,explanation:string,evidence:string[],severity:WorkspaceSignal["severity"])=>{
-        const key=[kind,agency,asOf,data.metadata.source].join("|")
-        if(w.signals.some(s=>s.key===key))return
-        if(policy.cooldownDays>0 && w.signals.some(s=>s.agency===agency&&s.kind===kind&&
-          Date.parse(at)-Date.parse(s.createdAt)<policy.cooldownDays*86400000))return
-        const signal:WorkspaceSignal={
-          id:uuid(),key,agency,kind,severity,title,explanation,
-          source:data.metadata.source,asOf,evidence:evidence.slice(0,15),
-          createdAt:at,acknowledgedAt:null,acknowledgedBy:null,
-        }
-        w.signals.unshift(signal)
-        note(w,"proactive:"+key,agency,"reviewer",null,"signal",
-          title,explanation+" · source arrêtée "+asOf,null)
-        created++
-      }
+      if(!alertSourceFresh(data,at))return {created:0,reason:"stale_source" as const}
+      const asOf=data.metadata.asOf
+      const agencies=new Set([...data.sales.map(r=>r.agency),...data.receivables.map(r=>r.agency),
+        ...data.inventory.map(r=>r.agency)].filter(a=>a!=="all"&&(scope==="*"||scope.includes(a))))
+      let created=0,updated=0,notified=0
+      w.alertDeliveries??=[]
       for(const agency of agencies){
-        const analysis=buildAnalyticsInsights(data,{agencies:[agency],to:asOf})
-        const change=analysis.summary.monthlyChangePercent
-        if(change!==null && change<=-policy.revenueDeclinePercent){
-          publish(agency,"revenue_decline","Baisse du CA entre mois clos",
-            "Variation "+change.toFixed(2)+" % sur les deux derniers mois complets.",
-            analysis.topCustomers.slice(0,5).map(c=>c.id),"medium")
-        }
-        const late=data.receivables.filter(r=>r.agency===agency &&
-          r.dueDate<asOf && r.outstanding>0)
-        const overdueMillimes=late.reduce((n,r)=>n+Math.round(r.outstanding*1000),0)
-        if(overdueMillimes>=Math.round(policy.overdueTnd*1000) && overdueMillimes>0){
-          publish(agency,"overdue_receivables","Créances échues à vérifier",
-            (overdueMillimes/1000).toFixed(3)+" TND échus ; vérifier litiges et règlements.",
-            late.map(r=>r.invoiceId),"high")
-        }
-        const low=data.inventory.filter(r=>r.agency===agency&&r.quantity<=r.reorderPoint)
-        if(policy.stockAlertEnabled&&low.length){
-          publish(agency,"stock_below_reorder","Stock sous seuil de réapprovisionnement",
-            low.length+" référence(s) à revoir ; ne pas déclencher d'achat automatique.",
-            low.map(r=>r.reference),"medium")
+        const fingerprint=alertFingerprint(data,agency)
+        const candidates=evaluateAgencyAlerts(data,agency,policy)
+        const active=new Set(candidates.map(c=>c.kind))
+        for(const old of w.signals)if(old.agency===agency&&!old.supersededAt&&!old.missionId&&
+          !active.has(old.kind)){old.supersededAt=at;updated++}
+        for(const candidate of candidates){
+          const {kind,severity,fact}=candidate
+          const key=hash({kind,agency,asOf,source:data.metadata.source,fact:factKey(fact)})
+          const same=w.signals.find(s=>s.key===key&&!s.supersededAt)
+          if(same&&!same.missionId){
+            if(same.fingerprint!==fingerprint){same.fingerprint=fingerprint;same.policy=policy;same.lastSeenAt=at;updated++}
+            continue
+          }
+          if(same?.missionId&&same.fingerprint===fingerprint)continue
+          // Refresh an unlinked same-day alert rather than creating noisy duplicate records.
+          const previous=w.signals.find(s=>s.agency===agency&&s.kind===kind&&s.asOf===asOf&&
+            s.source===data.metadata.source&&!s.missionId&&!s.supersededAt)
+          if(previous){
+            Object.assign(previous,{key,severity,title:fact.title,explanation:fact.explanation,evidence:fact.evidence,
+              candidate,fingerprint,policy,lastSeenAt:at,acknowledgedAt:null,acknowledgedBy:null})
+            updated++;continue
+          }
+          const recent=policy.cooldownDays>0&&w.signals.some(s=>s.agency===agency&&s.kind===kind&&
+            Date.parse(at)-Date.parse(s.createdAt)<policy.cooldownDays*86400000)
+          // Keep history; if same facts have an older linked mission, new source needs a new review.
+          const signal:WorkspaceSignal={id:uuid(),key,agency,kind,severity,title:fact.title,explanation:fact.explanation,
+            source:data.metadata.source,asOf,evidence:fact.evidence,createdAt:at,lastSeenAt:at,
+            acknowledgedAt:null,acknowledgedBy:null,candidate,fingerprint,policy}
+          w.signals.unshift(signal);created++
+          if(!recent){
+            note(w,"proactive:"+signal.id,agency,"reviewer",null,"signal",fact.title,
+              fact.explanation+" · source arrêtée "+asOf,null)
+            notified++
+            for(const channel of ALERT_CHANNELS){
+              if(!(channel==="email"?policy.emailEnabled:policy.whatsappEnabled))continue
+              if(w.alertDeliveries.length>=1500)break
+              w.alertDeliveries.unshift({id:hash({signalId:signal.id,channel}),signalId:signal.id,agency,channel,
+                status:"queued",createdAt:at,updatedAt:at})
+            }
+          }
         }
       }
       if(w.signals.length>1000)w.signals.length=1000
-      return {created,reason:"scanned" as const}
+      // Preserve recent final delivery records; never silently remove a queued or sending record.
+      w.alertDeliveries=w.alertDeliveries.filter(d=>["queued","sending"].includes(d.status)||Date.parse(at)-Date.parse(d.updatedAt)<=90*86400000)
+      return {created,updated,notified,reason:"scanned" as const}
     })
   }
-
+  /** Durable outbox claim. No retry after ambiguous transport result. */
+  claimAlertDeliveries(org:string,at=now(),limit=10){
+    return this.visit(org,true,w=>{
+      const p=effectivePolicy(w.alertPolicy),claimed:AlertDelivery[]=[]
+      for(const d of w.alertDeliveries??[]){
+        if(d.status==="sending"&&d.leaseUntil&&d.leaseUntil<=at){
+          d.status="unknown";d.code="WORKER_LEASE_EXPIRED";d.updatedAt=at;delete d.leaseUntil
+        }
+        if(d.status!=="queued")continue
+        const signal=w.signals.find(s=>s.id===d.signalId)
+        if(!p.enabled||!(d.channel==="email"?p.emailEnabled:p.whatsappEnabled)||!signal||signal.supersededAt||
+          signal.acknowledgedAt||signal.missionId||Date.parse(at)-Date.parse(d.createdAt)>24*3600000){
+          d.status="cancelled";d.code="ALERT_NO_LONGER_PENDING";d.updatedAt=at;continue
+        }
+        if(claimed.length>=Math.min(20,Math.max(1,limit)))continue
+        d.status="sending";d.leaseUntil=new Date(Date.parse(at)+120000).toISOString();d.updatedAt=at
+        claimed.push({...d})
+      }
+      return claimed
+    })
+  }
+  completeAlertDelivery(org:string,id:string,result:{status:Exclude<DeliveryStatus,"queued"|"sending">;code:string},at=now()){
+    return this.visit(org,true,w=>{
+      const d=w.alertDeliveries?.find(d=>d.id===id&&d.status==="sending")
+      if(!d)return false
+      d.status=result.status;d.code=result.code.slice(0,80);d.updatedAt=at;delete d.leaseUntil
+      return true
+    })
+  }
   listNotifications(org:string,actor:Actor) {
     return this.visit(org,false,(w)=>w.notifications.filter((n)=>visibleNotification(n,actor))
       .sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
@@ -756,4 +831,5 @@ export class AgenticWorkspace {
     })
   }
 }
+
 

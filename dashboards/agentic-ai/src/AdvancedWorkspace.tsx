@@ -391,7 +391,7 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
 
 
 export function AdvancedOverview({token,agency,role,from,to,onNavigate}:{
-  token:string;agency:string;role?:string;from?:string;to?:string;onNavigate:(page:"missions"|"decisions"|"notifications")=>void
+  token:string;agency:string;role?:string;from?:string;to?:string;onNavigate:(page:"missions"|"decisions"|"notifications"|"actions")=>void
 }){
   const [missions,setMissions]=useState<Mission[]>([])
   const [approvals,setApprovals]=useState<Approval[]>([])
@@ -442,10 +442,11 @@ export function AdvancedOverview({token,agency,role,from,to,onNavigate}:{
       <section className="aw-panel"><h3>Revue et gouvernance</h3>
         <p className="aw-sub">Les recommandations sont archivées avec preuves et soumises à séparation des rôles.</p>
         <p className="aw-hint">Un bouton « Approuver » valide le dossier uniquement : aucun bon de commande, paiement ou message externe n'est émis.</p>
-        <button className="aw-primary" onClick={()=>onNavigate("decisions")}>Ouvrir les approbations</button>
+        <button className="aw-primary" onClick={()=>onNavigate("actions")}>Ouvrir le Centre d’actions</button> <button className="aw-secondary" onClick={()=>onNavigate("decisions")}>Approbations</button>
       </section>
     </div>
     <AgenticV2Panel token={token} agency={agency} role={role||"unknown"} from={from} to={to}/>
   </div>
 }
+
 
