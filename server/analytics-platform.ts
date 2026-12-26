@@ -56,7 +56,19 @@ export function analyticsSnapshotId(organizationId:string,scope:AgencyScope,data
     source:dataset.metadata.source,lastUpdated:dataset.metadata.lastUpdated,
     snapshotRevision:dataset.metadata.snapshotRevision??null,
   })
-  return crypto.createHash("sha256").update(snapshotKey).digest("hex").slice(0,24)
+  // A revision may be missing on local/legacy sources. Bind the ID to the
+  // actual scoped facts too, so a changed row cannot reuse a displayed snapshot.
+  const hash=crypto.createHash("sha256").update(snapshotKey)
+  const permitted=(agency:string)=>scope==="*"||scope.includes(agency)
+  const sources={sales:dataset.sales,receivables:dataset.receivables,inventory:dataset.inventory,
+    collections:dataset.collections??[],supplierDocuments:dataset.supplierDocuments??[],
+    stockMovements:dataset.stockMovements??[],procurementLines:dataset.procurementLines??[],
+    customerProfiles:dataset.customerProfiles??[]}
+  for(const [name,rows] of Object.entries(sources)){
+    hash.update(name)
+    for(const row of rows)if(permitted(row.agency))hash.update(JSON.stringify(row))
+  }
+  return hash.digest("hex").slice(0,24)
 }
 
 export function buildAnalyticsOverview(input: {

@@ -55,7 +55,7 @@ describe("Data Science → Agentic handoff",()=>{
   it("rejects unauthenticated, unauthorized, forged, stale and client-authored facts",async()=>{
     const {app}=setup(),payload=await selection(app)
     expect((await request(app).post(endpoint).send(payload)).status).toBe(401)
-    const post=(body:unknown,role="dev-admin")=>request(app).post(endpoint).set(bearer(role)).send(body)
+    const post=(body:object,role="dev-admin")=>request(app).post(endpoint).set(bearer(role)).send(body)
     expect((await post(payload,"dev-commercial-tunis")).status).toBe(403)
     expect((await post({...payload,selection:{...payload.selection,agency:"Tunis Centre"}},"dev-manager-sfax")).status).toBe(403)
     expect((await post({...payload,snapshotId:"0".repeat(24)})).status).toBe(409)
@@ -69,6 +69,7 @@ describe("Data Science → Agentic handoff",()=>{
     const created=await request(app).post(endpoint).set(bearer("dev-admin")).send(payload)
     expect(created.status).toBe(201)
     data.inventory[0].quantity=9
+    expect((await request(app).post(endpoint).set(bearer("dev-admin")).send(payload)).status).toBe(409)
     const run=await request(app).post(base+"/missions/"+created.body.mission.id+"/run").set(bearer("dev-admin")).send({expectedVersion:1})
     expect(run.status).toBe(409)
   })
