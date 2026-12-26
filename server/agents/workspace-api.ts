@@ -177,7 +177,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     const configured=Number(process.env.AGENTIC_DAILY_LLM_CALL_LIMIT||"40")
     const dailyLimit=Number.isInteger(configured)&&configured>=1&&configured<=100?configured:40
     res.setHeader("Cache-Control","no-store")
-    return res.json({...usage,dailyLimit,
+    return res.json({...usage,dailyLimit:Math.min(dailyLimit,usage.userDailyPolicyLimit??dailyLimit),
       warning:"Les tokens non reportés par le fournisseur et les appels échoués ne sont pas estimés comme coût réel."})
   })
   app.get(base+"/status",allAgents,(req,res)=>{
@@ -667,5 +667,6 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     }
   })
 }
+
 
 

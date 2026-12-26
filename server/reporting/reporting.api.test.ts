@@ -74,12 +74,24 @@ describe("Reporting P2",()=>{
     expect((await dispatchReportEmail(org,report,env,mock)).status).toBe("accepted")
     expect(JSON.stringify(payload)).toContain("application/pdf")
     expect(JSON.stringify(payload)).not.toContain("PRIVATE")
+    expect((await dispatchReportEmail(org,{...report,source:"Database/extractions"},env,mock)).status).toBe("unconfigured")
     expect((await dispatchReportEmail("other",report,env,mock)).status).toBe("unconfigured")
     expect((await dispatchReportEmail(org,report,{...env,NODE_ENV:"production"},mock)).status).toBe("unconfigured")
     await w.completeReportEmail(org,report.id,report.email!.id,{status:"accepted",code:"RELAY_ACCEPTED_NOT_DELIVERY_CONFIRMED"})
     expect(await w.claimReportEmails(org,"2026-12-26T08:15:00Z")).toEqual([])
     await w.pauseReportSchedule(org,admin,schedule.id)
     expect(await w.runDueReports(org,{...data,metadata:{...data.metadata,asOf:"2026-12-26"}},"2026-12-27T08:00:00Z")).toBe(0)
+  })
+  it("restricts external LLM per agent and applies the lower tenant quota",async()=>{
+    const {app,store}=makeApp(),workspace=new AgenticWorkspace(store),org="demo-fictive"
+    const policy={userDailyLimit:1,organizationDailyLimit:2,disabledAgents:["director"]}
+    expect((await request(app).put(adminApi+"/llm-policy").set(bearer("dev-manager-sfax")).send(policy)).status).toBe(403)
+    expect((await request(app).put(adminApi+"/llm-policy").set(bearer("dev-admin")).send(policy)).status).toBe(200)
+    await expect(workspace.reserveLlmCall(org,admin,40,"2026-12-26T08:00:00Z",250,{turnId:"turn-deny",agent:"director",agency:"Sfax",question:"QA"})).rejects.toThrow()
+    const quota=await workspace.reserveLlmCall(org,admin,40,"2026-12-26T08:00:00Z",250,{turnId:"turn-ok",agent:"revenue_growth",agency:"Sfax",question:"QA"})
+    expect(quota.dailyLimit).toBe(1);expect(quota.organizationDailyLimit).toBe(2)
+    await expect(workspace.reserveLlmCall(org,admin,40,"2026-12-26T09:00:00Z",250)).rejects.toThrow()
+    expect((await workspace.reserveLlmCall("demo-fictive-b",admin,40,"2026-12-26T09:00:00Z",250)).dailyLimit).toBe(40)
   })
   it("admin registry and audit are tenant isolated; config restore disables automation",async()=>{
     const {app,store}=makeApp({data:fixture()})

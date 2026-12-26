@@ -15,6 +15,8 @@ export const AGENT_KEYS = [
   "business_strategy", "director",
 ] as const
 export type AgentKey = typeof AGENT_KEYS[number]
+export type LlmPolicy = {userDailyLimit:number|null;organizationDailyLimit:number|null;disabledAgents:AgentKey[]}
+const defaultLlmPolicy=():LlmPolicy=>({userDailyLimit:null,organizationDailyLimit:null,disabledAgents:[]})
 export type MissionStatus = "draft" | "in_progress" | "awaiting_approval" | "reviewed" | "cancelled"
 export type ApprovalStatus = "pending" | "approved" | "rejected"
 export type Actor = { id: string; role: string; agencies: string[] }
@@ -122,6 +124,7 @@ export type AgenticWorkspaceData = {
   alertDeliveries?:AlertDelivery[]
   reports?:SavedReport[]
   reportSchedules?:ReportSchedule[]
+  llmPolicy?:LlmPolicy
 }
 export class WorkspaceConflict extends Error {}
 export class WorkspaceForbidden extends Error {}
@@ -294,7 +297,10 @@ export class AgenticWorkspace {
         const actor:Actor={id:s.createdBy,role:"admin",agencies:["*"]}
         const r=buildReport(org,actor,s.agency==="all"?"*":[s.agency],{...s,from:slot.from,to:slot.to},data,w,at,true)
         r.scheduleId=s.id;r.scheduleKey=slot.key
-        if(s.emailEnabled&&s.agency!=="all")r.email={id:uuid(),status:"queued",createdAt:at,updatedAt:at}
+        if(s.emailEnabled&&s.agency!=="all"){
+          const quarantined=r.source.includes("Database/extractions")
+          r.email={id:uuid(),status:quarantined?"cancelled":"queued",createdAt:at,updatedAt:at,...(quarantined?{code:"PSEUDONYMIZED_SOURCE_DENIED"}:{})}
+        }
         w.reports.unshift(r);s.lastKey=slot.key;s.lastStatus="generated";generated++
       }
       return generated
@@ -305,7 +311,7 @@ export class AgenticWorkspace {
     return this.visit(org,true,w=>{
       const r=w.reports?.find(r=>r.id===id&&canReadReport(actor,r))
       if(!r)throw new WorkspaceMissing()
-      if(!r.synthetic||r.scope==="*"||r.scope.length!==1||r.scope[0]!==r.agency||r.email)
+      if(!r.synthetic||r.source.includes("Database/extractions")||r.scope==="*"||r.scope.length!==1||r.scope[0]!==r.agency||r.email)
         throw new WorkspaceConflict("Envoi réservé à un rapport sandbox mono-agence, sans tentative précédente")
       r.email={id:uuid(),status:"queued",createdAt:at,updatedAt:at}
       return r
@@ -336,21 +342,30 @@ export class AgenticWorkspace {
       d.status=result.status;d.code=result.code.slice(0,80);d.updatedAt=at;delete d.leaseUntil;return true
     })
   }
+  updateLlmPolicy(org:string,actor:Actor,policy:LlmPolicy){
+    if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
+    if((policy.userDailyLimit!==null&&(!Number.isInteger(policy.userDailyLimit)||policy.userDailyLimit<1||policy.userDailyLimit>100))||
+      (policy.organizationDailyLimit!==null&&(!Number.isInteger(policy.organizationDailyLimit)||policy.organizationDailyLimit<1||policy.organizationDailyLimit>10000))||
+      policy.disabledAgents.some(k=>!AGENT_KEYS.includes(k))||new Set(policy.disabledAgents).size!==policy.disabledAgents.length)
+      throw new WorkspaceConflict("Politique LLM invalide")
+    return this.visit(org,true,w=>{w.llmPolicy=structuredClone(policy);return w.llmPolicy})
+  }
   administration(org:string,actor:Actor){
     if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
     return this.visit(org,false,w=>({performance:performance(w,"*"),alertPolicy:effectivePolicy(w.alertPolicy),
-      reports:w.reports?.length??0,schedules:w.reportSchedules?.length??0,
+      llmPolicy:w.llmPolicy??defaultLlmPolicy(),reports:w.reports?.length??0,schedules:w.reportSchedules?.length??0,
       quotaToday:w.llmQuota?.[now().slice(0,10)+":__organization__"]?.calls??0}))
   }
   exportReportConfiguration(org:string,actor:Actor){
     if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
-    return this.visit(org,false,w=>({version:1 as const,alertPolicy:effectivePolicy(w.alertPolicy),
+    return this.visit(org,false,w=>({version:1 as const,alertPolicy:effectivePolicy(w.alertPolicy),llmPolicy:w.llmPolicy??defaultLlmPolicy(),
       schedules:(w.reportSchedules??[]).map(({title,agency,sections,cadence,enabled,emailEnabled})=>({title,agency,sections,cadence,enabled,emailEnabled}))}))
   }
-  restoreReportConfiguration(org:string,actor:Actor,configuration:{alertPolicy:AlertPolicy;schedules:ScheduleInput[]},at=now()){
+  restoreReportConfiguration(org:string,actor:Actor,configuration:{alertPolicy:AlertPolicy;schedules:ScheduleInput[];llmPolicy?:LlmPolicy},at=now()){
     if(!isGlobalAdmin(actor))throw new WorkspaceForbidden()
     return this.visit(org,true,w=>{
       w.alertPolicy=effectivePolicy({...configuration.alertPolicy,emailEnabled:false,whatsappEnabled:false})
+      if(configuration.llmPolicy)w.llmPolicy=structuredClone(configuration.llmPolicy)
       w.reportSchedules=configuration.schedules.map(s=>({...s,enabled:false,emailEnabled:false,id:uuid(),createdBy:actor.id,createdAt:at,updatedAt:at}))
       for(const r of w.reports??[])if(r.email?.status==="queued"){r.email.status="cancelled";r.email.code="CONFIG_RESTORED";r.email.updatedAt=at}
       for(const d of w.alertDeliveries??[])if(d.status==="queued"){d.status="cancelled";d.code="CONFIG_RESTORED";d.updatedAt=at}
@@ -913,6 +928,7 @@ export class AgenticWorkspace {
       const measured=llmReplies.filter(m=>m.usage?.totalTokens!=null)
       return {
         date,callsToday:w.llmQuota?.[date+":"+actor.id]?.calls??0,
+        userDailyPolicyLimit:w.llmPolicy?.userDailyLimit??null,
         organizationCallsToday:w.llmQuota?.[date+":__organization__"]?.calls??0,
         successfulReplies:llmReplies.length,
         deterministicReplies:replies.length-llmReplies.length,
@@ -934,6 +950,10 @@ export class AgenticWorkspace {
       const orgKey=date+":__organization__"
       const previous=w.llmQuota[key]?.calls??0
       const orgPrevious=w.llmQuota[orgKey]?.calls??0
+      const policy=w.llmPolicy??defaultLlmPolicy()
+      if(turn&&policy.disabledAgents.includes(turn.agent))throw new WorkspaceForbidden("Conversations LLM désactivées pour cet agent")
+      dailyLimit=Math.min(dailyLimit,policy.userDailyLimit??dailyLimit)
+      tenantDailyLimit=Math.min(tenantDailyLimit,policy.organizationDailyLimit??tenantDailyLimit)
       if(previous>=dailyLimit)throw new WorkspaceBudgetExceeded("Quota quotidien utilisateur de conversations IA atteint")
       if(orgPrevious>=tenantDailyLimit)throw new WorkspaceBudgetExceeded("Quota quotidien organisation de conversations IA atteint")
       if(turn){

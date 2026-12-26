@@ -5,7 +5,7 @@ import { permissionsForRole, requirePermission } from "../permissions.js"
 import type { Organization, Store } from "../store.js"
 import type { Dataset } from "../services.js"
 import { analyticsSnapshotId } from "../analytics-platform.js"
-import { AgenticWorkspace, WorkspaceConflict, WorkspaceForbidden, WorkspaceFull, WorkspaceMissing, type Actor } from "../agents/workspace.js"
+import { AgenticWorkspace, AGENT_KEYS, WorkspaceConflict, WorkspaceForbidden, WorkspaceFull, WorkspaceMissing, type Actor } from "../agents/workspace.js"
 import { agencyExists, canSection, isGlobalAdmin, reportInputSchema, scheduleInputSchema, SECTIONS } from "./model.js"
 import { reportPdf, reportXlsx } from "./exports.js"
 import { reportEmailConfigured } from "./email.js"
@@ -16,7 +16,9 @@ const policy=z.object({enabled:bool,revenueDeclinePercent:z.number().min(5).max(
   stockAlertEnabled:bool,cooldownDays:z.number().int().min(0).max(90),inactiveDays:z.number().int().min(30).max(365),
   importantCustomerMinTnd:z.number().min(0).max(100_000_000),lowMarginPercent:z.number().min(0).max(50),
   inactiveAlertEnabled:bool,marginAlertEnabled:bool,emailEnabled:bool,whatsappEnabled:bool}).strict()
-const configuration=z.object({version:z.literal(1),alertPolicy:policy,schedules:z.array(scheduleInputSchema).max(25)}).strict()
+const llmPolicy=z.object({userDailyLimit:z.number().int().min(1).max(100).nullable(),organizationDailyLimit:z.number().int().min(1).max(10000).nullable(),
+  disabledAgents:z.array(z.enum(AGENT_KEYS)).max(AGENT_KEYS.length).refine(a=>new Set(a).size===a.length)}).strict()
+const configuration=z.object({version:z.literal(1),alertPolicy:policy,llmPolicy:llmPolicy.optional(),schedules:z.array(scheduleInputSchema).max(25)}).strict()
 const error=(res:express.Response,status:number,code:string,message:string)=>res.status(status).json({error:{code,message}})
 const invalid=(res:express.Response)=>error(res,400,"INVALID_REQUEST","Paramètres invalides.")
 function wrap(fn:(req:express.Request,res:express.Response)=>Promise<unknown>):express.RequestHandler{
@@ -51,7 +53,7 @@ export function registerReportingRoutes(app:express.Express,deps:{store:Store;da
   }))
   app.get(base+"/reports",bi,wrap(async(req,res)=>{
     const reports=await w.listReports(org(req),actor(req))
-    res.json({reports:reports.map(r=>({...r,emailConfigured:isGlobalAdmin(actor(req))&&reportEmailConfigured(org(req),r.agency)}))})
+    res.json({reports:reports.map(r=>({...r,emailConfigured:isGlobalAdmin(actor(req))&&r.synthetic&&!r.source.includes("Database/extractions")&&reportEmailConfigured(org(req),r.agency)}))})
   }))
   app.post(base+"/reports",bi,deps.requireErpData,wrap(async(req,res)=>{
     const parsed=reportInputSchema.safeParse(req.body)
@@ -80,7 +82,7 @@ export function registerReportingRoutes(app:express.Express,deps:{store:Store;da
     const parsed=id.safeParse(req.params.id)
     if(!parsed.success||!z.object({confirm:z.literal(true)}).strict().safeParse(req.body).success)return invalid(res)
     const r=await w.getReport(org(req),actor(req),parsed.data)
-    if(!reportEmailConfigured(org(req),r.agency)||process.env.AGENTIC_REPORTING_DEMO!=="1")return error(res,409,"RELAY_UNAVAILABLE","Worker ou relais sandbox non configuré.")
+    if(r.source.includes("Database/extractions")||!reportEmailConfigured(org(req),r.agency)||process.env.AGENTIC_REPORTING_DEMO!=="1")return error(res,409,"RELAY_UNAVAILABLE","Worker/relais non configuré ou source interdite à l’envoi.")
     const queued=await w.queueReportEmail(org(req),actor(req),r.id);await audit(req,"report.email_queued",r.id);res.status(202).json(queued)
   }))
   app.get(base+"/schedules",adminOnly,wrap(async(req,res)=>{
@@ -91,7 +93,7 @@ export function registerReportingRoutes(app:express.Express,deps:{store:Store;da
     const p=scheduleInputSchema.safeParse(req.body),edit=req.params.id?id.safeParse(req.params.id):null
     if(!p.success||edit&&!edit.success)return invalid(res)
     if(!agencyExists(deps.dataset(),p.data.agency))return invalid(res)
-    if(p.data.emailEnabled&&!reportEmailConfigured(org(req),p.data.agency))return error(res,409,"RELAY_UNAVAILABLE","Relais email sandbox non configuré pour cette agence.")
+    if(p.data.emailEnabled&&(deps.dataset().metadata.source.includes("Database/extractions")||!reportEmailConfigured(org(req),p.data.agency)))return error(res,409,"RELAY_UNAVAILABLE","Relais email sandbox non configuré ou source interdite à l’envoi.")
     const s=await w.saveReportSchedule(org(req),actor(req),p.data,edit?.success?edit.data:undefined)
     await audit(req,edit?"report.schedule_updated":"report.schedule_created",s.id);res.status(edit?200:201).json(s)
   })
@@ -112,6 +114,11 @@ export function registerReportingRoutes(app:express.Express,deps:{store:Store;da
       llmConfigured:deps.llmConfigured,authAuthority:"verified_identity_provider",synthetic:synthetic(res),
       reportingWorkerConfigured:process.env.AGENTIC_REPORTING_DEMO==="1"&&!deps.production,
       erpWriteEnabled:false,userLimit:200,auditLimit:200})
+  }))
+  app.put(admin+"/llm-policy",adminOnly,wrap(async(req,res)=>{
+    const p=llmPolicy.safeParse(req.body);if(!p.success)return invalid(res)
+    const result=await w.updateLlmPolicy(org(req),actor(req),p.data)
+    await audit(req,"agentic.llm_policy_updated","llm-policy");res.json(result)
   }))
   app.get(admin+"/source",adminOnly,deps.requireErpData,wrap(async(req,res)=>{
     const data=deps.dataset()
