@@ -778,9 +778,9 @@ export default function App() {
             <div className="mini-stats">
               {selectedAgent === "revenue" ? <>
                 <div><span>Clients analysés</span><b>{revenueResult?.analysis.customersAnalyzed ?? "—"}</b></div>
-                <div><span>En croissance</span><b>{revenueResult ? opportunities.filter((o)=>o.state==="growing").length : "—"}</b></div>
+                <div><span>En hausse / en baisse</span><b>{revenueResult?.analysis.byState ? revenueResult.analysis.byState.growing + " / " + revenueResult.analysis.byState.declining : "—"}</b></div>
                 <div><span>Opportunités</span><b>{revenueResult?.analysis.opportunitiesFound ?? "—"}</b></div>
-                <div><span>Impact validé</span><b>—</b></div>
+                <div><span>{"Stables (écart < " + (revenueResult?.thresholds?.minChangePercent ?? 10) + " %)"}</span><b>{revenueResult?.analysis.stableCustomers ?? "—"}</b></div>
               </> : specialist ? metricEntries.map(([key,value]) =>
                 <div key={key}><span>{key.replace(/([A-Z])/g, " $1")}</span><b>{value === null || specialist.status==="no_data" ? "N/D" : typeof value === "number" ? value.toLocaleString("fr-FR",{maximumFractionDigits:3}) : String(value)}</b></div>
               ) : <>

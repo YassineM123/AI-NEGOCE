@@ -17,7 +17,20 @@ export type RevenueAgentInput = {
   windowDays?: number
   dormantDays?: number
   limit?: number
+  /**
+   * Materiality threshold: a change smaller than this share of the earlier
+   * window is reported as stable, not as growth or decline. The default is a
+   * demonstration value that a business owner still has to confirm.
+   */
+  minChangePercent?: number
+  /**
+   * Optional absolute floor in TND applied together with the percentage. It
+   * defaults to 0 because no amount has been agreed with the business.
+   */
+  minChangeTnd?: number
 }
+
+export const DEFAULT_MIN_CHANGE_PERCENT = 10
 
 type CustomerState = "growing" | "declining" | "dormant" | "new"
 type CustomerAccumulator = {
@@ -60,12 +73,18 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
   const windowDays = input.windowDays ?? 90
   const dormantDays = input.dormantDays ?? 90
   const limit = input.limit ?? 20
+  const minChangePercent = input.minChangePercent ?? DEFAULT_MIN_CHANGE_PERCENT
+  const minChangeTnd = input.minChangeTnd ?? 0
   if (!Number.isInteger(windowDays) || windowDays < 30 || windowDays > 365)
     throw new Error("windowDays must be an integer between 30 and 365")
   if (!Number.isInteger(dormantDays) || dormantDays < 30 || dormantDays > 365)
     throw new Error("dormantDays must be an integer between 30 and 365")
   if (!Number.isInteger(limit) || limit < 1 || limit > 100)
     throw new Error("limit must be an integer between 1 and 100")
+  if (!Number.isFinite(minChangePercent) || minChangePercent < 0 || minChangePercent > 100)
+    throw new Error("minChangePercent must be a number between 0 and 100")
+  if (!Number.isFinite(minChangeTnd) || minChangeTnd < 0)
+    throw new Error("minChangeTnd must be a non-negative number")
 
   const asOf = reportEnd(input.dataset.metadata.asOf,input.period)
   if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || Number.isNaN(Date.parse(`${asOf}T00:00:00Z`)))
@@ -104,6 +123,7 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
   }
 
   const opportunities = []
+  let stableCustomers = 0
   for (const customer of customers.values()) {
     const currentM = total(customer.current, "revenue")
     const previousM = total(customer.previous, "revenue")
@@ -112,8 +132,13 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
     let state: CustomerState | null = null
     if (isDormant) state = "dormant"
     else if (currentM > 0 && previousM <= 0 && comparable) state = "new"
-    else if (previousM > 0 && currentM > previousM && comparable) state = "growing"
-    else if (previousM > 0 && currentM < previousM && comparable) state = "declining"
+    else if (previousM > 0 && currentM !== previousM && comparable) {
+      // Integer comparison in millimes: |change| * 100 >= threshold * previous.
+      const change = Math.abs(currentM - previousM)
+      const material = change * 100 >= minChangePercent * previousM && change >= millimes(minChangeTnd)
+      if (material) state = currentM > previousM ? "growing" : "declining"
+      else stableCustomers++
+    } else if (previousM > 0 && comparable) stableCustomers++
     if (!state) continue
 
     const currentMargin = margin(customer.current)
@@ -127,8 +152,8 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
     const type = state === "growing" ? "review_cross_sell"
       : state === "new" ? "review_onboarding"
       : "prepare_reactivation_call"
-    const reason = state === "growing" ? "CA en hausse sur deux fenêtres comparables"
-      : state === "declining" ? "CA en baisse sur deux fenêtres comparables"
+    const reason = state === "growing" ? `CA en hausse d'au moins ${minChangePercent} % sur deux fenêtres comparables`
+      : state === "declining" ? `CA en baisse d'au moins ${minChangePercent} % sur deux fenêtres comparables`
       : state === "dormant" ? "Aucun achat récent selon le seuil de dormance"
       : "Achat sur la période courante, sans CA positif sur la fenêtre précédente"
     const documents = [...new Set(customer.history.map((r) => r.invoiceId))]
@@ -179,10 +204,18 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
       scope: input.scope,
       period:{from:input.period?.from??null,to:input.period?.to??null},
     },
+    thresholds: { windowDays, dormantDays, minChangePercent, minChangeTnd, status: "demonstration_values_not_validated" as const },
     analysis: {
       customersAnalyzed: customers.size,
       postedLinesAnalyzed: scopedPostedLines,
       opportunitiesFound: ordered.length,
+      stableCustomers,
+      byState: {
+        growing: ordered.filter((o) => o.state === "growing").length,
+        declining: ordered.filter((o) => o.state === "declining").length,
+        dormant: ordered.filter((o) => o.state === "dormant").length,
+        new: ordered.filter((o) => o.state === "new").length,
+      },
       returned: Math.min(ordered.length, limit),
     },
     opportunities: ordered.slice(0, limit),

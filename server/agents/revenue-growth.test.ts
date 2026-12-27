@@ -62,6 +62,41 @@ describe("Revenue Growth Agent — read-only deterministic core", () => {
     expect(() => analyzeRevenueGrowth({ scope: "*", dataset: sample(), limit: 200 })).toThrow()
   })
 
+  it("reports a change below the materiality threshold as stable, not as growth or decline", () => {
+    const data = sample()
+    // c8: 1000 -> 1050 (+5 %), c9: 1000 -> 940 (-6 %), c10: 1000 -> 900 (-10 %, exactly the threshold).
+    const row = (id: string, customerId: string, date: string, revenue: number) =>
+      ({ id, invoiceId: `FV-${id}`, date, agency: "Sfax", customerId, customer: customerId, product: "A", family: "B", representative: "Rep", revenue, cost: revenue / 2, status: "posted" as const })
+    data.sales.push(
+      row("20", "c8", "2026-06-10", 1000), row("21", "c8", "2026-09-10", 1050),
+      row("22", "c9", "2026-06-10", 1000), row("23", "c9", "2026-09-10", 940),
+      row("24", "c10", "2026-06-10", 1000), row("25", "c10", "2026-09-10", 900),
+    )
+    const result = analyzeRevenueGrowth({ scope: ["Sfax"], dataset: data })
+    const states = new Map(result.opportunities.map((o) => [o.customerId, o.state]))
+    expect(states.has("c8")).toBe(false)
+    expect(states.has("c9")).toBe(false)
+    expect(states.get("c10")).toBe("declining")
+    expect(states.get("c1")).toBe("growing")
+    expect(result.analysis.stableCustomers).toBe(2)
+    expect(result.analysis.byState).toEqual({ growing: 1, declining: 1, dormant: 1, new: 1 })
+    expect(result.thresholds.minChangePercent).toBe(10)
+
+    const strict = analyzeRevenueGrowth({ scope: ["Sfax"], dataset: data, minChangePercent: 0 })
+    expect(strict.analysis.stableCustomers).toBe(0)
+    expect(strict.opportunities.find((o) => o.customerId === "c8")?.state).toBe("growing")
+    expect(strict.opportunities.find((o) => o.customerId === "c9")?.state).toBe("declining")
+    expect(() => analyzeRevenueGrowth({ scope: "*", dataset: data, minChangePercent: 150 })).toThrow()
+
+    // An absolute floor of 500 TND keeps c1 (+900) and drops c10 (-100).
+    const floored = analyzeRevenueGrowth({ scope: ["Sfax"], dataset: data, minChangeTnd: 500 })
+    expect(floored.opportunities.find((o) => o.customerId === "c1")?.state).toBe("growing")
+    expect(floored.opportunities.some((o) => o.customerId === "c10")).toBe(false)
+    expect(floored.analysis.stableCustomers).toBe(3)
+    expect(floored.thresholds.minChangeTnd).toBe(500)
+    expect(() => analyzeRevenueGrowth({ scope: "*", dataset: data, minChangeTnd: -1 })).toThrow()
+  })
+
   it("keeps customers with shared display names distinct via stable customer IDs", () => {
     const data = sample()
     data.sales.push({ id: "8", invoiceId: "FV-008", date: "2026-09-01", agency: "Sfax", customerId: "c7", customer: "Client A", product: "A", family: "B", representative: "Rep", revenue: 300, cost: 200, status: "posted" })

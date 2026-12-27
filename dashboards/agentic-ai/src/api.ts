@@ -30,7 +30,12 @@ export type RevenueResult = {
     current: { from: string; to: string }
     previous: { from: string; to: string }
   }
-  analysis: { customersAnalyzed: number; opportunitiesFound: number; returned: number }
+  analysis: {
+    customersAnalyzed: number; opportunitiesFound: number; returned: number
+    stableCustomers?: number
+    byState?: { growing: number; declining: number; dormant: number; new: number }
+  }
+  thresholds?: { windowDays: number; dormantDays: number; minChangePercent: number; minChangeTnd?: number; status: string }
   opportunities: RevenueOpportunity[]
   warnings: string[]
   decisionSupport?:Record<string,unknown>

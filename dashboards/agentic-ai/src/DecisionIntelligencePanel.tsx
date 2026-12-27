@@ -44,6 +44,9 @@ export function summarizeAgentCoverage(input:{
      signal:count(revenue.analysis.opportunitiesFound)+" opportunités",
      detail:comparisonTruncated(revenue)?
        "Période trop courte pour comparer deux fenêtres de 90 jours : seule l'inactivité est classée. Élargir la période pour voir hausses et baisses":
+       revenue.analysis.byState?
+       count(revenue.analysis.byState.growing)+" en hausse, "+count(revenue.analysis.byState.declining)+" en baisse (écart d'au moins "+(revenue.thresholds?.minChangePercent??10)+" %), "+
+       count(revenue.analysis.byState.dormant)+" inactifs, "+count(revenue.analysis.byState.new)+" nouveaux ; "+count(revenue.analysis.stableCustomers??0)+" stables. File de priorité heuristique, sans garantie de conversion":
        "Priorisation heuristique sur achats documentés, sans garantie de conversion"}
   }
   const report=specialists[key]

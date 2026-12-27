@@ -1092,6 +1092,8 @@ export function createApp(deps = defaultDependencies()) {
         windowDays: z.coerce.number().int().min(30).max(365).default(90),
         dormantDays: z.coerce.number().int().min(30).max(365).default(90),
         limit: z.coerce.number().int().min(1).max(100).default(20),
+        minChangePercent: z.coerce.number().min(0).max(100).optional(),
+        minChangeTnd: z.coerce.number().min(0).max(1_000_000_000).optional(),
       }).safeParse(req.query)
       if (!parsed.success) return res.status(400).json({
         error: { code: "INVALID_REQUEST", message: "Parametres Agentic invalides", details: parsed.error.flatten() },
@@ -1105,6 +1107,7 @@ export function createApp(deps = defaultDependencies()) {
       const result = analyzeRevenueGrowth({
         scope, dataset: data(), period:{from:parsed.data.from,to:parsed.data.to},windowDays: parsed.data.windowDays,
         dormantDays: parsed.data.dormantDays, limit: parsed.data.limit,
+        minChangePercent: parsed.data.minChangePercent, minChangeTnd: parsed.data.minChangeTnd,
       })
       await tenant(req).audit({
         actorId: req.principal!.id,

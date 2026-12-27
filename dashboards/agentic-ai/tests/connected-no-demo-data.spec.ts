@@ -134,7 +134,12 @@ test("an empty Revenue Growth result on a short period says why", async ({ page 
         current: short ? { from: "2026-10-01", to: "2026-10-20" } : { from: "2026-07-23", to: "2026-10-20" },
         previous: short ? { from: "2026-10-01", to: "2026-09-30" } : { from: "2026-04-24", to: "2026-07-22" },
       },
-      analysis: { customersAnalyzed: 227, opportunitiesFound: short ? 0 : 12, returned: short ? 0 : 12 },
+      analysis: {
+        customersAnalyzed: 227, opportunitiesFound: short ? 0 : 12, returned: short ? 0 : 12,
+        stableCustomers: short ? 0 : 7,
+        byState: short ? { growing: 0, declining: 0, dormant: 0, new: 0 } : { growing: 5, declining: 4, dormant: 2, new: 1 },
+      },
+      thresholds: { windowDays: 90, dormantDays: 90, minChangePercent: 10, minChangeTnd: 0, status: "demonstration_values_not_validated" },
       opportunities: [],
       warnings: [],
     }
@@ -145,5 +150,6 @@ test("an empty Revenue Growth result on a short period says why", async ({ page 
   await expect(main(page).getByText("Période trop courte pour comparer deux fenêtres de 90 jours")).toBeVisible()
   await page.getByLabel("Période", { exact: true }).selectOption("Historique 2025–2026")
   await expect(main(page).getByText("12 opportunités", { exact: true })).toBeVisible()
+  await expect(main(page).getByText("5 en hausse, 4 en baisse (écart d'au moins 10 %), 2 inactifs, 1 nouveaux ; 7 stables.", { exact: false })).toBeVisible()
   await expect(main(page).getByText("Période trop courte pour comparer deux fenêtres de 90 jours")).toHaveCount(0)
 })

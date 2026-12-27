@@ -79,7 +79,9 @@ Les cinq agents répondent sur toutes les périodes et agences testées, appliqu
 
 Ordre proposé, par dépendance de données :
 
-1. **Sans nouvelle donnée :** expiration et révocation des approbations ; durée de conservation des conversations ; seuil de matérialité pour Revenue Growth (sur une année, les 500 clients du jeu sont classés en hausse ou en baisse, faute d'écart minimal).
+1. **Sans nouvelle donnée :** expiration et révocation des approbations ; durée de conservation des conversations.
+
+   Fait : Revenue Growth applique un seuil de matérialité. Un écart inférieur à 10 % de la fenêtre précédente classe le client « stable » ; un plancher en dinars (`minChangeTnd`) existe mais vaut 0 tant qu'aucun montant n'est validé (D5). Mesure sur le jeu fictif, année 2026 : 473 clients sur 500 restent classés (192 en hausse, 201 en baisse, 39 inactifs, 41 nouveaux), 27 passent en stables ; avec un plancher de 5 000 TND, 382 restent classés. Le seuil ne suffit donc pas à réduire la file sur ce jeu, où presque tous les clients varient fortement d'un trimestre à l'autre : la file reste une liste triée par priorité, pas une sélection.
 2. **Avec le Lot 1 :** Financial Strategy sur les vraies échéances et impayés (`encrecouvrement`, `encimpann`) ; Supply Chain sur les réservations et réceptions ; Business Strategy sur la base de coût décidée.
 3. **À confirmer ou hors de portée :** le dictionnaire ne montre pas de lignes de relevé bancaire (`encreleve` ne porte aucun montant). Un solde par compte bancaire pourrait se déduire de la balance comptable (`balancecpte`) croisée avec le compte de chaque banque (`nosbanques.cptecompta`) ; c'est une piste à vérifier, pas un acquis. Une trésorerie prévisionnelle demande en plus les décaissements à venir. Les capacités de production sont absentes de la base.
 4. **Écriture dans l'ERP :** reste désactivée. Elle suppose une interface validée par l'éditeur, l'idempotence et une approbation à expiration.
