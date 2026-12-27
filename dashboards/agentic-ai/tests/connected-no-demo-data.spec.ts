@@ -8,7 +8,7 @@ const overview = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "fixt
 const DEMO_MARKERS = ["M-2026-014", "M-2026-012", "Notifications illustratives", "Suggestions illustratives", "exemples visuels", "Trace locale UI uniquement", "(démo)"]
 const now = "2026-12-27T10:00:00.000Z"
 
-type Server = { missions: unknown[]; approvals: unknown[]; notifications: unknown[]; signals: unknown[]; events: unknown[] | null }
+type Server = { missions: unknown[]; approvals: unknown[]; notifications: unknown[]; signals: unknown[]; events: unknown[] | null; revenue?: (query: URLSearchParams) => unknown }
 
 async function mockBackend(page: Page, server: Server) {
   await page.route("**/api/v1/**", async (route) => {
@@ -24,6 +24,7 @@ async function mockBackend(page: Page, server: Server) {
         platforms: { bi: { status: "available" }, dataScience: { status: "available", modelServingVerified: false }, agentic: { status: "available", executionMode: "read_only" } },
       })
     if (url.pathname.endsWith("/analytics/overview")) return ok(overview)
+    if (url.pathname.endsWith("/revenue-growth/opportunities") && server.revenue) return ok(server.revenue(url.searchParams))
     if (url.pathname.endsWith("/workspace/missions")) return ok({ missions: server.missions })
     if (url.pathname.endsWith("/workspace/approvals")) return ok({ approvals: server.approvals })
     if (url.pathname.endsWith("/workspace/notifications")) return ok({ notifications: server.notifications, unread: server.notifications.length })
@@ -113,4 +114,36 @@ test("the disconnected demo keeps its illustrative content, labelled as such", a
   await open(page, "Historique & audit")
   await expect(main(page).getByText("Trace locale UI uniquement")).toBeVisible()
   await expect(main(page).getByText("Mode démonstration.")).toBeVisible()
+})
+
+test("an empty Revenue Growth result on a short period says why", async ({ page }) => {
+  // Same shape as the engine: when the earlier 90-day window does not fit in the selected
+  // period it abstains from growth and decline, and reports the window it could not observe.
+  const revenue = (query: URLSearchParams) => {
+    const from = query.get("from")!
+    const short = from === "2026-10-01"
+    return {
+      agent: "revenue_growth",
+      status: "ok",
+      executionMode: "read_only",
+      snapshot: {
+        asOf: overview.snapshot.asOf,
+        source: overview.snapshot.source,
+        scope: "*",
+        period: { from, to: query.get("to") },
+        current: short ? { from: "2026-10-01", to: "2026-10-20" } : { from: "2026-07-23", to: "2026-10-20" },
+        previous: short ? { from: "2026-10-01", to: "2026-09-30" } : { from: "2026-04-24", to: "2026-07-22" },
+      },
+      analysis: { customersAnalyzed: 227, opportunitiesFound: short ? 0 : 12, returned: short ? 0 : 12 },
+      opportunities: [],
+      warnings: [],
+    }
+  }
+  await mockBackend(page, { missions: [], approvals: [], notifications: [], signals: [], events: [], revenue })
+  await connectToAgentic(page)
+  await expect(main(page).getByText("0 opportunités", { exact: true })).toBeVisible()
+  await expect(main(page).getByText("Période trop courte pour comparer deux fenêtres de 90 jours")).toBeVisible()
+  await page.getByLabel("Période", { exact: true }).selectOption("Historique 2025–2026")
+  await expect(main(page).getByText("12 opportunités", { exact: true })).toBeVisible()
+  await expect(main(page).getByText("Période trop courte pour comparer deux fenêtres de 90 jours")).toHaveCount(0)
 })

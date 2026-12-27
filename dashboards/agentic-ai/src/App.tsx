@@ -178,7 +178,8 @@ export default function App() {
   const [apiError, setApiError] = useState("")
   const [toast, setToast] = useState("")
   // Server-held missions, approvals, notifications and audit for a connected session.
-  const live = useWorkspaceLive(token, refreshSeq)
+  const liveListsShown = (page === "agents" || page === "agent" || page === "director" || page === "audit") && (!suiteMode || suiteModule === "agent")
+  const live = useWorkspaceLive(token, refreshSeq, liveListsShown)
   const [notificationRules, setNotificationRules] = useState({ alerts: true, approvals: true, summary: false })
 
   useEffect(() => {

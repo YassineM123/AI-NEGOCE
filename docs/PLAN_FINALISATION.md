@@ -21,11 +21,11 @@ Mesures du 27/12/2026 sur ce poste :
 | `npm run typecheck`, `npm run agentic:typecheck`, `npm run agentic:build` | Sans erreur |
 | `npx vitest run` | 696 tests : 664 réussis, 32 ignorés (tests PostgreSQL sans `TEST_DATABASE_URL`), 0 échec |
 | `npm run suite:test` / `npm run ds:decision:test` | 15 / 15 et 12 / 12 |
-| `npx playwright test --config dashboards/agentic-ai/playwright.config.ts` | 39 tests : 37 réussis, 2 ignorés par construction |
+| `npx playwright test --config dashboards/agentic-ai/playwright.config.ts` | 40 tests : 38 réussis, 2 ignorés par construction |
 
 Deux réserves sur ces mesures, à connaître avant de s'y fier :
 
-- Les tests navigateur non simulés appellent l'API locale, limitée à 120 requêtes par minute. Deux exécutions complètes enchaînées font échouer un ou deux tests de l'ancien portail (BI 360, vue adaptative) ; une exécution isolée passe. La configuration de recette (`RECETTE_REAL_API=1`) démarre sa propre API avec une limite de 1 000.
+- Les tests navigateur non simulés appellent l'API locale, limitée à 120 requêtes par minute. Après une exécution complète il restait 3 requêtes sur 120 : une seconde exécution lancée dans la minute fait échouer un ou deux tests de l'ancien portail (BI 360, vue adaptative), qui passent seuls. La configuration de recette (`RECETTE_REAL_API=1`) démarre sa propre API avec une limite de 1 000.
 - À deux reprises, `vitest` a échoué en bloc avec « Cannot read properties of undefined (reading 'config') » sur tous les fichiers, puis a réussi à la relance sans aucun changement. La cause n'a pas été trouvée ; quatre tentatives de reproduction ont échoué.
 
 ## 2. Ce qui a été fait lors de la session du 27/12/2026
@@ -34,7 +34,7 @@ Deux réserves sur ces mesures, à connaître avant de s'y fier :
 2. **Fournisseur Claude (Anthropic)** pour le chat des agents et le planificateur du Copilot, à côté de Gemini (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`). Vérifié avec un client simulé seulement : l'appel réel a authentifié la clé puis a été refusé pour crédit insuffisant.
 3. **Module Data Science natif.** L'onglet affichait l'ancien tableau de bord dans un cadre, avec un second menu et un écran « session requise » même connecté. Il est remplacé par 16 vues dans le style de la suite, alimentées par le serveur. Détail : `docs/intelligence-suite-v1.md`.
 4. **Le lanceur ouvre la suite connectée** au lieu de la maquette à chiffres fictifs ; la maquette reste dans le menu.
-5. **Agentic : fin des chiffres de démonstration en session connectée.** AI Director, « Mes agents » et « Historique & audit » affichaient « 5 missions », « 3 décisions », la mission M-2026-014 à 72 % et un journal local, alors que le serveur n'avait aucune mission. Ces pages lisent maintenant le serveur.
+5. **Agentic : fin des chiffres de démonstration en session connectée.** AI Director, « Mes agents » et « Historique & audit » affichaient « 5 missions », « 3 décisions », la mission M-2026-014 à 72 % et un journal local, alors que le serveur n'avait aucune mission. Ces pages lisent maintenant le serveur. La carte Revenue Growth explique aussi un résultat vide sur une période trop courte pour comparer deux fenêtres de 90 jours.
 6. **Préparation IAINEG.** Correspondance entre le dictionnaire de la base et le jeu attendu par la suite, avec un projet de vues en lecture seule : `docs/erp/IAINEG_READ_MODEL.md`. Non vérifié, la base n'étant pas accessible.
 
 ## 3. Décisions attendues
@@ -79,7 +79,7 @@ Les cinq agents répondent sur toutes les périodes et agences testées, appliqu
 
 Ordre proposé, par dépendance de données :
 
-1. **Sans nouvelle donnée :** expliquer dans l'interface pourquoi Revenue Growth rend zéro opportunité sur une période courte (le moteur le dit déjà dans ses avertissements, la carte ne l'affiche pas) ; expiration et révocation des approbations ; durée de conservation des conversations.
+1. **Sans nouvelle donnée :** expiration et révocation des approbations ; durée de conservation des conversations ; seuil de matérialité pour Revenue Growth (sur une année, les 500 clients du jeu sont classés en hausse ou en baisse, faute d'écart minimal).
 2. **Avec le Lot 1 :** Financial Strategy sur les vraies échéances et impayés (`encrecouvrement`, `encimpann`) ; Supply Chain sur les réservations et réceptions ; Business Strategy sur la base de coût décidée.
 3. **À confirmer ou hors de portée :** le dictionnaire ne montre pas de lignes de relevé bancaire (`encreleve` ne porte aucun montant). Un solde par compte bancaire pourrait se déduire de la balance comptable (`balancecpte`) croisée avec le compte de chaque banque (`nosbanques.cptecompta`) ; c'est une piste à vérifier, pas un acquis. Une trésorerie prévisionnelle demande en plus les décaissements à venir. Les capacités de production sont absentes de la base.
 4. **Écriture dans l'ERP :** reste désactivée. Elle suppose une interface validée par l'éditeur, l'idempotence et une approbation à expiration.

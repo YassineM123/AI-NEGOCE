@@ -12,6 +12,15 @@ const currency=(value:number|null|undefined)=>value==null||!Number.isFinite(valu
  "N/D":value.toLocaleString("fr-FR",{minimumFractionDigits:3,maximumFractionDigits:3})+" TND"
 const count=(n:number|null|undefined)=>typeof n==="number"?n.toLocaleString("fr-FR"):"N/D"
 const at=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)?value:null
+const DAY=86_400_000
+const span=(from:string,to:string)=>Math.round((Date.parse(to+"T00:00:00Z")-Date.parse(from+"T00:00:00Z"))/DAY)+1
+/** The engine compares two equal windows and abstains from growth/decline when the earlier
+ *  one does not fit inside the selected period; a short period therefore yields few results. */
+export function comparisonTruncated(revenue:RevenueResult):boolean{
+ const {current,previous}=revenue.snapshot
+ const now=span(current.from,current.to),before=span(previous.from,previous.to)
+ return Number.isFinite(now)&&Number.isFinite(before)&&before<now
+}
 export type AgentStatus={key:AgentKey;label:string;status:"ready"|"empty"|"loading"|"error"|"unavailable";findings:number|null;signal:string;detail:string}
 export function summarizeAgentCoverage(input:{
  overview:AnalyticsOverview|null;revenue:RevenueResult|null;
@@ -33,7 +42,9 @@ export function summarizeAgentCoverage(input:{
    return {key,label:title,status:revenue.status==="no_data"?"empty":"ready",
      findings:revenue.analysis.opportunitiesFound,
      signal:count(revenue.analysis.opportunitiesFound)+" opportunités",
-     detail:"Priorisation heuristique sur achats documentés, sans garantie de conversion"}
+     detail:comparisonTruncated(revenue)?
+       "Période trop courte pour comparer deux fenêtres de 90 jours : seule l'inactivité est classée. Élargir la période pour voir hausses et baisses":
+       "Priorisation heuristique sur achats documentés, sans garantie de conversion"}
   }
   const report=specialists[key]
   if(errors[key])return {key,label:title,status:"error",findings:null,signal:"API indisponible",detail:errors[key]}

@@ -29,7 +29,11 @@ const EMPTY: LiveWorkspace = { loaded: false, error: "", missions: [], approvals
 
 const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : [])
 
-export function useWorkspaceLive(token: string | null, refresh: number): LiveWorkspace {
+/**
+ * `detailed` is true only on the pages that display these lists. Elsewhere a single status
+ * call is made: the local API allows 120 requests a minute, shared with every dashboard.
+ */
+export function useWorkspaceLive(token: string | null, refresh: number, detailed: boolean): LiveWorkspace {
   const [state, setState] = useState<LiveWorkspace>(EMPTY)
   useEffect(() => {
     setState(EMPTY)
@@ -39,19 +43,16 @@ export function useWorkspaceLive(token: string | null, refresh: number): LiveWor
       const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, signal: controller.signal })
       return { status: response.status, body: response.ok ? ((await response.json()) as Record<string, unknown>) : null }
     }
-    Promise.all([
-      get(WORKSPACE + "/missions"),
-      get(WORKSPACE + "/approvals"),
-      get(WORKSPACE + "/notifications"),
-      get(WORKSPACE + "/signals"),
-      get(WORKSPACE + "/status"),
-      get(API + "/api/v1/administration"),
-    ])
-      .then(([missions, approvals, notifications, signals, status, administration]) => {
+    const skipped = Promise.resolve({ status: 0, body: null as Record<string, unknown> | null })
+    const lists = detailed
+      ? [get(WORKSPACE + "/missions"), get(WORKSPACE + "/approvals"), get(WORKSPACE + "/notifications"), get(WORKSPACE + "/signals"), get(API + "/api/v1/administration")]
+      : [skipped, skipped, skipped, skipped, skipped]
+    Promise.all([get(WORKSPACE + "/status"), ...lists])
+      .then(([status, missions, approvals, notifications, signals, administration]) => {
         if (controller.signal.aborted) return
-        const failed = [missions, approvals, notifications, signals].find((r) => !r.body)
+        const failed = detailed ? [missions, approvals, notifications, signals].find((r) => !r.body) : undefined
         setState({
-          loaded: true,
+          loaded: detailed,
           error: failed ? "Espace de travail Agentic indisponible (HTTP " + failed.status + ")" : "",
           missions: list<LiveMission>(missions.body?.missions),
           approvals: list<LiveApproval>(approvals.body?.approvals),
@@ -66,7 +67,7 @@ export function useWorkspaceLive(token: string | null, refresh: number): LiveWor
         if (!controller.signal.aborted) setState({ ...EMPTY, loaded: true, error: error instanceof Error ? error.message : "Espace de travail indisponible" })
       })
     return () => controller.abort()
-  }, [token, refresh])
+  }, [token, refresh, detailed])
   return state
 }
 
