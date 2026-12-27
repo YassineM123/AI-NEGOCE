@@ -87,6 +87,7 @@ erp:{label:'Connexion ERP',view:{kind:'records',title:'Configuration de l’ERP'
 };
 const modules={bi:{name:'Data Analytics',section:'Pilotage de l’activité',pages:['overview','sales','stock'],icon:'chart-no-axes-combined'},ds:{name:'Data Science',section:'Analyse prédictive',pages:['forecast','risks','scenario'],icon:'chart-line'},agent:{name:'Agentic AI',section:'Aide à la décision',pages:['assistant','actions','history'],icon:'workflow'},tools:{name:'Outils communs',section:'Outils communs',pages:['ocr','sources','settings'],icon:'settings'}};
 let state={module:'bi',page:'overview',tab:'summary',period:'dec',expanded:false,scenario:15,activeDialog:null,chat:{},notifications:[{id:1,title:'8 factures en retard',desc:'Financial Strategy · recouvrement',read:false},{id:2,title:'5 ruptures détectées',desc:'Supply Chain · stocks',read:false},{id:3,title:'Mission à examiner',desc:'AI Director · croissance',read:false}],missions:[{id:'M-014',title:'Réduire les créances échues',agent:'Financial Strategy',priority:'Haute',status:'À valider'},{id:'M-015',title:'Réapprovisionner les articles en rupture',agent:'Supply Chain',priority:'Haute',status:'À valider'},{id:'M-016',title:'Identifier les clients à relancer',agent:'Revenue Growth',priority:'Normale',status:'En cours'}],audit:[['25/12/2026','M-014','Dossier de relance préparé','Financial Strategy'],['25/12/2026','M-015','Proposition de réassort préparée','Supply Chain'],['24/12/2026','M-016','Mission lancée','Revenue Growth']],ocr:[['DOC-042','Facture fournisseur — démo','Atlas Fournitures','À valider'],['DOC-041','Facture achat — démo','Sfax Papier','Vérifiée'],['DOC-040','Bon de livraison — démo','Emballages Nord','Reçue']],lastFocus:null};
+function topbar(){const unread=state.notifications.filter(n=>!n.read).length,badge=$('notifcount');badge.textContent=unread>9?'9+':String(unread);badge.hidden=!unread;$('notifbtn').setAttribute('aria-label',unread?'Notifications, '+unread+' non lue'+(unread>1?'s':''):'Notifications');R.querySelectorAll('.top-tools [data-open]').forEach(b=>{const [p,t]=b.dataset.open.split(':');b.classList.toggle('active',state.page===p&&(!t||state.tab===t))})}
 function icons(){if(typeof lucide!=='undefined')lucide.createIcons({attrs:{width:16,height:16}})}
 function btn(label,action,iconName,primary=false){return '<button type="button" class="control'+(primary?' primary':'')+'" data-do="'+action+'">'+(iconName?ico(iconName):'')+E(label)+'</button>'}
 function choose(page,tab){if(page==='map'){state.page='map';state.tab='';render();return}if(!data[page])return;state.page=page;state.tab=data[page].tabs[tab]?tab:Object.keys(data[page].tabs)[0];if(data[page].module!=='tools')state.module=data[page].module;state.expanded=false;render()}
@@ -109,6 +110,7 @@ function map(){return '<div class="mapgrid">'+Object.entries(modules).map(([id,m
 function getV(){return data[state.page]?.tabs[state.tab]?.view}
 function render(){
  const pg=data[state.page],v=getV();R.querySelectorAll('[data-module]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.module===state.module)));
+ topbar();
  $('section').textContent=modules[state.module].section;
  $('nav').innerHTML=modules[state.module].pages.map(id=>'<button type="button" data-open="'+id+'" aria-pressed="'+(state.page===id)+'">'+ico(data[id].icon)+E(data[id].name)+'</button>').join('');
  $('tools').innerHTML=modules.tools.pages.map(id=>'<button type="button" data-open="'+id+'" aria-pressed="'+(state.page===id)+'">'+ico(data[id].icon)+E(data[id].name)+'</button>').join('');
@@ -169,6 +171,7 @@ R.addEventListener('click',e=>{
 $('period').addEventListener('change',e=>{state.period=e.target.value;render()});
 $('overlay').addEventListener('click',e=>{if(e.target===$('overlay'))close()});
 R.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('overlay').classList.contains('open'))close()});
+document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='k'){e.preventDefault();if($('overlay').classList.contains('open'))close();choose('map');const input=$('catalog-search');if(input)input.focus()}});
 // Unified functional routing — existing Git dashboards, simulated locally.
 const rec=(title,headers,rows,notice='')=>({kind:'records',title,headers,rows,notice});
 const tab=(label,view)=>({label,view});

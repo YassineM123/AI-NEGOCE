@@ -69,6 +69,7 @@ npm run suite:test
 npm run agentic:typecheck
 npm run agentic:build
 node --check dashboards/unified-suite/prototype/app.js
+node --check dashboards/unified-suite/prototype/icons.js
 npx playwright test --config dashboards/agentic-ai/playwright.config.ts dashboards/agentic-ai/tests/suite-data-science.spec.ts
 ```
 

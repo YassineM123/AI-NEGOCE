@@ -13,6 +13,7 @@ jobs:
       - name: Check current dashboard JavaScript syntax
         run: |
           node --check dashboards/unified-suite/prototype/app.js
+          node --check dashboards/unified-suite/prototype/icons.js
           node --check dashboards/data-science/governed-ds.js
           node --check dashboards/data-science/platform-client.js
       - run: npm run dataset:generate

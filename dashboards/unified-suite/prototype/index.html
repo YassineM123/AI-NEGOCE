@@ -1,18 +1,18 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI-NÉGOCE — Maquette fictive isolée</title><link rel="stylesheet" href="styles.css"><script src="app.js" defer></script></head><body><header class="preview-notice">Maquette isolée — données fictives, aucune connexion ERP, aucun agent réel.</header><div id="negoce-suite-bi-comparison">
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI-NÉGOCE — Maquette fictive isolée</title><link rel="stylesheet" href="styles.css"><script src="icons.js" defer></script><script src="app.js" defer></script></head><body><header class="preview-notice">Maquette isolée — données fictives, aucune connexion ERP, aucun agent réel.</header><div id="negoce-suite-bi-comparison">
 
 <div class="window">
 <header class="top">
  <div class="brand"><div class="logo">N</div><div><div class="brand-name">AI-NÉGOCE</div><div class="brand-sub">Intelligence Suite · V1</div></div></div>
  <nav class="module-nav" aria-label="Modules principaux">
-  <button type="button" data-module="bi" aria-pressed="true"><span class="ico"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i></span>Data Analytics</button>
-  <button type="button" data-module="ds" aria-pressed="false"><span class="ico"><i data-lucide="chart-line" aria-hidden="true"></i></span>Data Science</button>
-  <button type="button" data-module="agent" aria-pressed="false"><span class="ico"><i data-lucide="workflow" aria-hidden="true"></i></span>Agentic AI</button>
+  <button type="button" data-module="bi" aria-pressed="true"><span class="ico"><i data-lucide="chart-no-axes-combined" aria-hidden="true"></i></span><span class="module-label">Data Analytics</span></button>
+  <button type="button" data-module="ds" aria-pressed="false"><span class="ico"><i data-lucide="chart-line" aria-hidden="true"></i></span><span class="module-label">Data Science</span></button>
+  <button type="button" data-module="agent" aria-pressed="false"><span class="ico"><i data-lucide="workflow" aria-hidden="true"></i></span><span class="module-label">Agentic AI</span></button>
  </nav>
  <div class="top-tools">
-  <button type="button" class="top-btn" data-open="map" aria-label="Rechercher et ouvrir toutes les fonctions"><span class="ico"><i data-lucide="layout-grid" aria-hidden="true"></i></span><span>Fonctions</span></button>
-  <button type="button" class="top-btn" data-open="actions:notifications" aria-label="Notifications"><span class="ico"><i data-lucide="bell" aria-hidden="true"></i></span></button>
-  <button type="button" class="top-btn" data-open="settings:accounts" aria-label="Profil utilisateur"><span class="avatar">AD</span></button>
+  <button type="button" class="top-search" data-open="map" aria-label="Rechercher et ouvrir toutes les fonctions" aria-keyshortcuts="Control+K" title="Toutes les fonctions (Ctrl+K)"><span class="ico"><i data-lucide="search" aria-hidden="true"></i></span><span class="top-search-label">Rechercher une fonction</span><kbd>Ctrl K</kbd></button>
+  <button type="button" class="top-btn" data-open="actions:notifications" data-el="notifbtn" aria-label="Notifications" title="Notifications"><span class="ico"><i data-lucide="bell" aria-hidden="true"></i></span><span class="badge" data-el="notifcount" aria-hidden="true" hidden></span></button>
+  <button type="button" class="top-user" data-open="settings:accounts" aria-label="Profil utilisateur : Administrateur démo" title="Comptes et rôles"><span class="avatar">AD</span><span class="user-text"><b>Administrateur démo</b><small>Admin · Toutes agences</small></span></button>
  </div>
 </header>
 <div class="workspace">
