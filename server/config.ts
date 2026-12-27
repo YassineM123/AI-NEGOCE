@@ -37,9 +37,12 @@ const schema = z.object({
   OCR_API_KEY: z.string().min(8).optional(),
   LLM_PROVIDER_API_KEY: z.string().min(8).optional(),
   GEMINI_API_KEY: z.string().min(8).optional(),
-  AI_PROVIDER: z.enum(["gemini", "mock"]).optional(),
+  ANTHROPIC_API_KEY: z.string().min(8).optional(),
+  ANTHROPIC_MODEL: z.string().min(1).optional(),
+  ANTHROPIC_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+  AI_PROVIDER: z.enum(["gemini", "anthropic", "claude", "mock"]).optional(),
   GEMINI_MODEL: z.string().min(1).optional(),
-  LLM_PROVIDER: z.enum(["gemini", "mock"]).optional(),
+  LLM_PROVIDER: z.enum(["gemini", "anthropic", "claude", "mock"]).optional(),
   LLM_MODEL: z.string().optional(),
 })
 

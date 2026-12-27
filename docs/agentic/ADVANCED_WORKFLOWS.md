@@ -17,6 +17,10 @@ HOST=127.0.0.1
 # DATABASE_URL à configurer selon docker-compose.dev.yml
 # GEMINI_API_KEY=clé privée facultative pour utiliser le chat LLM réellement
 # GEMINI_MODEL=modèle compatible disponible sur votre compte, facultatif
+# Alternative : Claude (Anthropic)
+# LLM_PROVIDER=anthropic
+# ANTHROPIC_API_KEY=clé privée du compte Claude Console (crédit API requis)
+# ANTHROPIC_MODEL=claude-opus-5-6 par défaut, facultatif
 ```
 
 Depuis la racine :
@@ -62,6 +66,19 @@ Une mission est créée en `draft`. L'exécution appelle uniquement les **moteur
 Le backend utilise le fournisseur LLM configuré dans `server/llm/` ; les requêtes contiennent les constats autorisés par tenant, agence et rôle, ainsi que l'historique de cette conversation. Un résultat comporte le texte, le nom du modèle et les références des pièces. Les messages sont sauvegardés si le fournisseur répond.
 
 En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le provider de démonstration `mock` n'est **pas accepté** pour les conversations Agentic avancées. Les modèles et clés de production ne sont pas inclus dans le dépôt et aucune disponibilité du service externe n'a été vérifiée automatiquement.
+
+### Fournisseur Claude (Anthropic)
+
+`server/llm/anthropic-provider.ts` appelle l'API Messages avec le SDK officiel `@anthropic-ai/sdk`, côté serveur uniquement. Particularités à connaître :
+
+- Modèle par défaut `claude-opus-5-6` (remplaçable par `ANTHROPIC_MODEL`). Ce modèle exige une rétention de données de 30 jours sur le compte ; un compte en « zero data retention » doit choisir un autre modèle.
+- Le raisonnement du modèle est toujours actif et facturé comme des tokens de sortie. Le plafond de réponse demandé par l'agent (320 ou 440 tokens) est donc augmenté d'une marge de raisonnement ; la consommation enregistrée est celle renvoyée par l'API, raisonnement compris.
+- `ANTHROPIC_EFFORT` vaut `low` par défaut, adapté à des réponses courtes fondées sur des faits fournis et au délai de 15 secondes de l'endpoint.
+- `temperature` n'est pas transmis : les modèles Claude actuels rejettent les paramètres d'échantillonnage.
+- Repli sur refus activé (`fallbacks: "default"`) : si le modèle décline une demande pour une raison de politique, l'API la rejoue sur un modèle de repli ; le nom du modèle réellement utilisé est enregistré avec le message. Un refus de toute la chaîne produit `502 AGENT_LLM_UNAVAILABLE`, jamais une réponse inventée.
+- Les erreurs du fournisseur sont converties en codes stables (`ANTHROPIC_AUTH_FAILED`, `ANTHROPIC_RATE_LIMITED`, `ANTHROPIC_BAD_REQUEST`…) sans recopier le message du fournisseur ni la clé.
+
+État de vérification au 27/12/2026 : les tests unitaires passent avec un client simulé. Un appel réel a authentifié la clé mais l'API a répondu `400 – credit balance is too low` : **aucune conversation réelle n'a donc pu être vérifiée** tant que le compte n'a pas de crédit API.
 
 ## Gouvernance et limitations
 

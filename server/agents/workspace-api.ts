@@ -597,7 +597,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     if(!llm || !llm.isConfigured() || llm.name==="mock")
       return res.status(503).json({error:{
         code:"AGENT_LLM_UNCONFIGURED",
-        message:"Modèle conversationnel non configuré ; consultez le résumé factuel gratuit ou configurez GEMINI_API_KEY.",
+        message:"Modèle conversationnel non configuré ; consultez le résumé factuel gratuit ou configurez ANTHROPIC_API_KEY ou GEMINI_API_KEY côté serveur.",
       }})
     const history=await workspace.listChat(org(req),actor(req),agent.data,parsed.data.agency,periodOf(parsed.data))
     const report=extractReport(agent.data,s,deps.dataset(),parsed.data.message,periodOf(parsed.data))

@@ -48,6 +48,7 @@
     "ds:decision:test": "node --test server/decision-intelligence.node-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@napi-rs/canvas": "^0.1.100",
     "cors": "^2.8.6",
     "express": "^5.3.0",
