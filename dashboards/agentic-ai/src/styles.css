@@ -631,3 +631,9 @@ td b { font-weight: 690; color: #173050; }
 .ux-live-event strong{font-size:12px;font-weight:750}
 .ux-live-event span{font-size:12px;color:#27557e}
 .ux-live-event small{font-size:10px;color:#647e98;line-height:1.5}
+/* AI Director objective field: stacked label and a full-width, readable text area. */
+.director-investigation{display:grid;gap:8px}
+.director-investigation label{font-size:12px;font-weight:600;color:var(--muted,#60768a)}
+.director-objective{width:100%;min-height:64px;padding:9px 11px;border:1px solid var(--border,#cfdbe5);border-radius:6px;font:inherit;font-size:13px;line-height:1.45;resize:vertical;box-sizing:border-box;background:#fff;color:inherit}
+.director-objective:focus-visible{outline:2px solid #2c6590;outline-offset:1px}
+.live-empty{margin:0;padding:6px 0}

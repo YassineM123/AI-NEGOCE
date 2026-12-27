@@ -15,6 +15,7 @@ import {
 import UnifiedExperience from "./UnifiedExperience"
 import { SuiteHeader, SuiteSidebar } from "./suite/SuiteNavigation"
 import ComparisonWorkspace from "./suite/analytics/ComparisonWorkspace"
+import { LiveApprovals, LiveAudit, LiveMissions, LiveNotifications, missionsOf, openSignals, pendingApprovals, useWorkspaceLive } from "./WorkspaceLive"
 import DataScienceWorkspace, { type AgentTarget, type MissionOutcome } from "./suite/datascience/DataScienceWorkspace"
 import type { BiView, DsView, SuiteModule } from "./suite/navigation"
 import "./suite/suite.css"
@@ -176,6 +177,8 @@ export default function App() {
   const [backendStatus, setBackendStatus] = useState<"disconnected" | "loading" | "connected" | "error">("disconnected")
   const [apiError, setApiError] = useState("")
   const [toast, setToast] = useState("")
+  // Server-held missions, approvals, notifications and audit for a connected session.
+  const live = useWorkspaceLive(token, refreshSeq)
   const [notificationRules, setNotificationRules] = useState({ alerts: true, approvals: true, summary: false })
 
   useEffect(() => {
@@ -709,8 +712,9 @@ export default function App() {
         connected={backendStatus==="connected"} onOpenAgent={agent=>navigate("agent",agent)}/>}
       <div className="stats-row stats-four">
         <Stat icon="layers" label="Agents développés" value="4 / 4" detail="Quatre moteurs métier read-only" />
-        <Stat icon="bell" label="Alertes ouvertes" value={unread} detail="Notifications illustratives" tone="amber" />
-        <Stat icon="document" label="Décisions à revoir" value={pendingDecisions.length} />
+        {token ? <Stat icon="bell" label="Signaux ouverts" value={openSignals(live).length} detail="Signaux calculés par le serveur" tone="amber" />
+          : <Stat icon="bell" label="Alertes ouvertes" value={unread} detail="Notifications illustratives" tone="amber" />}
+        <Stat icon="document" label="Décisions à revoir" value={token ? pendingApprovals(live).length : pendingDecisions.length} detail={token ? "Approbations en attente sur le serveur" : undefined} />
         <Stat icon="layers" label="Escalades vers AI Director" value={directorReport?.summary.agentsInvoked ?? "—"} detail="Dernière investigation Director" />
       </div>
       <div className="agents-layout">
@@ -719,16 +723,18 @@ export default function App() {
             <div className="agent-card-top"><Avatar agent={agent.id} size="large"/><Pill tone={agent.implemented ? "green" : "gray"}>{agent.implemented ? "MVP disponible" : "À intégrer"}</Pill></div>
             <h3>{agent.name}</h3><p>{agent.description}</p>
             <div className="agent-stat"><span>Dernière exécution</span><b>{agent.id === "revenue" ? (revenue?.snapshot.asOf ?? "Non disponible") : (specialistReports[agent.id]?.snapshot.asOf ?? "Non disponible")}</b></div>
-            <div className="agent-stat"><span>Notifications (démo)</span><Pill tone="amber">{alerts.filter((n) => n.agent === agent.id && !n.seen).length}</Pill></div>
+            {token ? <div className="agent-stat"><span>Missions enregistrées</span><Pill tone="blue">{missionsOf(live, AGENT_DOMAIN[agent.id]).length}</Pill></div>
+              : <div className="agent-stat"><span>Notifications (démo)</span><Pill tone="amber">{alerts.filter((n) => n.agent === agent.id && !n.seen).length}</Pill></div>}
             <div className="agent-stat"><span>Service API</span><b>{agent.id === "revenue" ? (backendStatus === "connected" ? "Sandbox connecté" : "Non connecté") : (specialistReports[agent.id] ? "Sandbox connecté" : "Non connecté")}</b></div>
             <div className="agent-buttons"><Action icon="message" onClick={() => navigate("agent", agent.id)}>Parler</Action><Action icon="chart" light onClick={() => { setSelectedAgent(agent.id); navigate("agent", agent.id) }}>Suivre</Action></div>
           </Card>)}
         </div>
-        <Card title="Vue rapide de l'agent sélectionné"><div className="selected-agent-top"><Avatar agent={selectedAgent} size="large"/><div><h3>{byAgent(selectedAgent).name}</h3><span>{byAgent(selectedAgent).subtitle}</span></div></div><div className="detail-highlight"><Icon name="document"/><div><b>Résumé</b><p>{byAgent(selectedAgent).description}</p></div></div><div className="detail-highlight"><Icon name="shield"/><div><b>État de l'intégration</b><p>{selectedAgent === "revenue" ? "Moteur Revenue Growth disponible en lecture seule." : "Moteur déterministe disponible en lecture seule ; connexion API locale requise."}</p></div></div><h4>Prochaine action suggérée</h4><button className="suggested-action" onClick={() => navigate("agent", selectedAgent)}>Ouvrir le dossier de {byAgent(selectedAgent).name} <Icon name="chevron" size={16} /></button><h4>Notifications</h4>{selectedNotifications.slice(0, 2).map((n) => <div key={n.id} className="small-notice">{n.title}</div>)}</Card>
+        <Card title="Vue rapide de l'agent sélectionné"><div className="selected-agent-top"><Avatar agent={selectedAgent} size="large"/><div><h3>{byAgent(selectedAgent).name}</h3><span>{byAgent(selectedAgent).subtitle}</span></div></div><div className="detail-highlight"><Icon name="document"/><div><b>Résumé</b><p>{byAgent(selectedAgent).description}</p></div></div><div className="detail-highlight"><Icon name="shield"/><div><b>État de l'intégration</b><p>{selectedAgent === "revenue" ? "Moteur Revenue Growth disponible en lecture seule." : "Moteur déterministe disponible en lecture seule ; connexion API locale requise."}</p></div></div><h4>Prochaine action suggérée</h4><button className="suggested-action" onClick={() => navigate("agent", selectedAgent)}>Ouvrir le dossier de {byAgent(selectedAgent).name} <Icon name="chevron" size={16} /></button>{!token && <><h4>Notifications</h4>{selectedNotifications.slice(0, 2).map((n) => <div key={n.id} className="small-notice">{n.title}</div>)}</>}</Card>
       </div>
-      <Card title="Flux de recommandations" action={<span className="muted-text small">Suggestions illustratives</span>}>
+      {token ? <Card title="Notifications du serveur" action={<span className="muted-text small">{live.unread} non lue(s)</span>}><LiveNotifications notifications={live.notifications}/></Card>
+      : <Card title="Flux de recommandations" action={<span className="muted-text small">Suggestions illustratives</span>}>
         <div className="table-scroll"><table><thead><tr><th>Date / Heure</th><th>Agent</th><th>Notification</th><th>Priorité</th><th>Statut</th><th /></tr></thead><tbody>{alerts.map((n) => <tr key={n.id}><td>{n.timestamp}</td><td><AgentLabel agent={n.agent}/></td><td><b>{n.title}</b><span className="cell-secondary">{n.detail}</span></td><td><Pill tone={priorityTone[n.priority]}>{priorityLabel[n.priority]}</Pill></td><td><Pill tone={n.seen ? "gray" : "green"}>{n.seen ? "Lue" : "À traiter"}</Pill></td><td><button aria-label={"Voir " + n.title} className="icon-button" onClick={() => readAlert(n)}><Icon name="chevron" /></button></td></tr>)}</tbody></table></div>
-      </Card>
+      </Card>}
     </>
   }
   function agentPage() {
@@ -816,9 +822,14 @@ export default function App() {
             <div className="decision-short" key={scenario.id}><Avatar agent={selectedAgent}/><div><b>{scenario.label}</b><small>{scenario.assumption}</small></div><Pill tone="blue">{scenario.valueTnd===null?"N/D":scenario.valueTnd.toLocaleString("fr-FR",{minimumFractionDigits:3})+" TND"}</Pill></div>
           ) : <Empty title="Aucun scénario" text="Pas d'hypothèse validée pour cette analyse."/>}<p className="muted-text small">Hypothèses de calcul, pas de prévision ni d'engagement financier.</p></Card>}
           {specialist && <Card title="Réserves et conditions">{specialist.warnings.map((warning,index)=><div key={index} className="governance-row"><Icon name="alert" size={16}/><div><small>{warning}</small></div></div>)}</Card>}
-          <Card title="Missions liées">{missions.filter((m) => m.agent===selectedAgent).map((m)=><div key={m.id} className="related-mission" onClick={() => missionDetail(m)} role="button" tabIndex={0} onKeyDown={(e)=>{if(e.key==="Enter")missionDetail(m)}}><span><b>{m.id}</b><small>{m.title}</small></span><div><Progress value={m.progress}/><small>{m.progress} %</small></div><Icon name="chevron" size={16}/></div>)}</Card>
+          {token ? <Card title="Missions liées"><LiveMissions missions={missionsOf(live, AGENT_DOMAIN[selectedAgent])} onOpen={() => navigate("missions")} empty="Aucune mission enregistrée pour cet agent."/></Card>
+            : <Card title="Missions liées">{missions.filter((m) => m.agent===selectedAgent).map((m)=><div key={m.id} className="related-mission" onClick={() => missionDetail(m)} role="button" tabIndex={0} onKeyDown={(e)=>{if(e.key==="Enter")missionDetail(m)}}><span><b>{m.id}</b><small>{m.title}</small></span><div><Progress value={m.progress}/><small>{m.progress} %</small></div><Icon name="chevron" size={16}/></div>)}</Card>}
         </div>
         <div className="stack">
+          {token ? <>
+            <Card title="Approbations en attente" action={<Pill tone="amber">Revue humaine</Pill>}><LiveApprovals approvals={pendingApprovals(live).filter((item) => item.agent === AGENT_DOMAIN[selectedAgent])} onOpen={() => navigate("decisions")}/></Card>
+            <Card title="Notifications du serveur"><p className="muted-text">{live.unread} notification(s) non lue(s) pour votre profil. Elles restent dans l'application : aucun e-mail ni message n'est envoyé.</p><Action light icon="bell" onClick={() => navigate("notifications")}>Ouvrir les notifications</Action></Card>
+          </> : <>
           <Card title="Actions suggérées" action={<Pill tone="amber">Revue humaine</Pill>}>
             {alerts.filter((n) => n.agent===selectedAgent).map((n)=><div key={n.id} className="recommendation">
               <div className="recommendation-top"><Icon name="target" size={18}/><b>{n.title}</b><Pill tone={priorityTone[n.priority]}>{priorityLabel[n.priority]}</Pill></div>
@@ -826,6 +837,7 @@ export default function App() {
             </div>)}
           </Card>
           <Card title="Notification & suivi"><div className="notification-settings"><div><Icon name="bell" size={19}/><b>Alertes de cet agent</b></div><strong>{selectedNotifications.filter((n)=>!n.seen).length}</strong></div><p className="muted-text">Les notifications visibles sont des maquettes. L'envoi réel exige un worker, une persistence et des canaux d'envoi.</p><Action light icon="history" onClick={()=>navigate("audit")}>Voir l'historique</Action></Card>
+          </>}
         </div>
       </div>
     </>
@@ -894,22 +906,25 @@ export default function App() {
       </Card>
       <div className="stats-row stats-four">
         <Stat icon="layers" label="Agents coordonnables" value="4" detail="4 moteurs déterministes read-only" />
-        <Stat icon="calendar" label="Missions enregistrées" value={missions.length} />
-        <Stat icon="shield" label="Décisions en revue" value={pendingDecisions.length} />
-        <Stat icon="alert" label="Blocages d'intégration" value="3" tone="amber" detail="BI, DS, ERP réel" />
+        <Stat icon="calendar" label="Missions enregistrées" value={token ? live.missions.length : missions.length} detail={token ? "Sur le serveur" : "Exemples de démonstration"} />
+        <Stat icon="shield" label="Décisions en revue" value={token ? pendingApprovals(live).length : pendingDecisions.length} detail={token ? "Approbations en attente" : undefined} />
+        {token ? <Stat icon="alert" label="Blocages d'intégration" value="1" tone="amber" detail="ERP réel non connecté" />
+          : <Stat icon="alert" label="Blocages d'intégration" value="3" tone="amber" detail="BI, DS, ERP réel" />}
       </div>
       <div className="director-grid">
         <div className="stack">
           <Card title="Orchestration des agents — Délégation et coordination" action={<Pill tone="blue">Moteur API disponible</Pill>}>{orchestrator()}</Card>
           <Card title="Planification de mission" action={<Action light icon="plus" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Nouvelle mission</Action>}>
+            {token ? <LiveMissions missions={live.missions} onOpen={() => navigate("missions")} empty="Aucune mission enregistrée. Créez-en une depuis le centre de missions ou depuis une recommandation Data Science."/> : <>
             <p className="muted-text">Les missions ci-dessous sont des exemples visuels. Le plan API confirmé apparaît en haut après exécution.</p>
             <div className="director-work"><div><Icon name="target" /><span><b>{activeMission.id} — {activeMission.title}</b><small>Priorité : {priorityLabel[activeMission.priority]} · Progression : {activeMission.progress} %</small></span></div><Progress value={activeMission.progress}/></div>
             <div className="table-scroll"><table><thead><tr><th>Étape</th><th>Agent</th><th>Statut</th><th>Avancement</th></tr></thead><tbody>{agents.map((a, i) => <tr key={a.id}><td>{["Analyse clients", "Projection financière", "Évaluation stocks", "Arbitrage stratégique"][i]}</td><td><AgentLabel agent={a.id}/></td><td><Pill tone={a.implemented ? "green" : "gray"}>{a.implemented ? "MVP" : "À intégrer"}</Pill></td><td>{a.implemented ? "API disponible" : "Non exécutée"}</td></tr>)}</tbody></table></div>
+            </>}
           </Card>
         </div>
         <div className="stack">
-          <Card title="Synthèse du Director" action={<Pill tone="blue">Orchestration read-only</Pill>}><div className="detail-highlight"><Icon name="target" size={22}/><div><b>Prochaine action recommandée</b><p>Les quatre Agents calculent des constats en lecture seule. Les validations et actions ERP exigent encore un backend de décisions persistant.</p></div></div><div className="check-list"><p><Icon name="check" size={17}/> Revenue Growth, Financial, Supply Chain, Business : API disponibles</p><p><Icon name="check" size={17}/> Interface de pilotage React créée</p><p><Icon name="clock" size={17}/> AI Director : orchestration read-only implémentée</p><p><Icon name="clock" size={17}/> Actions ERP transactionnelles non homologuées ; missions et notifications sandbox persistantes disponibles</p></div><div className="horizontal-actions"><Action icon="plus" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Créer un plan</Action><Action light icon="document" onClick={() => navigate("decisions")}>Décisions</Action></div></Card>
-          <Card title="Arbitrages en attente">{pendingDecisions.slice(0, 3).map((d) => <button key={d.id} type="button" className="alert-inline" onClick={() => { setDecisionId(d.id); navigate("decisions") }}><span className="alert-marker marker-amber"><Icon name="alert" size={17}/></span><span><b>{d.title}</b><small>{d.risk} · {byAgent(d.agent).name}</small></span><Icon name="chevron" size={16}/></button>)}</Card>
+          <Card title="Synthèse du Director" action={<Pill tone="blue">Orchestration read-only</Pill>}><div className="detail-highlight"><Icon name="target" size={22}/><div><b>Prochaine action recommandée</b><p>{token ? "Les quatre agents calculent des constats en lecture seule. Les missions et les approbations sont enregistrées sur le serveur ; aucune action n'est écrite dans l'ERP." : "Les quatre Agents calculent des constats en lecture seule. Les validations et actions ERP exigent encore un backend de décisions persistant."}</p></div></div><div className="check-list"><p><Icon name="check" size={17}/> Revenue Growth, Financial, Supply Chain, Business : API disponibles</p><p><Icon name="check" size={17}/> Interface de pilotage React créée</p><p><Icon name="clock" size={17}/> AI Director : orchestration read-only implémentée</p><p><Icon name="clock" size={17}/> Actions ERP transactionnelles non homologuées ; missions et notifications sandbox persistantes disponibles</p></div><div className="horizontal-actions"><Action icon="plus" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Créer un plan</Action><Action light icon="document" onClick={() => navigate("decisions")}>Décisions</Action></div></Card>
+          <Card title="Arbitrages en attente">{token ? <LiveApprovals approvals={pendingApprovals(live)} onOpen={() => navigate("decisions")}/> : pendingDecisions.slice(0, 3).map((d) => <button key={d.id} type="button" className="alert-inline" onClick={() => { setDecisionId(d.id); navigate("decisions") }}><span className="alert-marker marker-amber"><Icon name="alert" size={17}/></span><span><b>{d.title}</b><small>{d.risk} · {byAgent(d.agent).name}</small></span><Icon name="chevron" size={16}/></button>)}</Card>
           <Card title="Demandes à traiter"><button className="director-request" onClick={() => setMissionModal(true)}><Icon name="target"/><span><b>Lancer une investigation</b><small>Créer une mission pour l'agent adapté</small></span><Icon name="chevron"/></button></Card>
         </div>
       </div>
@@ -968,6 +983,16 @@ export default function App() {
     </>
   }
   function auditPage() {
+    if (token) return <>
+      <div className="stats-row stats-four">
+        <Stat icon="layers" label="Événements journalisés" value={live.audit ? live.audit.length : "—"} detail={live.audit ? "Journal du serveur, 200 derniers" : "Réservé aux administrateurs"} />
+        <Stat icon="check" label="Approbations traitées" value={live.approvals.filter((item) => item.status !== "pending").length} />
+        <Stat icon="history" label="Missions enregistrées" value={live.missions.length} />
+        <Stat icon="alert" label="Écritures ERP" value="0" detail="Aucun write-back" tone="amber" />
+      </div>
+      {live.error && <div className="error-banner" role="alert">{live.error}</div>}
+      <Card title="Journal des événements" action={<span className="muted-text small">Source : serveur</span>}><LiveAudit events={live.audit}/></Card>
+    </>
     return <>
       <div className="stats-row stats-four">
         <Stat icon="layers" label="Événements affichés" value={audit.length} detail="Démonstration locale" />
@@ -1064,7 +1089,7 @@ export default function App() {
             onWidenPeriod={()=>{setPeriod("Historique 2025–2026");setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}/>
          </> : <>
         {page !== "agent" && <div className="page-heading"><div><div className="breadcrumb">AI-NÉGOCE / AGENTIC INTELLIGENCE</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions"><Action light icon="refresh" onClick={() => { if (token) { setRefreshSeq((n) => n + 1); setToast("Actualisation de la session et des rapports en cours."); } else setToast("Connectez la session centrale pour actualiser."); }}>Rafraîchir</Action>{(page === "overview" || page === "missions" || page === "director") && <Action icon="play" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Lancer une mission</Action>}</div></div>}
-        <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. Le chat LLM exige une clé modèle réelle. Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>
+        <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. " + (live.llm?.configured ? "Chat LLM : fournisseur " + live.llm.provider + " configuré, non vérifié ici. " : "Le chat LLM exige une clé modèle réelle. ") + "Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>
         {sharedSnapshotPanel()}
         {token&&snapshotChange&&sharedOverview?.snapshot.storage==="postgres"&&
           <section className="demo-banner" role="status" data-analytics-change={snapshotChange.current}>

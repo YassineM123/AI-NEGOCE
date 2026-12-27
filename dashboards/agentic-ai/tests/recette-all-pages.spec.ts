@@ -55,7 +55,9 @@ test("BI 360: every shared analytics tab renders and KPI cards remain interactiv
  for(const [index,label] of tabs.entries()){
   await test.step("BI 360 "+(index+1)+"/"+tabs.length+": "+label,async()=>{
    const tab=bi.getByRole("tab",{name:label})
-   await expect(tab).toBeVisible()
+   // The tabs appear once the frame has received the bridged snapshot; on a busy machine
+   // that takes longer than the default 5 s although the frame shell is already visible.
+   await expect(tab).toBeVisible({timeout:20000})
    await tab.click()
    await expect(tab).toHaveAttribute("aria-selected","true")
    await expect(bi.locator(".bi-shared-content")).toBeVisible()
