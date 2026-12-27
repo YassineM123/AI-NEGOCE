@@ -10,6 +10,8 @@
 2. `dashboards/data-science/`: existing standalone HTML-based 16-page Data Science prototype; do not claim it has verified ML model serving.
 3. `dashboards/agentic-ai/`: React + TypeScript + Vite Agentic Command Center, located at `dashboards/agentic-ai/`. Start via `npm run agentic:dev` (port 8444).
 
+The Intelligence Suite at `/suite` (same Vite app, port 8444) is the unified cockpit over the three modules. Its Data Science tab is native React under `dashboards/agentic-ai/src/suite/datascience/` and reads only `dataScience.analysis` from the analytics overview; `dashboards/data-science/` is no longer embedded there. In a connected session, pages must show server state (`dashboards/agentic-ai/src/WorkspaceLive.tsx`), never the illustrative demo arrays of `data.ts`. See `docs/intelligence-suite-v1.md` and `docs/PLAN_FINALISATION.md`. An unverified mapping of the IAINEG ERP database to the analytics dataset is in `docs/erp/`; its SQL draft has never been executed.
+
 All three live in one branch. A shared-origin portal on port 8444 and an allow-listed session broker expose the same scoped BI overview to the three frontends; **BI's detailed CSV charts, Data Science models and historical period filtering of specialist reports remain unfinished**. No unverified ERP data or model outputs may be presented as genuine.
 
 ## Backend & first agent
