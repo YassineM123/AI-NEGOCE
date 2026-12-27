@@ -14,6 +14,8 @@ const PG_PACKAGE = "@embedded-postgres/windows-x64"
 const PG_VERSION = "17.12.0-beta.19"
 const PORTAL = "http://127.0.0.1:8444"
 const ERP = "http://127.0.0.1:8443"
+// Page opened by the button: the standalone design mock-up (hard-coded fictional figures).
+const HOME = `${PORTAL}/platform/suite-preview/`
 const stateDir = path.resolve("var/launcher")
 const pgHome = path.resolve("var/postgres")
 const pgData = path.join(pgHome, "data")
@@ -159,14 +161,14 @@ function stop(code) {
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => stop(0))
 
 const openBrowser = () => {
-  if (!process.argv.includes("--no-open")) spawn("explorer.exe", [PORTAL], { stdio: "ignore", detached: true }).unref()
+  if (!process.argv.includes("--no-open")) spawn("explorer.exe", [HOME], { stdio: "ignore", detached: true }).unref()
 }
 
 try {
   if (process.platform !== "win32") throw new Error("This launcher supports Windows only; see docs/UNIFIED_POSTGRES_DEMO.md.")
   if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Node.js 22 or newer is required: https://nodejs.org")
   if (await responds(PORTAL)) {
-    console.log(`AI-NEGOCE is already running: ${PORTAL}`)
+    console.log(`AI-NEGOCE is already running: ${HOME}`)
     openBrowser()
     process.exit(0)
   }
@@ -191,7 +193,7 @@ try {
   await waitFor(ERP, "ERP / Copilot")
   start("Reminder worker", ["node_modules/tsx/dist/cli.mjs", "server/agents/workspace-worker.ts"])
 
-  console.log(`\nAI-NEGOCE is ready\n  Portal (BI, Data Science, Agentic): ${PORTAL}\n  ERP / Copilot:                      ${ERP}\n\nKeep this window open. Press Ctrl+C to stop everything.`)
+  console.log(`\nAI-NEGOCE is ready\n  Mock-up (opened now):               ${HOME}\n  Portal (BI, Data Science, Agentic): ${PORTAL}\n  ERP / Copilot:                      ${ERP}\n\nKeep this window open. Press Ctrl+C to stop everything.`)
   openBrowser()
 } catch (error) {
   console.error(`\n[launcher] ${error instanceof Error ? error.message : String(error)}`)
