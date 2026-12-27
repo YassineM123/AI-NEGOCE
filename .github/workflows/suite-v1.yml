@@ -36,6 +36,6 @@ jobs:
       - run: node --check dashboards/unified-suite/prototype/app.js
       - run: npm run agentic:typecheck
       - run: npm run agentic:build
-
-
-
+      - run: npx playwright install --with-deps chromium
+      - name: Native Data Science module in the browser
+        run: npx playwright test --config dashboards/agentic-ai/playwright.config.ts dashboards/agentic-ai/tests/suite-data-science.spec.ts

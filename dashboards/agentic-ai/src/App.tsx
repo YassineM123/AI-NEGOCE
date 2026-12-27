@@ -13,8 +13,9 @@ import {
   type SpecialistAgent, type DirectorReport,
 } from "./api"
 import UnifiedExperience from "./UnifiedExperience"
-import { SuiteHeader, SuiteSidebar, DsTabs } from "./suite/SuiteNavigation"
+import { SuiteHeader, SuiteSidebar } from "./suite/SuiteNavigation"
 import ComparisonWorkspace from "./suite/analytics/ComparisonWorkspace"
+import DataScienceWorkspace, { type AgentTarget, type MissionOutcome } from "./suite/datascience/DataScienceWorkspace"
 import type { BiView, DsView, SuiteModule } from "./suite/navigation"
 import "./suite/suite.css"
 import DecisionScenarioLab from "./DecisionScenarioLab"
@@ -442,6 +443,16 @@ export default function App() {
       setToast("Connexion impossible : démarrez le backend local.")
     }
   }
+  // The local launcher opens /suite?connect=sandbox so the product starts on governed figures.
+  // Same call as the button; the token stays in memory and never enters the URL.
+  const autoConnect = useRef(suiteMode && new URLSearchParams(window.location.search).get("connect") === "sandbox")
+  useEffect(() => {
+    if (!autoConnect.current) return
+    autoConnect.current = false
+    window.history.replaceState({}, "", window.location.pathname)
+    void connectSandbox()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const disconnectSandbox = () => {
     setToken(null)
     setPlatform(null)
@@ -987,6 +998,23 @@ export default function App() {
     </>
   }
 
+  const openAgentFromDataScience = (target: AgentTarget) => {
+    if (target === "director" || target === "missions" || target === "actions") navigate(target)
+    else navigate("agent", target)
+  }
+  // Same server-authoritative handoff as before: only a selector is sent, never amounts or text.
+  const createMissionFromDataScience = async (selection: DataScienceSelection): Promise<MissionOutcome> => {
+    if (!token || !sharedOverview) throw new Error("Session centrale déconnectée")
+    if (!window.confirm("Créer un brouillon de mission pour cette recommandation ? Aucune analyse automatique ni écriture ERP.")) return "cancelled"
+    try {
+      const result = await createDataScienceMission(token, sharedFilters, sharedOverview.snapshotId, selection)
+      setToast(result.created ? "Mission créée : analyse et validation humaine requises (centre d'actions)." : "Cette recommandation possède déjà une mission.")
+      return result.created ? "created" : "exists"
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Mission non créée")
+      throw error
+    }
+  }
   const switchSuiteModule = (next: SuiteModule) => {
     setSuiteModule(next)
     setLegacyBi(false)
@@ -1031,10 +1059,9 @@ export default function App() {
       <main className="main-content">
         {suiteMode && suiteModule === "bi" && !legacyBi ? <ComparisonWorkspace view={biView} onView={setBiView} token={token} platform={platform} initial={sharedFilters} refresh={refreshSeq} onConnect={connectSandbox} onLegacy={openLegacyBi}/> :
          suiteMode && suiteModule === "ds" ? <>
-          <DsTabs view={dsView} onView={openDsView}/>
-          <div className="platform-frame-wrap"><iframe ref={iframeRef} src="/platform/ds/" title="Data Science"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
-            onLoad={()=>{iframeRef.current?.contentWindow?.postMessage({type:"AI_NEGOCE_BRIDGE_STATE",revision:bridgeVersion.current,connected:Boolean(token),filters:sharedFilters},window.location.origin);openDsView(dsView)}}/></div>
+          <DataScienceWorkspace view={dsView} onView={openDsView} overview={sharedOverview} connected={Boolean(token)} error={sharedError}
+            filters={sharedFilters} onConnect={connectSandbox} onOpenAgent={openAgentFromDataScience} onMission={createMissionFromDataScience}
+            onWidenPeriod={()=>{setPeriod("Historique 2025–2026");setRevenue(null);setSpecialistReports({});setDirectorReport(null);setSharedOverview(null)}}/>
          </> : <>
         {page !== "agent" && <div className="page-heading"><div><div className="breadcrumb">AI-NÉGOCE / AGENTIC INTELLIGENCE</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions"><Action light icon="refresh" onClick={() => { if (token) { setRefreshSeq((n) => n + 1); setToast("Actualisation de la session et des rapports en cours."); } else setToast("Connectez la session centrale pour actualiser."); }}>Rafraîchir</Action>{(page === "overview" || page === "missions" || page === "director") && <Action icon="play" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Lancer une mission</Action>}</div></div>}
         <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. Le chat LLM exige une clé modèle réelle. Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>

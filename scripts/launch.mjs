@@ -14,8 +14,10 @@ const PG_PACKAGE = "@embedded-postgres/windows-x64"
 const PG_VERSION = "17.12.0-beta.19"
 const PORTAL = "http://127.0.0.1:8444"
 const ERP = "http://127.0.0.1:8443"
-// Page opened by the button: the standalone design mock-up (hard-coded fictional figures).
-const HOME = `${PORTAL}/platform/suite-preview/`
+// Page opened by the button: the connected Intelligence Suite, signed in to the local sandbox.
+// The design mock-up (hard-coded fictional figures) stays reachable from the suite side menu.
+const HOME = `${PORTAL}/suite?connect=sandbox`
+const MOCKUP = `${PORTAL}/platform/suite-preview/`
 const stateDir = path.resolve("var/launcher")
 const pgHome = path.resolve("var/postgres")
 const pgData = path.join(pgHome, "data")
@@ -193,7 +195,7 @@ try {
   await waitFor(ERP, "ERP / Copilot")
   start("Reminder worker", ["node_modules/tsx/dist/cli.mjs", "server/agents/workspace-worker.ts"])
 
-  console.log(`\nAI-NEGOCE is ready\n  Mock-up (opened now):               ${HOME}\n  Portal (BI, Data Science, Agentic): ${PORTAL}\n  ERP / Copilot:                      ${ERP}\n\nKeep this window open. Press Ctrl+C to stop everything.`)
+  console.log(`\nAI-NEGOCE is ready\n  Intelligence Suite (opened now):    ${HOME}\n  Design mock-up (fictional figures): ${MOCKUP}\n  Legacy portal:                      ${PORTAL}\n  ERP / Copilot:                      ${ERP}\n\nKeep this window open. Press Ctrl+C to stop everything.`)
   openBrowser()
 } catch (error) {
   console.error(`\n[launcher] ${error instanceof Error ? error.message : String(error)}`)

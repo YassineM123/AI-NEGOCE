@@ -12,7 +12,7 @@ npm --prefix dashboards/bi-standard-v6 ci
 npm run suite:dev
 ```
 
-Ouvrir http://localhost:8444/suite. Le portail historique reste disponible à la racine http://localhost:8444/. La maquette isolée est disponible à /platform/suite-preview/ ; ses données sont fictives. Aucune clé, donnée de production ou session n'est ajoutée au dépôt.
+Ouvrir http://localhost:8444/suite. Le lanceur local (`START-AI-NEGOCE.cmd`, `npm run launch`) ouvre `/suite?connect=sandbox` : la suite se connecte seule au sandbox local, puis retire le paramètre de l'adresse ; le jeton reste en mémoire. Le portail historique reste disponible à la racine http://localhost:8444/. La maquette isolée est disponible à /platform/suite-preview/ ; ses données sont fictives. Aucune clé, donnée de production ou session n'est ajoutée au dépôt.
 
 ## Architecture
 
@@ -22,7 +22,8 @@ Ouvrir http://localhost:8444/suite. Le portail historique reste disponible à la
 - `dashboards/agentic-ai/src/suite/analytics/model.ts` : indicateurs, règles de comparaison et ventilations, sans dépendance React.
 - `dashboards/agentic-ai/src/suite/analytics/ComparisonWorkspace.tsx` : filtre A/B, graphiques, tableaux, exports CSV/JSON, détail des formules.
 - `dashboards/agentic-ai/src/suite/suite.css` : thème classique, isolé du portail historique.
-- `dashboards/data-science/index.html` : 16 vues historiques, intégrées au même menu par un pont iframe de même origine utilisant la session existante.
+- `dashboards/agentic-ai/src/suite/datascience/` : module Data Science natif (16 vues React). `model.ts` dérive les vues du contrat analytique sans React ni réseau, `ui.tsx` fournit tableaux, tuiles et graphiques, `DataScienceWorkspace.tsx` assemble les vues.
+- `dashboards/data-science/index.html` : ancien tableau de bord à 16 pages ; il n'est plus intégré à `/suite` et reste accessible depuis le portail historique (« Plateformes BI / DS »).
 - `dashboards/unified-suite/prototype/` : maquette de conception indépendante, HTML/CSS/JS ; pas de connexion ERP.
 
 ## Organisation fonctionnelle
@@ -34,6 +35,26 @@ Ouvrir http://localhost:8444/suite. Le portail historique reste disponible à la
 | Agentic AI | Centre de commandement, missions, agents, directeur, approbations, notifications et audit existants. |
 
 BI 360 et V6 détaillées sont conservées sous « Analyses détaillées BI ». Les fonctions Smart OCR et Copilot de l'ERP d'origine restent dans leur application existante : elles ne font pas partie de cette intégration V1.
+
+## Module Data Science natif
+
+Les 16 vues affichent exclusivement `dataScience.analysis` et `insights` de `GET /api/v1/analytics/overview`, c'est-à-dire le même snapshot, la même agence et la même période que Data Analytics et Agentic AI. Le navigateur ne calcule aucun indicateur métier : il met en forme, trie, filtre et exporte.
+
+| Groupe | Vues | Contenu |
+| --- | --- | --- |
+| Vue du jour & clients | Vue du jour, Clients 360° & RFM, Tâches & équipes | CA observé, récence, courbe mensuelle avec prévision pilote, priorités ; segments RFM ; renvoi vers les missions Agentic |
+| Prévisions & risques | Prévisions & tendances, Risques clients, Ventes croisées, Encaissements & relances | Modèles par agence et famille face à leur référence naïve, demande par article ; test du modèle de non-réachat ; associations d'articles ; balance âgée et relances |
+| Opérations & simulations | Stock intelligent, Fournisseurs, Production, Rentabilité & scénarios | Positions sous seuil et transferts à examiner ; volumes et délais documentaires ; marge par client et article, sensibilités |
+| Contrôle & modèles | Qualité & anomalies, Impact des actions, Modèles & validation, Assistant de direction, Sources de données | Couverture et rapprochements ; registre de tous les modèles évalués ; provenance du jeu |
+
+Règles d'affichage :
+
+- **Production** et **Impact des actions** n'ont pas de données dans le jeu analysé : la vue l'indique et liste les données requises (pour la production, les tables `Doc_Ent_Prod_Of`, `Doc_lignedet_Prod_of`, `Doc_ligneens_Prod_of`, `Doc_Ent_Prod_Prog` et `tab_besoinmat` du dictionnaire IAINEG). Aucun chiffre n'est estimé à la place.
+- Une prévision n'est tracée que si le pilote est admis par son test chronologique. Le mois en cours, incomplet, est dessiné à part et n'est jamais relié à la courbe des mois clos.
+- Quand la période contient moins de dix mois clos, les modèles mensuels s'abstiennent ; la vue l'explique et propose « Analyser l'historique 2025–2026 ».
+- « Modèles homologués » vaut toujours 0 : le contrat fixe `verifiedProduction=false`. « Pilote admissible » signifie test chronologique réussi sur le jeu courant, pas homologation.
+- « Créer mission » envoie au serveur un sélecteur (type, agence, identifiants) et la référence du snapshot ; montants et libellés sont recalculés côté serveur. Une confirmation précède chaque création ; rien n'est écrit dans l'ERP.
+- Chaque export CSV porte la référence du snapshot, la source, l'arrêté, la période et l'agence ; les cellules texte commençant par `=`, `+`, `-` ou `@` sont neutralisées.
 
 ## Comparaison et gouvernance
 
@@ -48,6 +69,9 @@ npm run suite:test
 npm run agentic:typecheck
 npm run agentic:build
 node --check dashboards/unified-suite/prototype/app.js
+npx playwright test --config dashboards/agentic-ai/playwright.config.ts dashboards/agentic-ai/tests/suite-data-science.spec.ts
 ```
+
+`suite:test` et `ds:decision:test` passent `--experimental-strip-types` à Node : sans cette option, Node 22 antérieur à 22.18 refuse les fichiers `.ts`.
 
 Tests de validation : couverture de la navigation, formules, dates, révisions, absences de données, alignement des mois. Pour recette interactive : lancer le backend et le portail ; connecter une identité sandbox ; comparer deux agences/périodes ; vérifier exports et N/D ; ouvrir les 16 vues DS ; revenir aux agents et tester le flux d'approbation sans écriture ERP. Confirmer séparément les permissions, les résultats et les sources avec les données réelles avant livraison client.
