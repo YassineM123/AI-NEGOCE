@@ -12,7 +12,7 @@ import { DisabledOcrProvider } from "./ocr.js"
 import { TestErpAdapter } from "./erp.js"
 import { ErpDatabase, periodRange } from "./erp-db.js"
 
-const csvDir = path.resolve("datasets/synthetic/v1/csv")
+const csvDir = path.resolve(process.env.QA_DATASET_DIR ?? "datasets/synthetic/v1", "csv")
 const dbFile = path.join(os.tmpdir(), `ai-negoce-${crypto.randomUUID()}.db`)
 let erpDb: ErpDatabase
 let app: ReturnType<typeof createApp>
