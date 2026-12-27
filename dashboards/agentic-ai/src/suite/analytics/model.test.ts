@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import type {AnalyticsOverview} from "../../api"
-import {ANALYSES,METRICS,delta,ratio,validScope,previousScope,joinRows,sameRevision} from "./model.ts"
+import {ANALYSES,METRICS,delta,ratio,validScope,previousScope,joinRows,sameRevision,scopeCoverage,alignedToCutoff} from "./model.ts"
 import {BI_GROUPS,DS_GROUPS,isDsView} from "../navigation.ts"
 
 const a={from:"2026-10-01",to:"2026-12-31",agency:"Tunis Centre"}
@@ -45,4 +45,16 @@ test("unknown and unavailable business indicators stay null",()=>{
   assert.equal(METRICS.otif.read(overview()),null)
   assert.equal(METRICS.inventory.read(overview(1,{stock:{status:"observed_current_snapshot",totalValue:123}})),123)
   assert.equal(METRICS.inventory.read(overview(1,{stock:{status:"unavailable",totalValue:123}})),null)
+})
+test("a scope running past the data cut-off is partly observed and can be aligned to equal length",()=>{
+  const quarter={from:"2026-10-01",to:"2026-12-31",agency:"all"}
+  assert.deepEqual(scopeCoverage(quarter,"2026-10-20"),{days:92,observed:20,partial:true})
+  assert.deepEqual(scopeCoverage({...quarter,to:"2026-10-20"},"2026-10-20"),{days:20,observed:20,partial:false})
+  assert.deepEqual(scopeCoverage(quarter,"2026-09-30"),{days:92,observed:0,partial:true})
+  assert.equal(scopeCoverage(quarter,"not-a-date"),null)
+  assert.deepEqual(alignedToCutoff(quarter,"2026-10-20"),{
+    A:{from:"2026-10-01",to:"2026-10-20",agency:"all"},B:{from:"2026-09-11",to:"2026-09-30",agency:"all"}})
+  assert.equal(alignedToCutoff(quarter,"2026-09-30"),null)
+  const full={from:"2026-07-01",to:"2026-09-30",agency:"Sfax"}
+  assert.deepEqual(alignedToCutoff(full,"2026-10-20"),{A:full,B:previousScope(full)})
 })

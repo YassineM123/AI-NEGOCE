@@ -92,7 +92,7 @@ Ordre proposé, par dépendance de données :
 | --- | --- |
 | Pages Agentic au style de la suite | Elles fonctionnent dans le cadre de la suite mais gardent l'ancien habillage |
 | Smart OCR et Copilot dans la suite | Ils vivent dans l'application d'origine (port 8443) |
-| Période par défaut | « T4 2026 » ne couvre que vingt jours de données : comparaison BI défavorable, modèles Data Science en abstention, Revenue Growth vide. Aucune période fixe ne convient aux trois modules ; une période déduite de la date d'arrêté est à concevoir |
+| Période par défaut | « T4 2026 » ne couvre que vingt jours de données. Chaque module l'explique désormais : Data Analytics signale les durées observées différentes et propose « Comparer à durée égale » (sur le bac à sable, l'écart de CA passe de −80,0 % à −15,5 %), Data Science propose l'historique complet, Revenue Growth dit pourquoi il n'a rien classé. La période par défaut elle-même n'a pas changé : aucune période fixe ne convient aux trois modules, et une période déduite de la date d'arrêté reste à concevoir |
 | Montants du bandeau de snapshot | Affichés sans séparateur de milliers ; ce format est un contrat vérifié par les tests de rapprochement entre les trois tableaux de bord, à changer partout en même temps |
 
 ### Lot 5 — Mise en production

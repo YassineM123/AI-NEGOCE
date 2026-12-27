@@ -198,6 +198,26 @@ export function previousScope(s:Scope):Scope {
   if(!Number.isFinite(from)||!Number.isFinite(to)||to<from)return {...s};
   return {...s,from:new Date(from-(to-from+day)).toISOString().slice(0,10),to:new Date(from-day).toISOString().slice(0,10)}
 }
+const DAY=86400000
+const dayNumber=(iso:string)=>Date.parse(iso+"T00:00:00Z")/DAY
+/**
+ * Length of a scope in days and how many of them fall on or before the data
+ * cut-off. A scope that runs past the cut-off is only partly observed, so its
+ * totals cannot be compared with those of a fully observed scope.
+ */
+export function scopeCoverage(s:Scope,asOf:string):{days:number;observed:number;partial:boolean}|null {
+  if(!validScope(s)||!validScope({...s,from:asOf,to:asOf}))return null
+  const days=dayNumber(s.to)-dayNumber(s.from)+1
+  const observed=Math.max(0,Math.min(dayNumber(s.to),dayNumber(asOf))-dayNumber(s.from)+1)
+  return {days,observed,partial:observed<days}
+}
+/** A cut at the data cut-off, B the period of equal length just before it. Null when A holds no observed day. */
+export function alignedToCutoff(s:Scope,asOf:string):{A:Scope;B:Scope}|null {
+  const coverage=scopeCoverage(s,asOf)
+  if(!coverage||coverage.observed<1)return null
+  const A=coverage.partial?{...s,to:asOf}:{...s}
+  return {A,B:previousScope(A)}
+}
 function monthOffset(month:string,from:string):number|null {
   if(!/^\d{4}-\d\d$/.test(month))return null;
   const [y,m]=month.split("-").map(Number),[sy,sm]=from.split("-").map(Number);

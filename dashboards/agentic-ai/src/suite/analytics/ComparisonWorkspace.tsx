@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState,type FormEvent} from "react"
 import {fetchSharedOverview,type AnalyticsOverview,type PlatformContext,type SharedFilters} from "../../api"
-import {ANALYSES,METRICS,delta,joinRows,previousScope,sameRevision,validScope,type Scope,type Unit} from "./model"
+import {ANALYSES,METRICS,alignedToCutoff,delta,joinRows,previousScope,sameRevision,scopeCoverage,validScope,type Scope,type Unit} from "./model"
 import {biGroupFor,type BiView} from "../navigation"
 
 const AGENCY_NAMES=["Tunis Centre","Sfax","Sousse","Bizerte","Nabeul","Non ventilée (extraction)"]
@@ -10,6 +10,7 @@ type Detail={title:string;description:string;unit:Unit;A:number|null;B:number|nu
 const fmt=(v:number|null,u:Unit,compact=false)=>v===null||!Number.isFinite(v)?"N/D":
   new Intl.NumberFormat("fr-FR",{minimumFractionDigits:u==="TND"&&!compact?3:0,maximumFractionDigits:u==="TND"?(compact?0:3):u==="%"||u==="j"?1:0}).format(v)+(u==="nb"?"":u==="TND"?" DT":" "+u)
 const formatDelta=(v:number|null,u:Unit)=>u==="%"?(v===null?"N/D":new Intl.NumberFormat("fr-FR",{maximumFractionDigits:1}).format(v)+" pts"):fmt(v,u)
+const frDate=(iso:string)=>iso.split("-").reverse().join("/")
 const scopeText=(s:Scope)=> (s.agency==="all"?"Toutes agences autorisées":s.agency)+" · "+s.from+" → "+s.to
 const csvCell=(v:unknown)=>{let s=String(v??"N/D");if(typeof v==="string"&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
 function download(name:string,content:string,type:string) {
@@ -84,6 +85,12 @@ export default function ComparisonWorkspace({view,onView,token,platform,initial,
   const change=(side:"A"|"B",value:Scope)=>setDraft(p=>({...p,[side]:value}))
   const submit=(e:FormEvent)=>{e.preventDefault();setPage(0);setApplied({A:{...draft.A},B:{...draft.B}})}
   const openDetail=(m:Detail)=>setDetail(m)
+  // Both responses share one revision, hence one cut-off date.
+  const cutoff=result?.A.snapshot.asOf??""
+  const coverage=result?{A:scopeCoverage(result.scopes.A,cutoff),B:scopeCoverage(result.scopes.B,cutoff)}:null
+  const unequal=Boolean(coverage?.A&&coverage.B&&(coverage.A.partial||coverage.B.partial)&&coverage.A.observed!==coverage.B.observed)
+  const aligned=result&&coverage?.A?.partial?alignedToCutoff(result.scopes.A,cutoff):null
+  const coverageText=(side:"A"|"B")=>{const c=coverage?.[side];return c?"Périmètre "+side+" : "+c.observed+" jour"+(c.observed>1?"s":"")+" observé"+(c.observed>1?"s":"")+" sur "+c.days:""}
   const exportReport=(type:"csv"|"json")=>{
     if(!result)return
     const metadata={scopes:result.scopes,snapshotA:result.A.snapshotId,snapshotB:result.B.snapshotId,source:result.A.snapshot,readOnly:true,view,coverageA:result.A.insights?.coverage,coverageB:result.B.insights?.coverage}
@@ -113,6 +120,11 @@ export default function ComparisonWorkspace({view,onView,token,platform,initial,
       <span>{result.A.snapshot.isSynthetic?"Données synthétiques du serveur":"Source non synthétique — vérifier la certification"} · {result.A.snapshot.source} · arrêté {result.A.snapshot.asOf} · révision {result.A.snapshot.revision??"N/D"}</span>
       <span>A : {scopeText(result.scopes.A)} — B : {scopeText(result.scopes.B)}</span>
       <span>Coûts A : {result.A.bi.data.marginCoverage} · Coûts B : {result.B.bi.data.marginCoverage}</span>
+    </div>}
+    {result&&coverage&&unequal&&<div className="suite-panel suite-cutoff" role="status" data-suite-cutoff={cutoff}>
+      <div><b>Durées observées différentes</b>
+        <p>Les données s’arrêtent au {frDate(cutoff)}. {coverageText("A")}. {coverageText("B")}. Les écarts ci-dessous comparent donc des durées différentes.</p></div>
+      {aligned&&<button type="button" className="suite-primary" onClick={()=>{setPage(0);setDraft(aligned);setApplied(aligned)}}>Comparer à durée égale</button>}
     </div>}
     {config.note&&<p className="suite-note">{config.note}</p>}
     <div className="suite-kpis">{metricRows.slice(0,4).map(m=><button type="button" key={m.id} className="suite-kpi" onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B})}>

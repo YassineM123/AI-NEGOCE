@@ -28,6 +28,17 @@ async function mockBackend(page: Page, overview: (query: URLSearchParams) => Jso
       })
     if (url.pathname.endsWith("/analytics/overview")) return ok(overview(url.searchParams))
     if (url.pathname.endsWith("/missions/from-data-science")) return ok({ mission: { id: "qa-ds-mission" }, created: true, erpWrites: 0 })
+    // The portal drops the session context when this report fails, so the comparison test needs it.
+    if (url.pathname.endsWith("/revenue-growth/opportunities"))
+      return ok({
+        agent: "revenue_growth", status: "ok", executionMode: "read_only",
+        snapshot: {
+          asOf: fixture.snapshot.asOf, source: fixture.snapshot.source, scope: "*",
+          period: { from: url.searchParams.get("from"), to: url.searchParams.get("to") },
+          current: { from: "2026-10-01", to: "2026-10-20" }, previous: { from: "2026-10-01", to: "2026-09-30" },
+        },
+        analysis: { customersAnalyzed: 0, opportunitiesFound: 0, returned: 0 }, opportunities: [], warnings: [],
+      })
     return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { message: "Not mocked" } }) })
   })
   return calls
@@ -227,4 +238,34 @@ test("the launcher link signs in to the sandbox and leaves a clean address", asy
   await expect(page).toHaveURL(/\/suite$/)
   expect(calls.filter((c) => c.url.endsWith("/auth/dev-session"))).toHaveLength(1)
   for (const call of calls) expect(call.url).not.toContain(TOKEN)
+})
+
+test("the comparison warns when a scope runs past the data cut-off and can align both to equal length", async ({ page }) => {
+  const calls = await mockBackend(page)
+  await page.goto("/suite")
+  await connect(page)
+  const notice = page.locator(".suite-cutoff")
+  // Default scopes: A = fourth quarter (cut-off on 20 October), B = the 92 days before it.
+  await expect(notice).toContainText("Les données s’arrêtent au 20/10/2026")
+  await expect(notice).toContainText("Périmètre A : 20 jours observés sur 92")
+  await expect(notice).toContainText("Périmètre B : 92 jours observés sur 92")
+  await notice.getByRole("button", { name: "Comparer à durée égale" }).click()
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByLabel("Fin A")).toHaveValue("2026-10-20")
+  await expect(page.getByLabel("Début B")).toHaveValue("2026-09-11")
+  await expect(page.getByLabel("Fin B")).toHaveValue("2026-09-30")
+  const overviews = calls.filter((c) => c.url.includes("/analytics/overview")).map((c) => new URL(c.url).searchParams)
+  expect(overviews.some((q) => q.get("from") === "2026-10-01" && q.get("to") === "2026-10-20")).toBe(true)
+  expect(overviews.some((q) => q.get("from") === "2026-09-11" && q.get("to") === "2026-09-30")).toBe(true)
+})
+
+test("the comparison still works when the Revenue Growth report is unavailable", async ({ page }) => {
+  await mockBackend(page)
+  // Registered last, so it takes precedence over the general mock.
+  await page.route("**/api/v1/agentic/revenue-growth/opportunities**", (route) =>
+    route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { message: "Indisponible" } }) }))
+  await page.goto("/suite")
+  await connect(page)
+  await expect(page.locator(".suite-provenance")).toContainText("arrêté 2026-10-20")
+  await expect(page.getByText("Vérification des droits BI ou accès indisponible.")).toHaveCount(0)
 })

@@ -202,9 +202,19 @@ export default function App() {
         const context = await fetchPlatformContext(token, controller.signal)
         if (controller.signal.aborted) return
         setPlatform(context)
-        const result = context.permissions.includes("agentic.read")
-          ? await fetchRevenueGrowth(token, agency, controller.signal, sharedFilters)
-          : null
+        let result: RevenueResult | null = null
+        try {
+          result = context.permissions.includes("agentic.read")
+            ? await fetchRevenueGrowth(token, agency, controller.signal, sharedFilters)
+            : null
+        } catch (err: unknown) {
+          // One agent report failing must not withdraw the session rights the other modules rely on.
+          if (controller.signal.aborted) return
+          setRevenue(null)
+          setBackendStatus("error")
+          setApiError(err instanceof Error ? err.message : "Erreur API")
+          return
+        }
         if (controller.signal.aborted) return
         setRevenue(result)
         setBackendStatus("connected")
