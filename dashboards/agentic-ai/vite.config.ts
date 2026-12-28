@@ -216,6 +216,8 @@ function autoStartApi(): Plugin {
 }
 export default defineConfig({
   root,
+  // Own cache: the portal, BI 360 and ERP servers run together and would overwrite a shared one (duplicate React, blank page).
+  cacheDir: path.resolve(repoRoot, "node_modules/.vite-agentic"),
   plugins: [react(), denyLegacyDataRoutes(), servePlatforms(), autoStartBi360(), autoStartBiV6(), autoStartApi()],
   server: {
     host: "127.0.0.1",
