@@ -185,6 +185,8 @@ test("three apps reuse one session and reconcile exact agency/period KPI snapsho
   })
   await page.goto("/")
   await page.getByRole("button", { name: "Plateformes BI / DS" }).click()
+  // The default period now follows the data cut-off of the server; this scenario is about the fourth quarter.
+  await page.getByRole("combobox", { name: "Période", exact: true }).selectOption("T4 2026")
   await page.getByRole("button", { name: "Connecter la session sandbox" }).click()
   const agentic = page.locator('[data-platform-app="agentic"]')
   const bi = page.frameLocator('iframe[title="BI 360"]')
@@ -340,6 +342,8 @@ test("BI 360 shares the governed snapshot, supports KPI drilldowns and opens AI 
   })
   await page.goto("/")
   await page.getByRole("button",{name:"Plateformes BI / DS"}).click()
+  // The default period now follows the data cut-off of the server; this scenario is about the fourth quarter.
+  await page.getByRole("combobox", { name: "Période", exact: true }).selectOption("T4 2026")
   await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
   const bi=page.frameLocator('iframe[title="BI 360"]')
   await expect(bi.locator('[data-platform-app="bi"]')).toBeVisible()

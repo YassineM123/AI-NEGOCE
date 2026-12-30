@@ -95,6 +95,8 @@ test("loads the Financial Strategy API and renders source-linked recommendations
     await route.fulfill({ status: 503, contentType:"application/json",body:"{}" })
   })
   await page.goto("/")
+  // The default period now follows the data cut-off of the server; this scenario is about the fourth quarter.
+  await page.getByRole("combobox", { name: "Période", exact: true }).selectOption("T4 2026")
   await page.getByRole("button", { name: /Connexions BI/ }).click()
   await page.getByRole("button", { name: "Connecter sandbox local" }).click()
   await page.getByRole("button", { name: "Mes agents" }).click()
@@ -134,6 +136,8 @@ test("AI Director submits a bounded investigation and renders an auditable deleg
     })})
   })
   await page.goto("/")
+  // The default period now follows the data cut-off of the server; this scenario is about the fourth quarter.
+  await page.getByRole("combobox", { name: "Période", exact: true }).selectOption("T4 2026")
   await page.getByRole("button", {name:/Connexions BI/}).click()
   await page.getByRole("button", {name:"Connecter sandbox local"}).click()
   await page.getByRole("button", {name:"AI Director"}).click()

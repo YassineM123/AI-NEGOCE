@@ -25,6 +25,19 @@ export const DS_GROUPS = [
   ]},
 ] as const
 export type DsView = typeof DS_GROUPS[number]["views"][number]["id"]
+/**
+ * Views whose data source does not exist in the analysed dataset (no production orders, no
+ * recorded outcome of a decision). They stay defined but are left out of the menus until a
+ * source is available: an entry must not lead to a permanently empty page.
+ */
+export const DS_VIEWS_WITHOUT_SOURCE: readonly DsView[] = ["production", "impact"]
+/** The Data Science groups as shown in the menus. */
+export const DS_MENU_GROUPS: readonly { id: string; label: string; icon: typeof DS_GROUPS[number]["icon"]; views: readonly { id: DsView; label: string }[] }[] =
+  DS_GROUPS.map(group => ({
+    id: group.id, label: group.label, icon: group.icon,
+    views: (group.views as readonly { id: DsView; label: string }[]).filter(view => !DS_VIEWS_WITHOUT_SOURCE.includes(view.id)),
+  }))
+export const dsMenuGroupFor = (id: DsView) => DS_MENU_GROUPS.find(g => g.views.some(v => v.id === id)) ?? DS_MENU_GROUPS[0]
 export type SuiteModule = "bi" | "ds" | "agent"
 export const isDsView = (value:unknown): value is DsView =>
   typeof value==="string" && DS_GROUPS.some(group=>group.views.some(view=>view.id===value))

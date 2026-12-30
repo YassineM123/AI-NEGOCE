@@ -1,21 +1,20 @@
 import type { AnalyticsOverview } from "./api"
+import { METRICS } from "./suite/analytics/model"
+import { CSV_MIME, toCsv } from "./suite/csv"
+import { formatAmount, formatCount } from "./suite/format"
+import { agencyLabel, modelStatusLabel } from "./suite/labels"
 
 type Props={
  overview:AnalyticsOverview|null
  agency:string;from:string;to:string
  connected:boolean;onNavigate:(target:"bi"|"ds"|"agentic")=>void
 }
-const f3=(v:number|null|undefined)=>v==null?"N/D":v.toLocaleString("fr-FR",{minimumFractionDigits:3,maximumFractionDigits:3})
+const f3=formatAmount
 function download(name:string,mime:string,content:string){
  const url=URL.createObjectURL(new Blob([content],{type:mime}))
  const a=document.createElement("a")
  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(url),1500)
-}
-function csvCell(x:unknown){
- const raw=String(x??"")
- const safe=/^[=+@\-\t\r]/.test(raw)?"'"+raw:raw
- return '"'+safe.replace(/"/g,'""')+'"'
 }
 export default function UnifiedExperience({overview,agency,from,to,connected,onNavigate}:Props){
  const x=overview
@@ -29,6 +28,12 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
  const poly=points.map(p=>p.join(",")).join(" ")
  const rows=insights?.topCustomers??[]
  const fileBase="ai-negoce-"+(x?.snapshotId??"no-snapshot")
+ // Receivables portfolio open at the cut-off, as in Data Analytics › Créances. The server
+ // publishes it only for a period that contains the cut-off; otherwise it is N/D, never the
+ // cohort of the invoices issued in the period, which is another measure.
+ const portfolio=x?METRICS.debt.read(x):null
+ const portfolioModule=(insights?.modules as Record<string,{reason?:unknown}|undefined>|undefined)?.debtPortfolio
+ const portfolioReason=typeof portfolioModule?.reason==="string"?portfolioModule.reason:"Encours à l'arrêté non fourni par la source pour ce périmètre"
  const report=()=>x?{
   reportType:"unified_analytics_evidence",contractVersion:x.contractVersion,snapshotId:x.snapshotId,
   generatedAt:x.generatedAt,scope:x.scope,filters:x.bi.data.filters,
@@ -43,14 +48,13 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
   const header=["snapshotId","agency","from","to","metric","value","unit","source"]
   const metrics=[
    ["revenue",x.bi.data.revenue,"TND"],
-   ["receivables",x.bi.data.receivables,"TND"],
+   ["receivablesPortfolioAtCutOff",portfolio,"TND"],
+   ["receivablesOfInvoicesIssuedInPeriod",insights?.coverage.receivablesAvailable===false?null:x.bi.data.receivables,"TND"],
    ["grossMargin",x.bi.data.marginCoverage==="none"?"N/D":x.bi.data.grossMargin,"TND"],
    ["customers",insights?.summary.customerCount??"N/D","count"],
    ["skuDemandBacktested",ds?.skuDemand.backtested??"N/D","count"],
   ] as const
-  const csv=[header.map(csvCell).join(";"),...metrics.map(([k,v,u])=>
-   [x.snapshotId,agency,from,to,k,v,u,x.snapshot.source].map(csvCell).join(";"))].join("\r\n")
-  download(fileBase+".csv","text/csv;charset=utf-8","\ufeff"+csv)
+  download(fileBase+".csv",CSV_MIME,toCsv([header,...metrics.map(([k,v,u])=>[x.snapshotId,agency,from,to,k,v,u,x.snapshot.source])]))
  }
  return <section className="ux-panel" aria-label="Pilotage transversal des trois plateformes">
   <div className="ux-head">
@@ -74,7 +78,7 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
    <button onClick={()=>onNavigate("agentic")}>Missions Agentic</button>
   </div>
   <div className="ux-meta">
-   <span><b>Agence :</b> {agency==="all"?"Toutes":agency}</span>
+   <span><b>Agence :</b> {agencyLabel(agency)}</span>
    <span><b>Période :</b> {from} → {to}</span>
    <span><b>Snapshot :</b> {x?.snapshotId??"N/D"}</span>
    <span><b>Révision :</b> {x?.snapshot.revision??"N/D"}</span>
@@ -83,8 +87,8 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
   {ready&&x?<>
    <div className="ux-kpis">
     <article><small>CA HT · TND</small><strong>{f3(x.bi.data.revenue)}</strong><span>Documents postés, avoirs inclus</span></article>
-    <article><small>Créances · TND</small><strong>{insights?.coverage.receivablesAvailable===false?"N/D":f3(x.bi.data.receivables)}</strong><span>Encours à la date d'arrêté</span></article>
-    <article><small>Clients distincts</small><strong>{insights?.summary.customerCount??"N/D"}</strong><span>IDs source, agence et période</span></article>
+    <article data-ux-kpi="receivables-portfolio"><small>Encours clients · TND</small><strong>{f3(portfolio)}</strong><span>{portfolio===null?portfolioReason:"Portefeuille ouvert à l'arrêté du "+x.snapshot.asOf}</span></article>
+    <article><small>Clients distincts</small><strong>{formatCount(insights?.summary.customerCount)}</strong><span>IDs source, agence et période</span></article>
     <article><small>Modèles homologués</small><strong>0</strong><span>Prévisions pilotes uniquement</span></article>
    </div>
    <div className="ux-sections">
@@ -103,7 +107,7 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
       <dt>Source</dt><dd>{x.snapshot.source}</dd>
       <dt>Identifiant snapshot</dt><dd>{x.snapshotId}</dd>
       <dt>Coûts manquants</dt><dd>{insights?.coverage.costMissingRows??"N/D"}</dd>
-      <dt>Backtest CA</dt><dd>{ds?.forecast.status??"N/D"}</dd>
+      <dt>Backtest CA</dt><dd>{modelStatusLabel(ds?.forecast.status)}</dd>
       <dt>Prévisions SKU admissibles</dt><dd>{ds?.skuDemand.backtested??"N/D"}</dd>
       <dt>Écriture ERP</dt><dd>Aucune</dd>
      </dl>

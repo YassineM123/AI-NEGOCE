@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react"
 import { comparisonText, previousRange, compatibleSnapshots, metricDefinitions, metricValue, } from "./comparison"
 import { analyticsOverviewSchema, type AnalyticsOverview } from "../../../shared/contracts/analytics-platform"
 import { KpiInsightCard, type KpiInsightDetail, type KpiInsightSeriesPoint } from "../../../src/features/bi-360/KpiInsightCard"
+import { CSV_MIME, toCsv } from "../../agentic-ai/src/suite/csv"
 
 type SharedFilters = { agency: string; from: string; to: string }
 type PortalState = { connected: boolean; filters: SharedFilters; revision: number }
@@ -279,20 +280,18 @@ export default function App() {
   }
   const exportCsv = () => {
     if (!overview || !bi) return
-    const rows: Array<Array<string | number>> = [
+    // null is written "N/D" by the shared writer: a missing value is never exported as zero.
+    const rows: Array<Array<string | number | null>> = [
       ["snapshotId","agency","from","to","metric","value","unit","source"],
       [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"revenue_ht",bi.revenue,"TND",source],
-      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"gross_margin",bi.marginCoverage==="none"?"N/D":bi.grossMargin,"TND",source],
-      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"receivables",insights?.coverage.receivablesAvailable===false?"N/D":bi.receivables,"TND",source],
-      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"customers",insights?.summary.customerCount??"N/D","count",source],
+      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"gross_margin",bi.marginCoverage==="none"?null:bi.grossMargin,"TND",source],
+      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"receivables_of_invoices_issued_in_period",insights?.coverage.receivablesAvailable===false?null:bi.receivables,"TND",source],
+      [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"customers",insights?.summary.customerCount??null,"count",source],
       [overview.snapshotId,portal.filters.agency,portal.filters.from,portal.filters.to,"missing_cost_rows",bi.missingCostRecords,"rows",source],
     ]
-    const safeCell = (value: string | number) => {
-      const raw = String(value), safe = /^[=+@\\-\\t\\r]/.test(raw) ? "'" + raw : raw
-      return '"' + safe.replace(/"/g,'""') + '"'
-    }
-    const csv = rows.map((row) => row.map(safeCell).join(";")).join("\\r\\n")
-    download("ai-negoce-bi-" + overview.snapshotId + ".csv","text/csv;charset=utf-8","\\ufeff" + csv)
+    // Shared writer of the suite: one CRLF-terminated line per record, UTF-8 byte order mark,
+    // quoted cells and neutralised formulas.
+    download("ai-negoce-bi-" + overview.snapshotId + ".csv", CSV_MIME, toCsv(rows))
   }
 
   const renderCockpit = () => (

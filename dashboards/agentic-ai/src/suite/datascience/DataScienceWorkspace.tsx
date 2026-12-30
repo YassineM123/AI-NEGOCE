@@ -3,13 +3,18 @@
 // simulated in the browser, and a capability without data says so instead of showing a number.
 import { useState, type ReactNode } from "react"
 import type { AnalyticsOverview, DataScienceSelection, SharedFilters } from "../../api"
-import { DS_GROUPS, dsGroupFor, type DsView } from "../navigation"
+import type { ApiError } from "../../apiErrors"
+import { DS_GROUPS, DS_MENU_GROUPS, dsGroupFor, type DsView } from "../navigation"
+import { MARGIN_GLOSSARY, agencyLabel, modelLabel } from "../labels"
+import { SessionIssue, type IssueActions } from "../SessionIssue"
 import {
   historyTooShort,
   homePriorities,
+  modelName,
   modelRegistry,
   monthLabel,
   registrySummary,
+  registryTotals,
   revenueSeries,
   statusLabel,
   type Ds,
@@ -43,7 +48,9 @@ type Props = {
   onView: (view: DsView) => void
   overview: AnalyticsOverview | null
   connected: boolean
-  error: string
+  /** Why the shared snapshot could not be read: expired session, refused access or unavailable source. */
+  failure: ApiError | null
+  issue: IssueActions
   filters: SharedFilters
   onConnect: () => void
   onOpenAgent: (target: AgentTarget) => void
@@ -119,12 +126,14 @@ function Unavailable({ title, reason, needs, erp }: { title: string; reason: str
 }
 
 export default function DataScienceWorkspace(props: Props) {
-  const { view, onView, overview, connected, error, filters, onConnect, onOpenAgent, onMission, onWidenPeriod } = props
+  const { view, onView, overview, connected, failure, issue, filters, onConnect, onOpenAgent, onMission, onWidenPeriod } = props
   const group = dsGroupFor(view)
   const heading = VIEW_TITLES[view]
+  // Views without a data source are not offered as tabs (see DS_VIEWS_WITHOUT_SOURCE).
+  const menuViews = DS_MENU_GROUPS.find((g) => g.id === group.id)?.views ?? []
   const tabs = (
     <nav className="suite-local-tabs" aria-label="Analyses Data Science">
-      {group.views.map((v) => (
+      {menuViews.map((v) => (
         <button type="button" key={v.id} aria-current={v.id === view ? "page" : undefined} onClick={() => onView(v.id)}>
           {v.label}
         </button>
@@ -158,7 +167,7 @@ export default function DataScienceWorkspace(props: Props) {
         </button>
       </section>,
     )
-  if (error) return frame(<Notice tone="bad">Source analytique indisponible : {error}</Notice>)
+  if (failure) return frame(<SessionIssue failure={failure} {...issue} />)
   if (!overview) return frame(<p className="ds-loading" role="status">Calcul des analyses sur le périmètre sélectionné…</p>)
   if (overview.dataScience.status === "forbidden")
     return frame(<Notice tone="warn">Votre profil n'a pas la permission de consulter les analyses Data Science.</Notice>)
@@ -171,7 +180,7 @@ export default function DataScienceWorkspace(props: Props) {
     asOf: ds.asOf,
     from: filters.from,
     to: filters.to,
-    agency: filters.agency === "all" ? "Toutes agences autorisées" : filters.agency,
+    agency: agencyLabel(filters.agency),
   }
   const scope = (
     <div className="suite-provenance ds-scope">
@@ -215,7 +224,7 @@ type BodyProps = {
 
 function AgentLink({ target, onOpenAgent, children }: { target: AgentTarget; onOpenAgent: (t: AgentTarget) => void; children: ReactNode }) {
   return (
-    <button type="button" className="ds-button" onClick={() => onOpenAgent(target)}>
+    <button type="button" className="ds-button" title="Ouvre le module Agentic AI" onClick={() => onOpenAgent(target)}>
       {children}
     </button>
   )
@@ -228,6 +237,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
   const insights = overview.insights
   const registry = modelRegistry(ds)
   const summary = registrySummary(registry)
+  const totals = registryTotals(ds)
   const series = revenueSeries(ds)
   const missing = (what: string) => <Notice tone="warn">{what} : absent de ce jeu de données.</Notice>
 
@@ -241,7 +251,13 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             { label: "CA HT observé", value: tndShort(insights?.summary.revenue), hint: tnd(insights?.summary.revenue) },
             { label: "Clients distincts", value: count(ds.portfolio.customers), hint: "Ayant acheté sur la période", onOpen: () => onView("clients") },
             { label: "Sans achat ≥ 90 j", value: count(ds.portfolio.inactive90), hint: "Constat de récence, pas une probabilité", onOpen: () => onView("churn") },
-            { label: "Modèles pilotes admis", value: `${summary.admitted} / ${summary.evaluated}`, hint: "0 homologué pour la production", onOpen: () => onView("models") },
+            {
+              // Totals counted by the server over every evaluated series, not over the truncated lists returned.
+              label: "Modèles pilotes admis",
+              value: `${count(totals.admitted)} / ${count(totals.evaluated)}`,
+              hint: `Séries évaluées par le serveur · demande par article : ${count(totals.sku.admitted)} / ${count(totals.sku.evaluated)} · 0 homologué pour la production`,
+              onOpen: () => onView("models"),
+            },
           ]}
         />
         <div className="ds-grid-2">
@@ -259,8 +275,8 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
               </li>
               <li>
                 <span>
-                  <b>Créances échues</b>
-                  <small>Arrêté {ds.cash.asOf}</small>
+                  <b>Créances échues nées sur la période</b>
+                  <small>Factures émises sur la période, échues à l'arrêté {ds.cash.asOf}</small>
                 </span>
                 <strong>{ds.cash.status === "observed_receivables" ? tndShort(ds.cash.overdueTnd) : "N/D"}</strong>
               </li>
@@ -387,7 +403,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "kind", label: "Mesure", value: (r) => (r.kind === "collections" ? "Encaissements" : "Ventes HT") },
       { key: "label", label: "Périmètre", value: (r) => r.label },
       { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle retenu", value: (r) => r.model?.replaceAll("_", " ") ?? null },
+      { key: "model", label: "Modèle retenu", value: (r) => (r.model ? modelLabel(r.model) : null) },
       { key: "wape", label: "WAPE", value: (r) => r.wape, render: (r) => ratio(r.wape), numeric: true },
       { key: "baseline", label: "WAPE de référence", value: (r) => r.baselineWape, render: (r) => ratio(r.baselineWape), numeric: true },
       { key: "bias", label: "Biais", value: (r) => r.bias, render: (r) => ratio(r.bias), numeric: true },
@@ -398,7 +414,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "product", label: "Article", value: (r) => r.product },
       { key: "agency", label: "Agence", value: (r) => r.agency },
       { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle", value: (r) => r.model?.replaceAll("_", " ") ?? null },
+      { key: "model", label: "Modèle", value: (r) => (r.model ? modelLabel(r.model) : null) },
       { key: "wape", label: "WAPE", value: (r) => r.backtest.wape, render: (r) => ratio(r.backtest.wape), numeric: true },
       { key: "baseline", label: "WAPE de référence", value: (r) => r.backtest.baselineWape, render: (r) => ratio(r.backtest.baselineWape), numeric: true },
       { key: "forecast", label: "Quantité prévue", value: (r) => r.forecast?.quantity ?? null, render: (r) => (r.forecast ? `${monthLabel(r.forecast.month)} : ${count(r.forecast.quantity)}` : "N/D"), numeric: true },
@@ -495,7 +511,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
                   <tbody>
                     {inactivity.candidates.map((cand) => (
                       <tr key={cand.name} className={cand.name === inactivity.model ? "ds-selected" : undefined}>
-                        <td>{cand.name.replaceAll("_", " ")}</td>
+                        <td>{modelLabel(cand.name)}</td>
                         <td className="ds-num">{decimal(cand.score, 3)}</td>
                       </tr>
                     ))}
@@ -589,20 +605,25 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       <>
         <Kpis
           items={[
-            { label: "Encours à l'arrêté", value: tndShort(ds.cash.outstandingTnd), hint: tnd(ds.cash.outstandingTnd) },
-            { label: "Dont échu", value: tndShort(ds.cash.overdueTnd), hint: share === null ? undefined : percent(share) + " de l'encours", tone: "bad" },
+            // The server restricts this measure to invoices issued in the selected period: it is a
+            // cohort, not the whole receivables portfolio shown in Data Analytics › Créances.
+            { label: "Créances nées sur la période", value: tndShort(ds.cash.outstandingTnd), hint: `${tnd(ds.cash.outstandingTnd)} · restant dû à l'arrêté ${ds.cash.asOf}` },
+            { label: "Dont échu", value: tndShort(ds.cash.overdueTnd), hint: share === null ? undefined : percent(share) + " de ces créances", tone: "bad" },
             { label: "Paiements prévus", value: collections?.forecast != null ? tndShort(collections.forecast) : "N/D", hint: collections?.forecastMonth ? monthLabel(collections.forecastMonth) + " · documentaire" : "Aucun chiffre publié" },
-            { label: "Modèle de paiements", value: statusLabel(collections?.status), hint: collections?.model?.replaceAll("_", " ") ?? undefined },
+            { label: "Modèle de paiements", value: statusLabel(collections?.status), hint: collections?.model ? modelLabel(collections.model) : undefined },
           ]}
         />
         <div className="ds-grid-2">
-          <Panel title="Balance âgée">
+          <Panel title="Balance âgée des créances nées sur la période">
             {ds.cash.status === "observed_receivables" ? (
-              <BarList label="Encours par ancienneté de retard" format={tndShort} rows={ds.cash.buckets.map((b) => ({ label: b.label, value: b.amountTnd, note: count(b.documents) + " pièce(s)" }))} />
+              <BarList label="Créances nées sur la période, par ancienneté de retard" format={tndShort} rows={ds.cash.buckets.map((b) => ({ label: b.label, value: b.amountTnd, note: count(b.documents) + " pièce(s)" }))} />
             ) : (
               <Notice tone="warn">Créances détaillées absentes de ce jeu de données.</Notice>
             )}
-            <p className="suite-note">Factures émises pendant la période, encours à la date d'arrêté. Ce n'est ni un solde bancaire ni un plan de trésorerie.</p>
+            <p className="suite-note">
+              Factures émises pendant la période, restant dû à la date d'arrêté. Le portefeuille complet à l'arrêté, toutes dates d'émission confondues, se lit dans Data Analytics ›
+              Créances. Ce n'est ni un solde bancaire ni un plan de trésorerie.
+            </p>
           </Panel>
           <Panel title="Test du modèle de paiements mensuels" aside={collections && <Tag value={collections.status} />}>
             {collections ? (
@@ -617,7 +638,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
                   <tbody>
                     {collections.candidates.map((cand) => (
                       <tr key={cand.name} className={cand.name === collections.model ? "ds-selected" : undefined}>
-                        <td>{cand.name.replaceAll("_", " ")}</td>
+                        <td>{modelLabel(cand.name)}</td>
                         <td className="ds-num">{ratio(cand.score)}</td>
                       </tr>
                     ))}
@@ -781,8 +802,9 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "agency", label: "Agence", value: (r) => r.agency },
       { key: "revenue", label: "CA net HT", value: (r) => r.revenueTnd, render: (r) => tnd(r.revenueTnd), numeric: true },
       { key: "margin", label: "Marge brute", value: (r) => r.grossMarginTnd, render: (r) => tnd(r.grossMarginTnd), numeric: true },
-      { key: "rate", label: "Taux de marge", value: (r) => r.marginPercent, render: (r) => percent(r.marginPercent), numeric: true },
-      { key: "plus3", label: "Marge si prix +3 %", value: (r) => r.marginAtPlus3PercentTnd, render: (r) => tnd(r.marginAtPlus3PercentTnd), numeric: true },
+      // marginPercent is gross margin over revenue: a "taux de marque", not a "taux de marge" (margin over cost).
+      { key: "rate", label: MARGIN_GLOSSARY.markRate.label, value: (r) => r.marginPercent, render: (r) => percent(r.marginPercent), numeric: true },
+      { key: "plus3", label: "Marge si prix +3 % (volume constant)", value: (r) => r.marginAtPlus3PercentTnd, render: (r) => tnd(r.marginAtPlus3PercentTnd), numeric: true },
     ]
     const mission = (r: Row) => <MissionButton onMission={onMission} disabled={r.grossMarginTnd === null || r.coveragePercent !== 100} selection={{ kind: "profit", agency: r.agency, keys: [r.dimension, r.id] }} />
     return (
@@ -792,7 +814,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             { label: "Groupes analysés", value: count(p.groups), hint: "Clients et articles par agence" },
             { label: "Coûts complets", value: count(p.fullyCosted), hint: count(p.excluded) + " exclu(s) faute de coût" },
             { label: "Marge brute négative", value: count(p.negativeMarginGroups), tone: "bad" },
-            { label: "Marge brute du périmètre", value: tndShort(overview.bi.data.grossMargin), hint: overview.bi.data.grossMarginPercent == null ? undefined : percent(overview.bi.data.grossMarginPercent) + " du CA" },
+            { label: "Marge brute du périmètre", value: tndShort(overview.bi.data.grossMargin), hint: overview.bi.data.grossMarginPercent == null ? undefined : `${MARGIN_GLOSSARY.markRate.label} : ${percent(overview.bi.data.grossMarginPercent)} du CA HT` },
           ]}
         />
         <Panel title="Rentabilité par client" aside={<AgentLink target="strategy" onOpenAgent={onOpenAgent}>Examiner avec Business Strategy</AgentLink>}>
@@ -935,7 +957,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "target", label: "Cible", value: (r) => r.target },
       { key: "scope", label: "Périmètre", value: (r) => r.scope },
       { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle retenu", value: (r) => r.model?.replaceAll("_", " ") ?? null },
+      { key: "model", label: "Modèle retenu", value: (r) => modelName(r.model, r.naive) },
       { key: "metric", label: "Mesure", value: (r) => r.metric },
       { key: "score", label: "Score", value: (r) => r.score, render: (r) => (r.metric === "WAPE" ? ratio(r.score) : decimal(r.score, 3)), numeric: true },
       { key: "baseline", label: "Référence naïve", value: (r) => r.baseline, render: (r) => (r.metric === "WAPE" ? ratio(r.baseline) : decimal(r.baseline, 3)), numeric: true },
@@ -945,21 +967,39 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
     const byDomain = [...new Set(registry.map((r) => r.domain))].map((domain) => ({
       label: domain,
       value: registry.filter((r) => r.domain === domain && r.status === "backtested_pilot").length,
-      note: registry.filter((r) => r.domain === domain).length + " évalué(s)",
+      note: registry.filter((r) => r.domain === domain).length + " ligne(s) listée(s)",
     }))
+    const truncated = totals.listed < totals.evaluated
     return (
       <>
         <Kpis
           items={[
-            { label: "Modèles évalués", value: count(summary.evaluated), hint: "Sur le périmètre sélectionné" },
-            { label: "Pilotes admis", value: count(summary.admitted), tone: "good", hint: "Test chronologique réussi" },
-            { label: "Rejetés ou sans historique", value: count(summary.rejected + summary.insufficient), hint: `${summary.rejected} rejeté(s) · ${summary.insufficient} sans historique` },
+            // Totals published by the server for the whole scope; the lists it returns are truncated.
+            { label: "Séries évaluées", value: count(totals.evaluated), hint: `Total du serveur sur le périmètre · dont ${count(totals.sku.evaluated)} couples article × agence` },
+            { label: "Pilotes admis", value: count(totals.admitted), tone: "good", hint: `Test chronologique réussi · dont ${count(totals.sku.admitted)} en demande par article` },
+            {
+              label: "Rejetés ou sans historique",
+              value: count(totals.evaluated - totals.admitted),
+              hint: `Parmi les ${count(summary.evaluated)} lignes listées : ${summary.rejected} rejeté(s) · ${summary.insufficient} sans historique`,
+            },
             { label: "Homologués production", value: count(summary.certified), tone: "warn", hint: "Aucune action automatique autorisée" },
           ]}
         />
+        {truncated && (
+          <Notice>
+            Le registre ci-dessous liste {count(totals.listed)} ligne(s) sur {count(totals.evaluated)} série(s) évaluée(s) : le serveur ne renvoie que les premières lignes de chaque
+            famille. Les totaux affichés au-dessus sont ceux du serveur.
+          </Notice>
+        )}
+        {summary.naive > 0 && (
+          <Notice tone="warn">
+            Parmi les lignes listées, {count(summary.naive)} pilote(s) admis retiennent la référence naïve elle-même : le seuil d'erreur est respecté, sans gain démontré par rapport
+            à cette référence.
+          </Notice>
+        )}
         <div className="ds-grid-2">
-          <Panel title="Pilotes admis par domaine">
-            <BarList label="Nombre de modèles pilotes admis par domaine" format={count} rows={byDomain} />
+          <Panel title="Pilotes admis par domaine (lignes listées)">
+            <BarList label="Nombre de modèles pilotes admis par domaine, parmi les lignes listées" format={count} rows={byDomain} />
           </Panel>
           <Panel title="Règle d'admission">
             <ul className="ds-list">
@@ -969,7 +1009,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             </ul>
           </Panel>
         </div>
-        <Panel title="Registre des modèles">
+        <Panel title="Registre des modèles" aside={<span className="ds-muted">{count(totals.listed)} ligne(s) listée(s) sur {count(totals.evaluated)}</span>}>
           <DataTable name="registre-modeles" columns={columns} rows={registry} rowKey={(r) => r.id} provenance={provenance} pageSize={15} />
         </Panel>
       </>

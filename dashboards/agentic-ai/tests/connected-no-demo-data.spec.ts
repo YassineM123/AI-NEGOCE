@@ -146,6 +146,8 @@ test("an empty Revenue Growth result on a short period says why", async ({ page 
   }
   await mockBackend(page, { missions: [], approvals: [], notifications: [], signals: [], events: [], revenue })
   await connectToAgentic(page)
+  // The default period follows the data cut-off; the short one is the quarter in progress.
+  await page.getByRole("combobox", { name: "Période", exact: true }).selectOption("T4 2026")
   await expect(main(page).getByText("0 opportunités", { exact: true })).toBeVisible()
   await expect(main(page).getByText("Période trop courte pour comparer deux fenêtres de 90 jours")).toBeVisible()
   await page.getByLabel("Période", { exact: true }).selectOption("Historique 2025–2026")

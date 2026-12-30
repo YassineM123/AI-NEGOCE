@@ -1,5 +1,6 @@
 import type {AnalyticsOverview, SharedFilters} from "../../api"
 import type {BiView} from "../navigation"
+import {MARGIN_GLOSSARY} from "../labels.ts"
 
 export type Scope = SharedFilters
 export type Unit = "TND" | "%" | "nb" | "j" | "u"
@@ -45,9 +46,9 @@ const metrics=[
   unavailable("ttcGap","Écart TTC − HT","TND","Montants TTC non fournis."),
   unavailable("series","Séries actives","nb","Séries de documents non fournies."),
   defined("margin","Marge brute sur coûts connus","TND","CA HT des lignes à coût connu − coût des mêmes lignes.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.grossMargin),
-  defined("marginRate","Taux de marque sur coûts connus","%","Taux calculé sur les lignes dont le coût est connu.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.grossMarginPercent),
+  defined("marginRate",MARGIN_GLOSSARY.markRate.label+" sur coûts connus","%",MARGIN_GLOSSARY.markRate.formula+", sur les lignes dont le coût est connu.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.grossMarginPercent),
   defined("cost","Coûts renseignés","TND","Somme des coûts connus.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.cost),
-  defined("markup","Marge sur coût connu","%","Marge brute / coûts connus × 100.",x=>x.bi.data.marginCoverage==="none"?null:ratio(x.bi.data.grossMargin,x.bi.data.cost)),
+  defined("markup",MARGIN_GLOSSARY.markupRate.label+" sur coûts connus","%",MARGIN_GLOSSARY.markupRate.formula+", sur les lignes dont le coût est connu.",x=>x.bi.data.marginCoverage==="none"?null:ratio(x.bi.data.grossMargin,x.bi.data.cost)),
   defined("knownCost","Lignes avec coût","nb","Nombre de lignes dont le coût est renseigné.",x=>x.insights?.coverage.costKnownRows??null),
   defined("missingCost","Lignes sans coût","nb","Nombre de lignes à coût manquant.",x=>x.insights?.coverage.costMissingRows??null),
   defined("costCoverage","Couverture des coûts","%","Lignes avec coût / lignes de vente.",x=>ratio(x.insights?.coverage.costKnownRows??null,x.insights?.summary.salesRows??null)),
@@ -129,18 +130,18 @@ const customers:Dimension={id:"clients",label:"Clients (Top 10)",note:topNote,me
 const products:Dimension={id:"products",label:"Articles (Top 15)",note:topNote,measures:[
   moduleMeasure("articles","topProducts","id","label","revenue","CA HT","TND","revenue"),
   moduleMeasure("articles","topProducts","id","label","qty","Quantité","u","quantity"),
-  moduleMeasure("articles","topProducts","id","label","margin","Taux de marge","%","marginPercent"),
+  moduleMeasure("articles","topProducts","id","label","margin",MARGIN_GLOSSARY.markRate.label,"%","marginPercent"),
   moduleMeasure("articles","topProducts","id","label","docs","Documents","nb","documents"),
 ]}
 const family:Dimension={id:"family",label:"Familles",measures:[
   moduleMeasure("margin","byFamily","family","family","margin","Marge brute","TND","margin"),
   moduleMeasure("margin","byFamily","family","family","revenue","CA HT","TND","revenue"),
-  moduleMeasure("margin","byFamily","family","family","rate","Taux de marque","%","marginPercent"),
+  moduleMeasure("margin","byFamily","family","family","rate",MARGIN_GLOSSARY.markRate.label,"%","marginPercent"),
   moduleMeasure("margin","byFamily","family","family","missing","Lignes sans coût","nb","missingCostRows"),
 ]}
 const marginMonths:Dimension={id:"marginMonths",label:"Mois (rang dans la période)",monthly:true,measures:[
   moduleMeasure("margin","months","month","month","margin","Marge brute","TND","margin"),
-  moduleMeasure("margin","months","month","month","rate","Taux de marque","%","marginPercent"),
+  moduleMeasure("margin","months","month","month","rate",MARGIN_GLOSSARY.markRate.label,"%","marginPercent"),
 ]}
 const debtAging:Dimension={id:"aging",label:"Tranches de retard",measures:[
   moduleMeasure("debtPortfolio","buckets","key","label","amount","Encours","TND","amount"),
@@ -175,7 +176,7 @@ export const ANALYSES:Record<BiView,AnalysisConfig>={
  articles:{label:"Articles & familles",metrics:["products","revenue","avgProduct","families","quantity","articleLinks","margin"],dimensions:[products,family]},
  margin:{label:"Rentabilité",metrics:["margin","marginRate","cost","costCoverage","markup","knownCost","missingCost","families"],dimensions:[family,marginMonths],note:"Marge calculée uniquement sur les lignes à coûts connus. Les couvertures A/B sont affichées séparément."},
  orders:{label:"Commandes & devis",metrics:["quotes","orders","conversion","quotesOpen","toDeliver"],dimensions:[],note:"La source commune ne fournit pas encore les commandes et devis clients. Les KPI restent N/D."},
- receivables:{label:"Recouvrement",metrics:["debt","debtLate","debtRate","debtOld","debtNotDue","debtOldRate","debtClients","debtDocs","debtDelay","cohortDebt","cohortLate","dso"],dimensions:[debtAging,debtors],note:"Encours = portefeuille à l’arrêté. Les créances de cohorte ne sont pas des soldes historiques. Une période sans arrêté reste N/D."},
+ receivables:{label:"Créances",metrics:["debt","debtLate","debtRate","debtOld","debtNotDue","debtOldRate","debtClients","debtDocs","debtDelay","cohortDebt","cohortLate","dso"],dimensions:[debtAging,debtors],note:"Encours = portefeuille à l’arrêté. Les créances de cohorte ne sont pas des soldes historiques. Une période sans arrêté reste N/D."},
  cash:{label:"Encaissements",metrics:["cash","cashDocs","cashAvg","collectionRate"],dimensions:[cashMonths]},
  stock:{label:"Stocks & dépôts",metrics:["inventory","positions","belowReorder","zeroStock","negativeStock","stockQty","pmpCoverage","rotation","reconciled"],dimensions:[stock],note:"Position actuelle seulement. Pour comparer deux agences, utilisez deux périodes contenant l’arrêté. Pas de valorisation historique inventée."},
  purchases:{label:"Achats",metrics:["purchase","purchaseDocs","purchaseOrders","purchaseAvg","suppliers","purchaseLag","receiptRate","lateDeliveries"],dimensions:[purchaseMonths,suppliers]},
@@ -217,6 +218,18 @@ export function alignedToCutoff(s:Scope,asOf:string):{A:Scope;B:Scope}|null {
   if(!coverage||coverage.observed<1)return null
   const A=coverage.partial?{...s,to:asOf}:{...s}
   return {A,B:previousScope(A)}
+}
+/**
+ * First month with sales in a response when it is later than the month the scope starts in:
+ * the beginning of the scope is not documented, so its totals cover fewer months than asked.
+ * Null when the scope is documented from its first month, or when this cannot be told (no
+ * monthly list, or a list long enough to have been truncated by the server).
+ */
+export function undocumentedStart(x:AnalyticsOverview,s:Scope):string|null {
+  const list=x.insights?.months
+  if(!list||list.length===0||list.length>=36||!validScope(s))return null
+  const first=list.map(m=>m.month).sort()[0]
+  return /^\d{4}-\d\d$/.test(first)&&first>s.from.slice(0,7)?first:null
 }
 function monthOffset(month:string,from:string):number|null {
   if(!/^\d{4}-\d\d$/.test(month))return null;

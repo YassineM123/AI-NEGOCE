@@ -1,4 +1,23 @@
 import { platformContextSchema, analyticsOverviewSchema, type PlatformContext, type AnalyticsOverview } from "../../../shared/contracts/analytics-platform"
+import { ApiError, contractFailure, httpFailure, toApiError } from "./apiErrors"
+import { isIsoDate } from "./suite/period"
+
+export { ApiError }
+/**
+ * fetch that reports a failure as an ApiError: expired session (401), refused access (403)
+ * or unavailable source (5xx, rate limit, unreachable server). An aborted call is rethrown as is.
+ */
+async function request(subject: string, url: string, init: RequestInit): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error
+    throw toApiError(error, subject)
+  }
+  if (!response.ok) throw httpFailure(subject, response.status)
+  return response
+}
 
 export type RevenueOpportunity = {
   customerId: string
@@ -45,13 +64,12 @@ export type RevenueResult = {
 const API_BASE = (import.meta.env.VITE_AGENTIC_API_BASE || "").replace(/\/$/, "")
 
 export async function createLocalDemoSession(identity = "admin", signal?: AbortSignal): Promise<string> {
-  const res = await fetch(API_BASE + "/api/v1/auth/dev-session", {
+  const res = await request("session de démonstration locale", API_BASE + "/api/v1/auth/dev-session", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ identity }),
     signal,
   })
-  if (!res.ok) throw new Error("Session de démonstration locale indisponible (HTTP " + res.status + ")")
   const session: unknown = await res.json()
   if (!session || typeof session !== "object") throw new Error("Session de développement invalide")
   const data = session as Record<string, unknown>
@@ -64,14 +82,41 @@ export async function createLocalDemoSession(identity = "admin", signal?: AbortS
 }
 
 export async function fetchPlatformContext(token: string, signal?: AbortSignal): Promise<PlatformContext> {
-  const res = await fetch(API_BASE + "/api/v1/platform/context", {
+  const res = await request("contexte de la plateforme", API_BASE + "/api/v1/platform/context", {
     headers: { Authorization: "Bearer " + token },
     signal,
   })
-  if (!res.ok) throw new Error("Contexte plateforme : HTTP " + res.status)
   const parsed = platformContextSchema.safeParse(await res.json())
-  if (!parsed.success) throw new Error("Contrat du contexte plateforme invalide")
+  if (!parsed.success) throw contractFailure("contexte de la plateforme")
   return parsed.data
+}
+
+/**
+ * Data cut-off of the dataset the session may read, from the lightweight BI overview.
+ * The default period is anchored on it; the platform context does not carry it yet.
+ */
+export async function fetchSnapshotAsOf(token: string, signal?: AbortSignal): Promise<string> {
+  const res = await request("date d'arrêté", API_BASE + "/api/v1/bi/overview", {
+    headers: { Authorization: "Bearer " + token },
+    signal,
+  })
+  const body: unknown = await res.json()
+  const asOf = (body as { metadata?: { asOf?: unknown } } | null)?.metadata?.asOf
+  if (!isIsoDate(asOf)) throw contractFailure("date d'arrêté")
+  return asOf
+}
+
+export type SessionIdentity = { name: string; organization: string }
+/** Display name and organization of the signed-in principal; the platform context only carries identifiers. */
+export async function fetchSessionIdentity(token: string, signal?: AbortSignal): Promise<SessionIdentity> {
+  const res = await request("identité de la session", API_BASE + "/api/v1/me", {
+    headers: { Authorization: "Bearer " + token },
+    signal,
+  })
+  const body = (await res.json()) as { name?: unknown; organization?: { name?: unknown } } | null
+  const name = body?.name, organization = body?.organization?.name
+  if (typeof name !== "string" || !name || typeof organization !== "string" || !organization) throw contractFailure("identité de la session")
+  return { name, organization }
 }
 
 export type { PlatformContext, AnalyticsOverview }
@@ -93,13 +138,12 @@ export async function fetchSharedOverview(
 ): Promise<AnalyticsOverview> {
   const q = new URLSearchParams({ from: filters.from, to: filters.to })
   if (filters.agency !== "all") q.set("agency", filters.agency)
-  const response = await fetch(API_BASE + "/api/v1/analytics/overview?" + q, {
+  const response = await request("source analytique commune", API_BASE + "/api/v1/analytics/overview?" + q, {
     headers: { Authorization: "Bearer " + token },
     signal,
   })
-  if (!response.ok) throw new Error("Source analytique commune indisponible (HTTP " + response.status + ")")
   const parsed = analyticsOverviewSchema.safeParse(await response.json())
-  if (!parsed.success) throw new Error("Contrat de snapshot analytique invalide")
+  if (!parsed.success) throw contractFailure("source analytique commune")
   return parsed.data
 }
 
@@ -113,14 +157,14 @@ export async function fetchRevenueGrowth(
   if (agency !== "all") params.set("agency", agency)
   if(period?.from)params.set("from",period.from)
   if(period?.to)params.set("to",period.to)
-  const res = await fetch(
+  const res = await request(
+    "rapport Revenue Growth",
     API_BASE + "/api/v1/agentic/revenue-growth/opportunities?" + params.toString(),
     { headers: { Authorization: "Bearer " + token }, signal },
   )
-  if (!res.ok) throw new Error("API Revenue Growth : HTTP " + res.status)
   const body: unknown = await res.json()
   if (!body || typeof body !== "object" || (body as { agent?: string }).agent !== "revenue_growth") {
-    throw new Error("Contrat API Revenue Growth invalide")
+    throw contractFailure("rapport Revenue Growth")
   }
   return body as RevenueResult
 }
@@ -185,6 +229,9 @@ const SPECIALIST_PATHS: Record<SpecialistAgent,string> = {
   supply:"/api/v1/agentic/supply-chain/recommendations",
   strategy:"/api/v1/agentic/business-strategy/scenarios",
 }
+const SPECIALIST_NAMES: Record<SpecialistAgent,string> = {
+  finance:"Financial Strategy",supply:"Supply Chain Intelligence",strategy:"Business Strategy",
+}
 export async function fetchSpecialistReport(
   token: string, agent: SpecialistAgent, agency: string, signal?:AbortSignal,
   period?:{from?:string;to?:string},
@@ -193,28 +240,26 @@ export async function fetchSpecialistReport(
   if (agency !== "all") params.set("agency",agency)
   if(period?.from)params.set("from",period.from)
   if(period?.to)params.set("to",period.to)
-  const response = await fetch(API_BASE + SPECIALIST_PATHS[agent] + "?" + params, {
+  const response = await request("rapport " + SPECIALIST_NAMES[agent], API_BASE + SPECIALIST_PATHS[agent] + "?" + params, {
     headers:{Authorization:"Bearer " + token},signal,
   })
-  if (!response.ok) throw new Error("API " + agent + " : HTTP " + response.status)
   const report = await response.json() as SpecialistReport
-  if (report.executionMode !== "read_only" || !Array.isArray(report.findings)) throw new Error("Réponse Agent invalide")
+  if (report.executionMode !== "read_only" || !Array.isArray(report.findings)) throw contractFailure("rapport " + SPECIALIST_NAMES[agent])
   return report
 }
 export async function fetchDirectorReport(
   token: string, objective: string, agency: string, signal?:AbortSignal,
   period?:{from?:string;to?:string},
 ): Promise<DirectorReport> {
-  const response = await fetch(API_BASE + "/api/v1/agentic/ai-director/investigate", {
+  const response = await request("investigation AI Director", API_BASE + "/api/v1/agentic/ai-director/investigate", {
     method:"POST",
     headers:{Authorization:"Bearer " + token,"Content-Type":"application/json"},
     body:JSON.stringify({objective,...(agency==="all"?{}:{agency}),
       ...(period?.from?{from:period.from}:{}),...(period?.to?{to:period.to}:{})}),
     signal,
   })
-  if (!response.ok) throw new Error("AI Director : HTTP " + response.status)
   const report = await response.json() as DirectorReport
-  if (report.orchestrationMode !== "deterministic_read_only") throw new Error("Réponse Director invalide")
+  if (report.orchestrationMode !== "deterministic_read_only") throw contractFailure("investigation AI Director")
   return report
 }
 

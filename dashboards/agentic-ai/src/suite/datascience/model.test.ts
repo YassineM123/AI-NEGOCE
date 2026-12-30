@@ -1,18 +1,21 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
+  FORECAST_BAND_LEGEND,
   gainAgainstBaseline,
   historyTooShort,
   homePriorities,
+  modelName,
   modelRegistry,
   monthLabel,
   registrySummary,
+  registryTotals,
   revenueSeries,
   statusLabel,
   statusTone,
   type Ds,
 } from "./model.ts"
-import { DS_GROUPS } from "../navigation.ts"
+import { DS_GROUPS, DS_MENU_GROUPS, DS_VIEWS_WITHOUT_SOURCE, dsMenuGroupFor } from "../navigation.ts"
 
 const month = (m: string, revenue: number, closed = true) => ({ month: m, revenue, documents: 1, customers: 1, closed })
 function analysis(overrides: Record<string, unknown> = {}): Ds {
@@ -68,6 +71,37 @@ test("every Data Science view of the navigation is a distinct identifier", () =>
   const ids = DS_GROUPS.flatMap((g) => g.views.map((v) => v.id))
   assert.equal(ids.length, 16)
   assert.equal(new Set(ids).size, 16)
+})
+
+test("the menu leaves out the views that have no data source", () => {
+  const offered = DS_MENU_GROUPS.flatMap((g) => g.views.map((v) => v.id))
+  assert.deepEqual([...DS_VIEWS_WITHOUT_SOURCE], ["production", "impact"])
+  assert.equal(offered.length, 14)
+  for (const hidden of DS_VIEWS_WITHOUT_SOURCE) assert.equal(offered.includes(hidden), false, hidden)
+  assert.deepEqual(DS_MENU_GROUPS.map((g) => g.id), DS_GROUPS.map((g) => g.id))
+  for (const group of DS_MENU_GROUPS) assert.ok(group.views.length > 0, group.id + " keeps at least one entry")
+  assert.equal(dsMenuGroupFor("optim").id, "operations")
+})
+
+test("the band around the forecast is described as the largest test error, as the server computes it", () => {
+  assert.equal(FORECAST_BAND_LEGEND, "± erreur maximale observée sur le test")
+})
+
+test("no English token of the contract reaches the screen", () => {
+  const labels: Record<string, string> = {
+    insufficient_history: "Historique insuffisant",
+    available: "Disponible",
+    unavailable: "Indisponible",
+    not_available: "Non disponible",
+    not_configured: "Non configuré",
+    complete: "Complète",
+    partial: "Partielle",
+    none: "Aucune",
+    all: "Toutes les agences autorisées",
+    observed_receivables: "Créances observées",
+    observed_current_snapshot: "Observé à l'arrêté",
+  }
+  for (const [token, label] of Object.entries(labels)) assert.equal(statusLabel(token), label, token)
 })
 
 test("month and status labels are readable and never guessed", () => {
@@ -127,13 +161,55 @@ test("the registry lists each evaluated model once and never certifies one", () 
   assert.deepEqual(registry.map((r) => r.scope), ["Périmètre sélectionné", "Périmètre sélectionné", "Sfax", "Bureaux · Sfax", "Article 1 · Sfax"])
   assert.equal(registry.find((r) => r.id.startsWith("sku:"))?.gainPercent, 50)
   assert.equal(registry.find((r) => r.scope === "Bureaux · Sfax")?.gainPercent, null)
-  assert.deepEqual(registrySummary(registry), { evaluated: 5, admitted: 3, rejected: 1, insufficient: 1, certified: 0 })
+  assert.deepEqual(registrySummary(registry), { evaluated: 5, admitted: 3, rejected: 1, insufficient: 1, naive: 0, certified: 0 })
+})
+
+test("the headline counts are the totals of the server, not the number of lines it returned", () => {
+  const forecasts = { version: "v1", verifiedProduction: false, evaluated: 72, admitted: 52, note: "", rows: [] }
+  const advanced = {
+    inactivity: { status: "rejected_backtest", model: null, selectedScore: null, baselineScore: 0.2, holdoutSamples: 10, version: "v1" },
+    collections: { status: "backtested_pilot", model: "mean_3", selectedScore: 0.2, baselineScore: 0.3, holdoutSamples: 4, version: "v1" },
+    suppliers: { eligibleGroups: 5, backtested: 4, results: [] },
+  }
+  const base = analysis()
+  const ds = analysis({ skuDemand: { ...base.skuDemand, evaluated: 6533, backtested: 10 }, decisionForecasts: forecasts, advancedModels: advanced })
+  // 1 revenue trend + 72 forecasts + 6 533 article × agency pairs + non-repurchase + payments + 5 supplier groups.
+  // Admitted: trend 1 + 52 + 10 + non-repurchase 0 (rejected) + payments 1 + suppliers 4.
+  assert.deepEqual(registryTotals(ds), { evaluated: 6613, admitted: 68, sku: { evaluated: 6533, admitted: 10 }, listed: 4 })
+  // Without the optional blocks only the revenue trend and the article pairs are counted.
+  assert.deepEqual(registryTotals(base), { evaluated: 3, admitted: 2, sku: { evaluated: 2, admitted: 1 }, listed: 2 })
+  const rejected = analysis({ forecast: { ...base.forecast, status: "rejected_backtest" } })
+  assert.equal(registryTotals(rejected).admitted, 1)
+})
+
+test("an admitted line that only retains the naive reference is named as such", () => {
+  const ds = analysis({
+    decisionForecasts: {
+      version: "v1", verifiedProduction: false, evaluated: 2, admitted: 2, note: "",
+      rows: [
+        { kind: "sales", dimension: "agency", label: "Sfax", agency: "Sfax", trainingMonths: 21, observedMonths: 21, holdoutMonths: 4, model: "last_month", wape: 0.2, baselineWape: 0.2, bias: 0, status: "backtested_pilot", reason: "", predictions: [] },
+        { kind: "sales", dimension: "agency", label: "Sousse", agency: "Sousse", trainingMonths: 21, observedMonths: 21, holdoutMonths: 4, model: "last_month", wape: 0.6, baselineWape: 0.6, bias: 0, status: "rejected_backtest", reason: "", predictions: [] },
+      ],
+    },
+  })
+  const registry = modelRegistry(ds)
+  const sfax = registry.find((r) => r.scope === "Sfax")!
+  assert.equal(sfax.naive, true)
+  assert.equal(modelName(sfax.model, sfax.naive), "Dernier mois (référence naïve)")
+  // A rejected line is not "admitted with the naive reference", and a real model is not naive.
+  assert.equal(registry.find((r) => r.scope === "Sousse")!.naive, false)
+  assert.equal(registry.find((r) => r.id.startsWith("sku:"))!.naive, false)
+  assert.equal(registrySummary(registry).naive, 1)
+  assert.equal(modelName("seasonal_12"), "Même mois de l'année précédente")
+  assert.equal(modelName(null), null)
 })
 
 test("priorities come only from counters present in the analysis", () => {
   const rows = homePriorities(analysis())
   assert.deepEqual(rows.map((r) => r.domain), ["Clients", "Finance", "Stocks"])
   assert.match(rows[1].finding, /^5 facture/)
+  // The server restricts these receivables to the invoices issued in the period: the wording says so.
+  assert.match(rows[1].finding, /émise\(s\) sur la période/)
   assert.match(rows[2].finding, /^1\s234 position/)
   assert.equal(rows[0].view, "churn")
   const quiet = homePriorities(

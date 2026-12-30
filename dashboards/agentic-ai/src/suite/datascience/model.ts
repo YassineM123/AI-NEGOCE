@@ -2,8 +2,16 @@
 // analytics contract: no React, no network, no figure that the server did not compute.
 import type { AnalyticsOverview } from "../../../../../shared/contracts/analytics-platform"
 import type { DsView } from "../navigation"
+import { NAIVE_MODELS, modelLabel } from "../labels.ts"
 
 const whole = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
+
+/**
+ * Legend of the band drawn around the revenue forecast. The server takes the largest of the
+ * four absolute errors of the chronological test as half-width (80th percentile of four
+ * values), so the band is a maximum observed error, not a mean and not a confidence interval.
+ */
+export const FORECAST_BAND_LEGEND = "± erreur maximale observée sur le test"
 
 export type Ds = NonNullable<AnalyticsOverview["dataScience"]["analysis"]>
 export type Insights = NonNullable<AnalyticsOverview["insights"]>
@@ -34,6 +42,25 @@ export const STATUS_LABEL: Record<string, string> = {
   declining: "En baisse",
   stable: "Stable",
   not_comparable: "Non comparable",
+  // Availability and coverage tokens of the contract, so that none reaches the screen in English.
+  available: "Disponible",
+  unavailable: "Indisponible",
+  not_available: "Non disponible",
+  not_configured: "Non configuré",
+  forbidden: "Accès refusé",
+  observed: "Observé",
+  observed_current_snapshot: "Observé à l'arrêté",
+  observed_receivables: "Créances observées",
+  no_data: "Aucune donnée",
+  hypotheses: "Hypothèses",
+  reconciled: "Réconcilié",
+  unverified: "Non vérifié",
+  no_positions: "Aucune position",
+  not_certified: "Non certifié",
+  complete: "Complète",
+  partial: "Partielle",
+  none: "Aucune",
+  all: "Toutes les agences autorisées",
 }
 export const statusLabel = (value: string | null | undefined) =>
   value ? (STATUS_LABEL[value] ?? value.replaceAll("_", " ")) : "N/D"
@@ -96,6 +123,8 @@ export type RegistryEntry = {
   scope: string
   status: ModelStatus
   model: string | null
+  /** True when the admitted model is the naive reference itself: admitted, but without demonstrated skill. */
+  naive: boolean
   metric: "WAPE" | "Brier" | "MAE (jours)"
   score: number | null
   baseline: number | null
@@ -114,7 +143,7 @@ export function gainAgainstBaseline(score: number | null, baseline: number | nul
 
 /** Every evaluated model in the current scope, one line each, with its naive reference. */
 export function modelRegistry(ds: Ds): RegistryEntry[] {
-  const entries: RegistryEntry[] = [
+  const entries: Omit<RegistryEntry, "naive">[] = [
     {
       id: "revenue-total",
       domain: "Ventes",
@@ -211,9 +240,17 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
         version: advanced.inactivity.version,
       })
   }
-  return entries
+  return entries.map((e) => ({ ...e, naive: e.status === "backtested_pilot" && e.model !== null && NAIVE_MODELS.has(e.model) }))
 }
 
+/** "Dernier mois (référence naïve)" for the registry; the technical name never reaches the screen. */
+export const modelName = (model: string | null, naive = false) => (model === null ? null : modelLabel(model) + (naive ? " (référence naïve)" : ""))
+
+/**
+ * Counts over the lines the server returned. The lists are truncated (SKU demand, forecasts
+ * by agency and family, supplier lags), so these are NOT the totals of the scope: use
+ * registryTotals for the headline figures.
+ */
 export function registrySummary(entries: RegistryEntry[]) {
   const count = (status: ModelStatus) => entries.filter((e) => e.status === status).length
   return {
@@ -221,8 +258,41 @@ export function registrySummary(entries: RegistryEntry[]) {
     admitted: count("backtested_pilot"),
     rejected: count("rejected_backtest"),
     insufficient: count("insufficient_history"),
+    /** Admitted lines whose retained model is the naive reference. */
+    naive: entries.filter((e) => e.naive).length,
     // The contract pins verifiedProduction to false; the suite never certifies a model itself.
     certified: 0,
+  }
+}
+
+export type RegistryTotals = {
+  /** Series evaluated on the whole scope, as counted by the server. */
+  evaluated: number
+  /** Series admitted as pilots on the whole scope, as counted by the server. */
+  admitted: number
+  sku: { evaluated: number; admitted: number }
+  /** Lines actually returned, i.e. the rows of the registry table. */
+  listed: number
+}
+
+/**
+ * Headline counts taken from the totals the server publishes next to each truncated list
+ * (audit DS-03): the denominator is every evaluated series, not the returned rows. The single
+ * models (revenue trend, non-repurchase, payments) count for one each.
+ */
+export function registryTotals(ds: Ds): RegistryTotals {
+  const admitted = (status: ModelStatus) => (status === "backtested_pilot" ? 1 : 0)
+  const advanced = ds.advancedModels
+  const sku = { evaluated: ds.skuDemand.evaluated, admitted: ds.skuDemand.backtested }
+  return {
+    evaluated: 1 + (ds.decisionForecasts?.evaluated ?? 0) + sku.evaluated + (advanced ? 2 + advanced.suppliers.eligibleGroups : 0),
+    admitted:
+      admitted(ds.forecast.status) +
+      (ds.decisionForecasts?.admitted ?? 0) +
+      sku.admitted +
+      (advanced ? admitted(advanced.inactivity.status) + admitted(advanced.collections.status) + advanced.suppliers.backtested : 0),
+    sku,
+    listed: modelRegistry(ds).length,
   }
 }
 
@@ -253,7 +323,7 @@ export function homePriorities(ds: Ds): Priority[] {
   if (ds.cash.status === "observed_receivables" && overdueDocuments > 0)
     rows.push({
       domain: "Finance",
-      finding: `${whole.format(overdueDocuments)} facture(s) échue(s) à l'arrêté`,
+      finding: `${whole.format(overdueDocuments)} facture(s) émise(s) sur la période et échue(s) à l'arrêté`,
       follow: "Recouvrement",
       tone: "bad",
       view: "cash",

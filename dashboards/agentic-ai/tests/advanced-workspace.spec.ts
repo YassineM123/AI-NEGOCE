@@ -15,6 +15,8 @@ async function connect(page:import("@playwright/test").Page) {
     }),
   }))
   await page.goto("/")
+  // Missions and approvals are listed for the period they were created on: the fixtures use the fourth quarter.
+  await page.getByRole("combobox",{name:"Période",exact:true}).selectOption("T4 2026")
   await page.getByRole("button",{name:"Plateformes BI / DS"}).click()
   await page.getByRole("button",{name:"Connecter la session sandbox"}).click()
 }

@@ -1,28 +1,21 @@
 // Presentation primitives of the Data Science module: panels, KPI tiles, tables and charts.
 import { useMemo, useState, type ReactNode } from "react"
-import { monthLabel, statusLabel, statusTone, type ForecastPoint, type SeriesPoint, type Tone } from "./model"
+import { FORECAST_BAND_LEGEND, monthLabel, statusLabel, statusTone, type ForecastPoint, type SeriesPoint, type Tone } from "./model"
+import { NA, formatCount, formatDays, formatDecimal, formatPercent, formatRatio, formatTnd, formatTndShort } from "../format"
+import { CSV_MIME, toCsv } from "../csv"
 
-const number = (digits: number) => new Intl.NumberFormat("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })
-const NA = "N/D"
-const finite = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v)
-
+// The formatters are those of the whole suite (suite/format.ts); the short names are kept for the views.
 /** Dinars with the three decimals the ERP stores (millimes). */
-export const tnd = (v: number | null | undefined) => (finite(v) ? number(3).format(v) + " DT" : NA)
+export const tnd = formatTnd
 /** Rounded dinars for tiles and axes; the exact value stays available in tables and exports. */
-export const tndShort = (v: number | null | undefined) => {
-  if (!finite(v)) return NA
-  const abs = Math.abs(v)
-  if (abs >= 1_000_000) return number(2).format(v / 1_000_000) + " MDT"
-  if (abs >= 10_000) return number(1).format(v / 1000) + " kDT"
-  return number(0).format(v) + " DT"
-}
-export const count = (v: number | null | undefined) => (finite(v) ? number(0).format(v) : NA)
-export const decimal = (v: number | null | undefined, digits = 1) => (finite(v) ? number(digits).format(v) : NA)
+export const tndShort = formatTndShort
+export const count = formatCount
+export const decimal = formatDecimal
 /** A ratio (0.25) shown as a percentage. */
-export const ratio = (v: number | null | undefined, digits = 1) => (finite(v) ? number(digits).format(v * 100) + " %" : NA)
+export const ratio = formatRatio
 /** A value already expressed in percent. */
-export const percent = (v: number | null | undefined, digits = 1) => (finite(v) ? number(digits).format(v) + " %" : NA)
-export const days = (v: number | null | undefined) => (finite(v) ? number(0).format(v) + " j" : NA)
+export const percent = formatPercent
+export const days = (v: number | null | undefined) => formatDays(v)
 
 export function Panel({ title, aside, children, id }: { title: string; aside?: ReactNode; children: ReactNode; id?: string }) {
   return (
@@ -86,14 +79,8 @@ export type Column<T> = {
 }
 export type Provenance = { snapshot: string; source: string; asOf: string; from: string; to: string; agency: string }
 
-const csvCell = (value: unknown) => {
-  let text = value === null || value === undefined ? "" : String(value)
-  // Neutralise spreadsheet formulas in text cells; genuine numbers are left intact.
-  if (typeof value === "string" && /^\s*[=+\-@\t\r]/.test(text)) text = "'" + text
-  return '"' + text.replaceAll('"', '""') + '"'
-}
 function download(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob(["\ufeff" + content], { type: "text/csv;charset=utf-8" }))
+  const url = URL.createObjectURL(new Blob([content], { type: CSV_MIME }))
   const link = document.createElement("a")
   link.href = url
   link.download = name
@@ -151,8 +138,8 @@ export function DataTable<T>({
       ? [provenance.snapshot, provenance.source, provenance.asOf, provenance.from, provenance.to, provenance.agency]
       : []
     const head = [...(provenance ? ["snapshot", "source", "arrete", "debut", "fin", "agence"] : []), ...columns.map((c) => c.label)]
-    const lines = [head, ...filtered.map((row) => [...meta, ...columns.map((c) => c.value(row) ?? "N/D")])]
-    download(`ai-negoce-${name}-${provenance?.asOf ?? "export"}.csv`, lines.map((l) => l.map(csvCell).join(";")).join("\r\n"))
+    const lines = [head, ...filtered.map((row) => [...meta, ...columns.map((c) => c.value(row))])]
+    download(`ai-negoce-${name}-${provenance?.asOf ?? "export"}.csv`, toCsv(lines))
   }
   if (!rows.length) return <Notice>{empty}</Notice>
   return (
@@ -276,12 +263,15 @@ export function TrendChart({
   format,
   unit,
   label,
+  bandLegend = FORECAST_BAND_LEGEND,
 }: {
   observed: SeriesPoint[]
   forecast: ForecastPoint[]
   format: (v: number) => string
   unit: string
   label: string
+  /** How the band around the forecast was obtained; it must describe what the server computes. */
+  bandLegend?: string
 }) {
   const [hover, setHover] = useState<number | null>(null)
   const months = [...new Set([...observed.map((p) => p.month), ...forecast.map((p) => p.month)])].sort()
@@ -387,7 +377,7 @@ export function TrendChart({
         ) : (
           <span>
             {unit} · survolez la courbe pour lire un mois
-            {forecast.length > 0 && " · pointillé : prévision pilote, bande : ± erreur moyenne du test"}
+            {forecast.length > 0 && " · pointillé : prévision pilote, bande : " + bandLegend}
             {partial.length > 0 && " · carré : mois en cours, incomplet"}
           </span>
         )}

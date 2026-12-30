@@ -14,11 +14,14 @@ const target = path.resolve(repoRoot, "dist-agentic")
 const localEnvFile = path.resolve(repoRoot, ".env")
 if (fs.existsSync(localEnvFile)) process.loadEnvFile(localEnvFile)
 
+// `devOnly` routes are development aids: the legacy Data Science prototype and the static
+// mock-up of the suite, both made of fictional figures. The dev server serves them; they are
+// neither copied into the production build nor served by `vite preview` (audit PRD-06).
 const staticRoutes = [
-  { prefix: "/platform/ds/", directory: path.resolve(repoRoot, "dashboards/data-science") },
+  { prefix: "/platform/ds/", directory: path.resolve(repoRoot, "dashboards/data-science"), dest: "platform/ds", devOnly: true },
   // Only the 100%-fictional "Maquettes" scenarios; real/pseudonymized extractions stay blocked.
-  { prefix: "/platform/bi-demo/", directory: path.resolve(repoRoot, "Database/extractions/demonstration") },
-  { prefix: "/platform/suite-preview/", directory: path.resolve(repoRoot, "dashboards/unified-suite/prototype") },
+  { prefix: "/platform/bi-demo/", directory: path.resolve(repoRoot, "Database/extractions/demonstration"), dest: "platform/bi-demo", devOnly: false },
+  { prefix: "/platform/suite-preview/", directory: path.resolve(repoRoot, "dashboards/unified-suite/prototype"), dest: "platform/suite-preview", devOnly: true },
 ] as const
 const contentTypes: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -32,13 +35,14 @@ const contentTypes: Record<string, string> = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
 }
+const shippedRoutes = staticRoutes.filter((entry) => !entry.devOnly)
 function servePlatforms(): Plugin {
-  const handler = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
+  const handlerFor = (routes: readonly (typeof staticRoutes)[number][]) => (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next()
     let pathname: string
     try { pathname = decodeURIComponent(new URL(req.url || "/", "http://127.0.0.1").pathname) }
     catch { res.statusCode = 400; res.end(); return }
-    const mapping = staticRoutes.find((entry) => pathname.startsWith(entry.prefix))
+    const mapping = routes.find((entry) => pathname.startsWith(entry.prefix))
     if (!mapping) return next()
     const relative = pathname.slice(mapping.prefix.length) || "index.html"
     if (relative.includes("\\") || relative.split("/").includes("..") || relative.startsWith("/")) {
@@ -65,17 +69,13 @@ function servePlatforms(): Plugin {
   }
   return {
     name: "ai-negoce-shared-platform-host",
-    configureServer(server) { server.middlewares.use(handler) },
-    configurePreviewServer(server) { server.middlewares.use(handler) },
+    configureServer(server) { server.middlewares.use(handlerFor(staticRoutes)) },
+    configurePreviewServer(server) { server.middlewares.use(handlerFor(shippedRoutes)) },
     closeBundle() {
-      for (const item of [
-        { src: staticRoutes[0].directory, dest: "platform/ds" },
-        { src: staticRoutes[1].directory, dest: "platform/bi-demo" },
-        { src: staticRoutes[2].directory, dest: "platform/suite-preview" },
-      ]) {
+      for (const item of shippedRoutes) {
         const dest = path.resolve(target, item.dest)
         mkdirSync(path.dirname(dest), { recursive: true })
-        cpSync(item.src, dest, { recursive: true, force: true })
+        cpSync(item.directory, dest, { recursive: true, force: true })
       }
     },
   }
@@ -95,6 +95,11 @@ function denyLegacyDataRoutes(): Plugin {
     configurePreviewServer(server) { server.middlewares.use(handler) },
   }
 }
+// The auto-started servers write to this terminal but do not share its standard input. When the
+// portal is started with a piped stdin (Playwright does so), `tsx watch` reads that pipe, and on
+// Windows a node process that starts while another one reads the same pipe can hang before it
+// listens: BI 360 or BI V6 then never came up, at random.
+const childStdio: ["ignore", "inherit", "inherit"] = ["ignore", "inherit", "inherit"]
 function autoStartBi360(): Plugin {
   let child: ChildProcess | null = null
   const port = Number.parseInt(process.env.BI360_PORT || "8461", 10)
@@ -131,7 +136,7 @@ function autoStartBi360(): Plugin {
       const config = path.resolve(repoRoot, "dashboards/bi-360/vite.config.ts")
       child = spawn(process.execPath, [cli, "--config", config, "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
         // BI 360 opened directly on its internal port must redirect to this portal, not to its own origin.
-        cwd: repoRoot, stdio: "inherit", env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
+        cwd: repoRoot, stdio: childStdio, env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
       })
       child.on("error", (error) => server.config.logger.error("[bi360] " + error.message))
       child.on("exit", (code) => {
@@ -172,7 +177,7 @@ function autoStartBiV6(): Plugin {
       }
       child = spawn(process.execPath, [cli, "--base", "/platform/bi-v6/", "--host", "127.0.0.1", "--port", String(port), "--strictPort"], {
         // Opened directly on its internal port, V6 redirects to this portal to get the shared session.
-        cwd: appDir, stdio: "inherit", env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
+        cwd: appDir, stdio: childStdio, env: { ...process.env, VITE_PORTAL_ORIGIN: `http://127.0.0.1:${server.config.server.port}` },
       })
       child.on("error", (error) => server.config.logger.error("[bi-v6] " + error.message))
       child.on("exit", (code) => {
@@ -203,7 +208,7 @@ function autoStartApi(): Plugin {
       const cli = path.resolve(repoRoot, "node_modules/tsx/dist/cli.mjs")
       child = spawn(process.execPath, [cli, "watch", "--env-file-if-exists=.env", "server/index.ts"], {
         cwd: repoRoot,
-        stdio: "inherit",
+        stdio: childStdio,
         env: { ...process.env, AUTH_MODE: process.env.AUTH_MODE || "local-dev" },
       })
       child.on("exit", (code) => {
