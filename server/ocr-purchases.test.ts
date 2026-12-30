@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { ErpDatabase } from "./erp-db.js"
 import { importPurchase, missingFieldsForPurchase } from "./ocr-purchases.js"
 
-const csvDir = path.resolve("datasets/synthetic/v1/csv")
+const csvDir = path.resolve(process.env.QA_DATASET_DIR ?? "datasets/synthetic/v1", "csv")
 const dbFile = path.join(os.tmpdir(), `ai-negoce-ocr-purchase-${crypto.randomUUID()}.db`)
 let db: ErpDatabase
 

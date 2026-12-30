@@ -1,41 +1,48 @@
-# figma-make-app
+# AI-NÉGOCE — Repository Instructions
 
-React + Vite + Tailwind CSS project running inside Figma Make.
+## Canonical working branch
 
-## Development Server
+**`feature/unified-ai-analytics-platform`** is the agreed integration branch for subsequent project work. Never push features directly to `main` unless explicitly requested. Preserve the existing Data Analyse and Data Science dashboards; do not replace their files with another branch's root tree.
 
-A Vite development server is **already running** on `$PORT` (default 8443). You don't need to start it manually.
+## The three independent platforms
 
-- Preview URL: The user can access the running app through the preview panel
-- Hot reload: Changes to source files are reflected immediately
+1. `dashboards/data-analysis/`: current BI HTML/CSS/JavaScript prototype, using anonymized CSV exports under `Database/extractions/`.
+2. `dashboards/data-science/`: existing standalone HTML-based 16-page Data Science prototype; do not claim it has verified ML model serving.
+3. `dashboards/agentic-ai/`: React + TypeScript + Vite Agentic Command Center, located at `dashboards/agentic-ai/`. Start via `npm run agentic:dev` (port 8444).
 
-## Project Structure
+The Intelligence Suite at `/suite` (same Vite app, port 8444) is the unified cockpit over the three modules. Its Data Science tab is native React under `dashboards/agentic-ai/src/suite/datascience/` and reads only `dataScience.analysis` from the analytics overview; `dashboards/data-science/` is no longer embedded there. In a connected session, pages must show server state (`dashboards/agentic-ai/src/WorkspaceLive.tsx`), never the illustrative demo arrays of `data.ts`. See `docs/intelligence-suite-v1.md` and `docs/PLAN_FINALISATION.md`. An unverified mapping of the IAINEG ERP database to the analytics dataset is in `docs/erp/`; its SQL draft has never been executed.
 
-This is the canonical project structure. Start with task-relevant files below. Only follow imports or inspect other files when required, when a documented path is missing, or when the repository contradicts this guide.
+All three live in one branch. A shared-origin portal on port 8444 and an allow-listed session broker expose the same scoped BI overview to the three frontends; **BI's detailed CSV charts, Data Science models and historical period filtering of specialist reports remain unfinished**. No unverified ERP data or model outputs may be presented as genuine.
 
-- `src/main.tsx` - React entrypoint; imports `src/index.css` and mounts `src/App.tsx` into the `#root` element
-- `src/App.tsx` - Primary application component and the usual starting point for UI work
-- `src/index.css` - Global CSS entrypoint and Tailwind CSS v4 import
-- `index.html` - Vite HTML shell containing the `#root` element and loading `src/main.tsx`
-- `package.json` - Project dependencies and the Vite build, development, preview, and formatting scripts
-- `vite.config.ts` - Vite configuration with React, Tailwind CSS v4, and Figma Make plugins plus the `@` alias for `src`
-- `.mise.toml` - Toolchain versions for Node.js and pnpm
+## Backend & first agent
 
-## Dependencies
+`server/agents/revenue-growth.ts`: read-only deterministic Revenue Growth MVP; additional specialists `server/agents/financial-strategy.ts`, `server/agents/supply-chain.ts`, `server/agents/business-strategy.ts` and `server/agents/ai-director.ts` are available in this branch. route `GET /api/v1/agentic/revenue-growth/opportunities` in `server/app.ts`. Existing backend handles authorization, tenant scope, audit and source availability. Do not bypass those guards.
 
-- Runtime: React 19 and React DOM 19
-- Styling: Tailwind CSS v4 with the `@tailwindcss/vite` plugin
-- Build tooling: Vite 8, TypeScript 5.7, and `@vitejs/plugin-react`
-- Formatting: oxfmt
+`src/` hosts the existing React ERP/BI/Copilot app on port 8443; `dashboards/agentic-ai/` is a separate React frontend.
 
-## Styling
+## Checks after changes
 
-This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin configured in `vite.config.ts`. `src/index.css` imports Tailwind with `@import 'tailwindcss';`. Use Tailwind utility classes directly in JSX and put global CSS or Tailwind v4 theme customization in `src/index.css`. This scaffold does not need a Tailwind config file or PostCSS config.
+```bash
+npm ci
+npm run typecheck
+npm run agentic:typecheck
+npm run agentic:build
+npx vitest run server/analytics-platform.test.ts server/agents/revenue-growth.test.ts server/agents/revenue-growth.api.test.ts server/agents/agentic-suite.test.ts server/agents/agentic-suite.api.test.ts
+npx playwright test --config dashboards/agentic-ai/playwright.config.ts
+```
 
-`src/main.tsx` imports `src/index.css`, so global font wiring belongs in `src/index.css`. Keep CSS `@import` statements first, then add any `@font-face` rules and font-family defaults there.
+Keep all generated files, browser profiles, tokens and company records out of Git. Do not merge automatically when CI fails. Keep write-back functionality disabled until permissions, human approval and real ERP integration are verified.
 
-## Code quality
+## Portal integration rules
 
-- Use double quotes for strings containing apostrophes (`"We're here to help"`), or escape them in single-quoted strings. An unescaped apostrophe in a single-quoted string breaks the build.
-- Ensure JSX tags are closed and braces are balanced.
-- Export components as default exports.
+See [docs/PLATFORM_INTEGRATION.md](docs/PLATFORM_INTEGRATION.md). Keep BI/DS and Agentic behind one origin when testing shared sessions. Never copy bearer tokens into URLs or postMessages, and do not replace the scoped analytics contract with unaudited CSV totals. Use both server API tests and browser filter-change reconciliation tests when editing agency/period behavior.
+
+## Advanced Agentic workflows
+
+- The new durable workflow lives in `server/agents/workspace.ts` and `server/agents/workspace-api.ts`, mounted in `server/app.ts`. Database migration: `008_agentic_workspace.sql` (PostgreSQL RLS).
+- Run `npm run agentic:worker` with `DATABASE_URL` to schedule persisted in-app due reminders; never claim email/push delivery.
+- Connected UI: `dashboards/agentic-ai/src/AdvancedWorkspace.tsx`. Older disconnected screens remain demos only.
+- Real conversations require an explicitly configured LLM provider. Never treat the built-in mock as a real conversation, persist credentials in the browser, or allow the LLM to invoke arbitrary ERP actions.
+- Reviews enforce maker/checker separation and expected-version compare-and-set. An approved recommendation remains a reviewed dossier only; ERP write-back is disabled.
+- Validate with `npx vitest run server/agents/workspace.api.test.ts` and `npx playwright test --config dashboards/agentic-ai/playwright.config.ts`. With `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database, also run `npx vitest run server/agents/workspace.pg.test.ts`.
+- See `docs/agentic/ADVANCED_WORKFLOWS.md` for operational setup, caveats and test accounts.

@@ -5,6 +5,8 @@ import helmet from "helmet"
 import rateLimit from "express-rate-limit"
 import multer from "multer"
 import crypto from "node:crypto"
+import {AsyncLocalStorage} from "node:async_hooks"
+import {readAnalyticalDataset} from "./analytics-database.js"
 import fs from "node:fs/promises"
 import path from "node:path"
 import pino from "pino"
@@ -20,6 +22,8 @@ import {
   scopedAgencies,
 } from "./auth.js"
 import { hasPermission, requirePermission } from "./permissions.js"
+import { buildAnalyticsOverview, buildPlatformContext } from "./analytics-platform.js"
+import { loadExtractedDemo, type ExtractQuality } from "./demo-database.js"
 import { loadConfig, type AppConfig } from "./config.js"
 import {
   defaultDataset,
@@ -28,6 +32,14 @@ import {
   type Dataset,
 } from "./services.js"
 import { processConversationalQuery } from "./copilot-engine.js"
+import { analyzeRevenueGrowth } from "./agents/revenue-growth.js"
+import { analyzeFinancialStrategy } from "./agents/financial-strategy.js"
+import { analyzeSupplyChain } from "./agents/supply-chain.js"
+import { analyzeBusinessStrategy } from "./agents/business-strategy.js"
+import { investigateWithDirector, DIRECTOR_AGENTS } from "./agents/ai-director.js"
+import { registerReportingRoutes } from "./reporting/api.js"
+import { registerAgenticWorkspaceRoutes } from "./agents/workspace-api.js"
+import {decisionSimulationSchema,simulateDecision} from "./agents/explainable-scenarios.js"
 import { createLlmProvider, type LlmProvider } from "./llm/index.js"
 import { validateInvoice, type InvoiceInput } from "./invoice-validation.js"
 import {
@@ -89,6 +101,8 @@ export type Dependencies = {
   erp: ErpAdapter
   /** BI/Copilot data source; defaults to the declared local test fixture */
   data?: Dataset
+  /** Provenance/coverage report, available only to the sandbox admin in extract mode. */
+  demoQuality?: ExtractQuality
   /** Local ERP database (SQLite) behind the dashboard; null when not built */
   erpDb?: ErpDatabase | null
   /** Log destination; stdout when absent (tests inject one to inspect the output) */
@@ -98,7 +112,10 @@ export type Dependencies = {
 }
 export function defaultDependencies(env = process.env): Dependencies {
   const config = loadConfig(env)
+  const extracted = config.DEMO_DATA_SOURCE === "extractions" ? loadExtractedDemo() : null
   return {
+    data: extracted?.dataset,
+    demoQuality: extracted?.quality,
     config,
     store: config.DATABASE_URL
       ? new PostgresStore(config.DATABASE_URL)
@@ -117,8 +134,10 @@ export function defaultDependencies(env = process.env): Dependencies {
 
 export function createApp(deps = defaultDependencies()) {
   const { config, store, ocr, erp } = deps
-  // BI/Copilot read the ERP database when it exists; tests inject their own dataset.
-  const data = () => deps.data ?? (deps.erpDb ? datasetFrom(deps.erpDb) : defaultDataset())
+  // BI, DS and Agentic share one authorized snapshot for each HTTP request.
+  const analyticsContext=new AsyncLocalStorage<Dataset>()
+  const data=()=>analyticsContext.getStore()??
+    deps.data??(deps.erpDb?datasetFrom(deps.erpDb):defaultDataset())
   const isRealDate = (d: string) => {
     const t = Date.parse(`${d}T00:00:00Z`)
     return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d
@@ -352,15 +371,129 @@ export function createApp(deps = defaultDependencies()) {
     res.status(403).json({
       error: { code: "ERP_SOURCE_UNAVAILABLE", message: "Aucune source ERP configurée pour cette organisation" },
     })
-  const requireErpData: express.RequestHandler = (req, res, next) =>
-    config.NODE_ENV === "production" && !erp.production
-      ? res.status(503).json({ error: { code: "ERP_UNAVAILABLE", message: "Source ERP indisponible" } })
-      : !sandboxTenant(req)
-        ? sandboxDenied(res)
-        : next()
+  const requireErpData:express.RequestHandler=(req,res,next)=>{
+    if(config.NODE_ENV==="production"&&!erp.production){
+      res.status(503).json({error:{code:"ERP_UNAVAILABLE",message:"Source ERP indisponible"}})
+      return
+    }
+    if(!sandboxTenant(req)){sandboxDenied(res);return}
+    if(config.UNIFIED_ANALYTICS_SOURCE!=="postgres"){next();return}
+    const organization=res.locals.organization as Organization
+    if(!organization.isSynthetic){
+      res.status(403).json({error:{code:"ANALYTICS_DEMO_ONLY",message:"Source analytique réservée au tenant synthétique"}})
+      return
+    }
+    // Fail closed: never silently substitute SQLite/CSV for a missing snapshot.
+    void readAnalyticalDataset(tenant(req)).then(snapshot=>{
+      if(!snapshot){
+        res.status(503).json({error:{code:"ANALYTICS_NOT_SEEDED",
+          message:"Dataset PostgreSQL absent. Exécuter npm run analytics:seed après les migrations."}})
+        return
+      }
+      analyticsContext.run(snapshot.dataset,()=>next())
+    }).catch(next)
+  }
+  registerAgenticWorkspaceRoutes(app, { store, dataset: data, llm: deps.llm, requireErpData })
+  registerReportingRoutes(app, {store,dataset:data,requireErpData,llmConfigured:Boolean(deps.llm&&deps.llm.isConfigured()&&deps.llm.name!=="mock"),sandboxOrganization:config.ERP_SANDBOX_ORGANIZATION,production:config.NODE_ENV==="production"})
+
+  // Demonstration-only what-if endpoint. Never reclassify user supplied bank/
+  // supply assumptions as observed ERP facts. Read-only, agency-authorized.
+  app.post(
+    "/api/v1/agentic/simulations/explain",
+    requirePermission("agentic.read"),
+    requireErpData,
+    (req,res)=>{
+      const organization=res.locals.organization as Organization
+      if(!organization?.isSynthetic)
+        return res.status(403).json({error:{code:"SYNTHETIC_ONLY",message:"Simulation réservée au tenant fictif"}})
+      const parsed=decisionSimulationSchema.safeParse(req.body)
+      if(!parsed.success)
+        return res.status(400).json({error:{code:"INVALID_SIMULATION",details:parsed.error.flatten()}})
+      const permitted=scopedAgencies(req,parsed.data.agency)
+      if(permitted===null)
+        return res.status(403).json({error:{code:"AGENCY_FORBIDDEN"}})
+      if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
+        return res.status(400).json({error:{code:"INVALID_PERIOD"}})
+      const context=data()
+      const result=simulateDecision(parsed.data)
+      res.setHeader("Cache-Control","no-store")
+      return res.json({
+        ...result,sourceContext:{
+          source:context.metadata.source,asOf:context.metadata.asOf,
+          // Explicitly NOT evidence for assumed cash or demand.
+          usedForCalculations:false,
+        },scope:permitted,executionMode:"read_only",modelCalls:0,
+      })
+    },
+  )
+
+
+  // Safe provenance report, never raw client identifiers. Scope remains demo tenant only.
+  app.get(
+    "/api/v1/demo/database/quality",
+    requireRoles("admin"),
+    requireErpData,
+    (_req, res) => {
+      if (!deps.demoQuality)
+        return res.status(404).json({ error: {
+          code: "DEMO_EXTRACTS_NOT_ENABLED",
+          message: "Mode extraits IAINEG non actif",
+        } })
+      res.setHeader("Cache-Control", "no-store")
+      return res.json(deps.demoQuality)
+    },
+  )
+
+  app.get("/api/v1/platform/context", async (req, res) => {
+    const sourceAvailable=!(config.NODE_ENV==="production"&&!erp.production)&&
+      sandboxTenant(req)&&(
+        config.UNIFIED_ANALYTICS_SOURCE!=="postgres"||
+        Boolean(await readAnalyticalDataset(tenant(req)))
+      )
+    const result = buildPlatformContext({ principal: req.principal!, sourceAvailable })
+    res.setHeader("Cache-Control", "no-store")
+    return res.json(result)
+  })
+
+  app.get(
+    "/api/v1/analytics/overview",
+    requirePermission("analytics.bi.read"),
+    requireErpData,
+    async (req, res) => {
+      const parsed = z.object({ agency: z.string().max(80).optional() }).and(periodSchema).safeParse(req.query)
+      if (!parsed.success)
+        return res.status(400).json({
+          error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: parsed.error.flatten() },
+        })
+      const scope = scopedAgencies(req, parsed.data.agency || "all")
+      if (scope === null)
+        return res.status(403).json({
+          error: { code: "AGENCY_FORBIDDEN", message: "Agence hors pÃ©rimÃ¨tre" },
+        })
+      const result = buildAnalyticsOverview({
+        principal: req.principal!,
+        organization: res.locals.organization as Organization,
+        scope,
+        from: parsed.data.from,
+        to: parsed.data.to,
+        dataset: data(),
+        // Shared PostgreSQL demo or legacy fixtures: never claim official LAI ERP data.
+        sourceKind: "sandbox",
+      })
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "analytics.overview.viewed",
+        resourceType: "analytics",
+        resourceId: result.snapshotId,
+        metadata: { scope, asOf: result.snapshot.asOf },
+      })
+      res.setHeader("Cache-Control", "no-store")
+      return res.json(result)
+    },
+  )
   app.get(
     "/api/v1/bi/overview",
-    requireRoles("admin", "manager", "accountant", "commercial"),
+    requirePermission("analytics.bi.read"),
     requireErpData,
     (req, res) => {
       const parsed = z
@@ -848,6 +981,148 @@ export function createApp(deps = defaultDependencies()) {
         await tenant(req).clearUserPreferences(req.principal!.id)
       }
       return res.json({ success: true })
+    },
+  )
+
+  // Agentic Intelligence Suite: scoped deterministic investigations, read-only only.
+  const specialistQuery = z.object({
+    agency: z.string().max(80).optional(),
+    from:isoDate.optional(),to:isoDate.optional(),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  const agentHandlers = [
+    {
+      path: "/api/v1/agentic/financial-strategy/analysis",
+      domain: "financial_strategy",
+      roles: ["admin", "manager", "accountant"] as const,
+      compute: analyzeFinancialStrategy,
+    },
+    {
+      path: "/api/v1/agentic/supply-chain/recommendations",
+      domain: "supply_chain_intelligence",
+      roles: ["admin", "manager"] as const,
+      compute: analyzeSupplyChain,
+    },
+    {
+      path: "/api/v1/agentic/business-strategy/scenarios",
+      domain: "business_strategy",
+      roles: ["admin", "manager"] as const,
+      compute: analyzeBusinessStrategy,
+    },
+  ]
+  for (const handler of agentHandlers) {
+    app.get(handler.path, requireRoles(...handler.roles), requireErpData, async (req, res) => {
+      const parsed = specialistQuery.safeParse(req.query)
+      if (!parsed.success) return res.status(400).json({
+        error: { code: "INVALID_REQUEST", message: "Paramètres Agentic invalides", details: parsed.error.flatten() },
+      })
+      const scope = scopedAgencies(req, parsed.data.agency || "all")
+      if (scope === null) return res.status(403).json({
+        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
+      })
+      if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
+        return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
+      const result = handler.compute({ scope, dataset: data(), limit: parsed.data.limit,
+        period:{from:parsed.data.from,to:parsed.data.to} })
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "agentic." + handler.domain + ".investigated",
+        resourceType: "agentic",
+        resourceId: handler.domain,
+        metadata: { scope, from:parsed.data.from??null,to:parsed.data.to??null,
+          asOf: result.snapshot.asOf, findings: result.findings.length, executionMode: result.executionMode },
+      })
+      res.setHeader("Cache-Control", "no-store")
+      return res.json(result)
+    })
+  }
+
+  // AI Director delegates to allow-listed specialists. Not a free-form LLM tool executor.
+  app.post(
+    "/api/v1/agentic/ai-director/investigate",
+    requireRoles("admin", "manager"),
+    requireErpData,
+    async (req, res) => {
+      const parsed = z.object({
+        objective: z.string().trim().min(5).max(500),
+        agency: z.string().max(80).optional(),
+        from:isoDate.optional(),to:isoDate.optional(),
+        agents: z.array(z.enum(DIRECTOR_AGENTS as [string, ...string[]])).min(1).max(4).optional(),
+        limit: z.number().int().min(1).max(100).default(10),
+      }).safeParse(req.body)
+      if (!parsed.success) return res.status(400).json({
+        error: { code: "INVALID_REQUEST", message: "Mission Director invalide", details: parsed.error.flatten() },
+      })
+      const scope = scopedAgencies(req, parsed.data.agency || "all")
+      if (scope === null) return res.status(403).json({
+        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
+      })
+      if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
+        return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
+      const result = investigateWithDirector({
+        objective: parsed.data.objective, scope, dataset: data(),
+        period:{from:parsed.data.from,to:parsed.data.to},
+        agents: parsed.data.agents as typeof DIRECTOR_AGENTS | undefined,
+        limit: parsed.data.limit,
+      })
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "agentic.ai_director.investigated",
+        resourceType: "agentic",
+        resourceId: "ai-director",
+        metadata: {
+          scope, from:parsed.data.from??null,to:parsed.data.to??null,
+          asOf: result.snapshot.asOf, agents: result.plan.map((step) => step.agent),
+          findings: result.summary.totalFindings, erpWrites: 0,
+        },
+      })
+      res.setHeader("Cache-Control", "no-store")
+      return res.json(result)
+    },
+  )
+  // Revenue Growth Agent pilot: deterministic, scoped, read-only, no CRM or ERP writes.
+  app.get(
+    "/api/v1/agentic/revenue-growth/opportunities",
+    requirePermission("agentic.read"),
+    requireErpData,
+    async (req, res) => {
+      const parsed = z.object({
+        agency: z.string().max(80).optional(),
+        from:isoDate.optional(),to:isoDate.optional(),
+        windowDays: z.coerce.number().int().min(30).max(365).default(90),
+        dormantDays: z.coerce.number().int().min(30).max(365).default(90),
+        limit: z.coerce.number().int().min(1).max(100).default(20),
+        minChangePercent: z.coerce.number().min(0).max(100).optional(),
+        minChangeTnd: z.coerce.number().min(0).max(1_000_000_000).optional(),
+      }).safeParse(req.query)
+      if (!parsed.success) return res.status(400).json({
+        error: { code: "INVALID_REQUEST", message: "Parametres Agentic invalides", details: parsed.error.flatten() },
+      })
+      const scope = scopedAgencies(req, parsed.data.agency || "all")
+      if (scope === null) return res.status(403).json({
+        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors perimetre" },
+      })
+      if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
+        return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
+      const result = analyzeRevenueGrowth({
+        scope, dataset: data(), period:{from:parsed.data.from,to:parsed.data.to},windowDays: parsed.data.windowDays,
+        dormantDays: parsed.data.dormantDays, limit: parsed.data.limit,
+        minChangePercent: parsed.data.minChangePercent, minChangeTnd: parsed.data.minChangeTnd,
+      })
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "agentic.revenue_growth.investigated",
+        resourceType: "agentic",
+        resourceId: "revenue-growth",
+        metadata: {
+          scope, from:parsed.data.from??null,to:parsed.data.to??null,asOf: result.snapshot.asOf,
+          customersAnalyzed: result.analysis.customersAnalyzed,
+          returned: result.analysis.returned,
+          executionMode: result.executionMode,
+        },
+      })
+      res.setHeader("Cache-Control", "no-store")
+      return res.json(result)
     },
   )
   app.post(
@@ -1558,3 +1833,4 @@ export function createApp(deps = defaultDependencies()) {
   )
   return app
 }
+

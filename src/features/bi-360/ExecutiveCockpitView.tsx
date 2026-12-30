@@ -1,5 +1,6 @@
 import React from "react"
 import type { ExecutiveCockpitResponse, CockpitKpiCard } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 import { MoneyDisplay, fmtDt, fmtInt, fmtPct } from "./formatters"
 
 interface ExecutiveCockpitViewProps {
@@ -61,8 +62,21 @@ export const ExecutiveCockpitView: React.FC<ExecutiveCockpitViewProps> = ({
           ? fmtPct(card.deltaPct)
           : null
 
+    const valueText = card.unit === "DT" ? fmtDt(card.value) : card.unit === "%" ? card.value.toFixed(1) + " %" : fmtInt(card.value) + (card.unit === "u" ? " unités" : " jours")
+    const comparisonText = deltaLabel ? deltaLabel + " vs N-1" : null
+    const trendField = card.id === "KPI_REV_HT" ? "revenue" : card.id === "KPI_GROSS_MARGIN" ? "margin" : card.id === "KPI_PURCHASES_HT" ? "purchases" : null
+    const monthlySeries = trendField ? data.monthlyTrend.map(month => ({label:month.month,value:month[trendField],formattedValue:fmtDt(month[trendField])})) : []
     return (
-      <div key={card.id} className="bi-kpi-card">
+      <KpiInsightCard key={card.id} title={card.label} value={valueText} formula={card.formula}
+        analysis={card.tooltip + (comparisonText ? ". Évolution " + comparisonText + " par rapport à la période précédente." : ". La comparaison N-1 n'est pas disponible pour cet indicateur.")}
+        comparison={comparisonText} period={data.range.from + " au " + data.range.to} source="API BI 360 · Cockpit de direction"
+        details={[
+          {label:"Valeur précédente",value:card.previousValue===null?"Non disponible":card.unit==="DT"?fmtDt(card.previousValue):card.unit==="%"?card.previousValue.toFixed(1)+" %":fmtInt(card.previousValue)+" "+card.unit},
+          {label:"Variation relative",value:card.deltaPct===null?"Non disponible":fmtPct(card.deltaPct)},
+          {label:"Variation en points",value:card.deltaPts===null||card.deltaPts===undefined?"Non applicable":card.deltaPts.toFixed(1)+" pts"},
+          {label:"Période précédente",value:data.previousRange?data.previousRange.from+" au "+data.previousRange.to:"Non disponible"},
+          {label:"Indication",value:card.subtitle},
+        ]} series={monthlySeries}>
         <div className="bi-kpi-card-header">
           <span className="bi-kpi-title">{card.label}</span>
           <span className="bi-kpi-formula-info" title={`${card.tooltip}\nFormule : ${card.formula}`}>
@@ -88,7 +102,7 @@ export const ExecutiveCockpitView: React.FC<ExecutiveCockpitViewProps> = ({
           )}
           <span className="bi-kpi-subtitle">{card.subtitle}</span>
         </div>
-      </div>
+      </KpiInsightCard>
     )
   }
 

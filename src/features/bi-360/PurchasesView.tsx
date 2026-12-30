@@ -1,5 +1,6 @@
 import React from "react"
 import type { PurchasesResponse } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 import { MoneyDisplay, fmtDt, fmtInt, fmtPct } from "./formatters"
 
 interface PurchasesViewProps {
@@ -36,7 +37,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
     <div className="bi-container">
       {/* 1. Purchases KPIs Grid */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Achats nets HT" value={fmtDt(k.totalPurchasesHt)} formula="Somme des factures fournisseurs HT non annulées sur la période." analysis={k.purchasesGrowthPct===null?"Les achats nets HT s’élèvent à "+fmtDt(k.totalPurchasesHt)+". Aucune comparaison historique n’est disponible pour le périmètre.":"Les achats nets HT atteignent "+fmtDt(k.totalPurchasesHt)+" ; "+(k.purchasesGrowthPct>=0?"ils augmentent de ":"ils diminuent de ")+fmtPct(k.purchasesGrowthPct)+" par rapport à la période précédente."} comparison={k.purchasesGrowthPct===null?null:fmtPct(k.purchasesGrowthPct)+" vs période précédente"} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Fournisseurs actifs",value:fmtInt(k.activeSuppliersCount)},{label:"Commandes d’achat",value:fmtInt(k.totalPurchaseOrders)},{label:"Engagements en cours",value:fmtDt(k.openOrdersValue)}]} series={data.monthlyPurchases.map(m=>({label:m.month,value:m.purchasesHt,formattedValue:fmtDt(m.purchasesHt)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Achats nets HT</span>
             <span className="bi-kpi-formula-info" title="Total des factures d'achat fournisseurs HT validées">ⓘ</span>
@@ -52,9 +53,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
             )}
             <span className="bi-kpi-subtitle">Volume approvisionné</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Fournisseurs actifs" value={fmtInt(k.activeSuppliersCount)+" fournisseurs"} formula="Nombre de fournisseurs distincts avec au moins une facture d’achat non annulée sur la période." analysis={k.activeSuppliersCount>0?fmtInt(k.activeSuppliersCount)+" fournisseurs ont été mouvementés sur la période. Le classement ci-dessous permet d’identifier la répartition des achats.":"Aucun fournisseur n’a de facture d’achat validée sur la période sélectionnée."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={data.topSuppliers.slice(0,6).map(s=>({label:s.name,value:fmtDt(s.totalPurchasesHt)+" · "+s.sharePct.toFixed(1)+" %"}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Fournisseurs actifs</span>
             <span className="bi-kpi-formula-info" title="Nombre de fournisseurs auprès desquels des achats ont été facturés">ⓘ</span>
@@ -66,9 +67,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
             <span className="bi-delta-pill neutral">Panel actif</span>
             <span className="bi-kpi-subtitle">Comptes mouvementés</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Concentration Top 3 fournisseurs" value={k.supplierConcentrationTop3Pct.toFixed(1)+" %"} formula="(Achats auprès des 3 premiers fournisseurs ÷ total des achats HT) × 100." analysis={k.supplierConcentrationTop3Pct>60?"Les trois premiers fournisseurs concentrent "+k.supplierConcentrationTop3Pct.toFixed(1)+" % des achats. Cette concentration signale une dépendance à surveiller.":"Les trois premiers fournisseurs représentent "+k.supplierConcentrationTop3Pct.toFixed(1)+" % des achats. La dépendance est plus limitée selon le seuil indicatif de 60 % utilisé par le tableau."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={data.topSuppliers.slice(0,3).map(s=>({label:s.name,value:fmtDt(s.totalPurchasesHt)+" · "+s.sharePct.toFixed(1)+" %"}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Concentration Top 3</span>
             <span className="bi-kpi-formula-info" title="Part des achats réalisée auprès des 3 premiers fournisseurs">ⓘ</span>
@@ -86,9 +87,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
             </span>
             <span className="bi-kpi-subtitle">Risque appro</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Commandes fournisseurs en cours" value={fmtDt(k.openOrdersValue)} formula="Somme des montants HT des bons de commande fournisseurs dont le statut est brouillon, en attente, approuvé ou ouvert." analysis={fmtInt(k.totalPurchaseOrders)+" commande(s) d’achat sont comptabilisées, pour un engagement total de "+fmtDt(k.openOrdersValue)+". Ce montant représente les commandes ouvertes selon les statuts retenus par l’API."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Nombre de commandes",value:fmtInt(k.totalPurchaseOrders)},{label:"Montant engagé HT",value:fmtDt(k.openOrdersValue)},{label:"Commandes récentes listées",value:fmtInt(data.recentPurchaseOrders.length)}]} series={data.recentPurchaseOrders.slice(0,6).map(o=>({label:o.id,value:o.totalHt,formattedValue:fmtDt(o.totalHt)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Commandes en cours (Engagées)</span>
             <span className="bi-kpi-formula-info" title="Montant des bons de commande fournisseurs en attente de réception">ⓘ</span>
@@ -100,7 +101,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
             <span className="bi-delta-pill neutral">{fmtInt(k.totalPurchaseOrders)} commandes</span>
             <span className="bi-kpi-subtitle">Engagements d'achat</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. Monthly Trend + Top Suppliers */}

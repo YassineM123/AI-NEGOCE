@@ -1,5 +1,6 @@
 import React from "react"
 import type { SalesIntelligenceResponse } from "./types"
+import { KpiInsightCard } from "./KpiInsightCard"
 import { MoneyDisplay, fmtDt, fmtInt, fmtPct } from "./formatters"
 
 interface SalesIntelligenceViewProps {
@@ -38,7 +39,7 @@ export const SalesIntelligenceView: React.FC<SalesIntelligenceViewProps> = ({
     <div className="bi-container">
       {/* 1. KPIs Grid */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Chiffre d’affaires HT" value={fmtDt(k.totalSalesHt)} formula="Somme des lignes de factures HT, après déduction des avoirs et remises." analysis={k.salesGrowthPct===null?"Le chiffre d’affaires net HT de la période est "+fmtDt(k.totalSalesHt)+". Aucune comparaison N-1 n’est disponible pour le périmètre sélectionné.":"Le chiffre d’affaires net HT est "+fmtDt(k.totalSalesHt)+" ; "+(k.salesGrowthPct>=0?"il progresse de ":"il recule de ")+fmtPct(k.salesGrowthPct)+" par rapport à la période précédente."} comparison={k.salesGrowthPct===null?null:fmtPct(k.salesGrowthPct)+" vs N-1"} period={data.range.from + " au " + data.range.to} source="API BI 360 · Ventes" details={[{label:"Factures émises",value:fmtInt(k.totalInvoices)},{label:"Panier moyen",value:fmtDt(k.averageOrderValue)},{label:"Clients actifs",value:fmtInt(k.activeCustomersCount)}]} series={data.monthlyTrend.map(m=>({label:m.month,value:m.revenue,formattedValue:fmtDt(m.revenue)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Chiffre d’affaires HT</span>
             <span className="bi-kpi-formula-info" title="Somme des factures de vente HT nettes de remises">ⓘ</span>
@@ -54,9 +55,9 @@ export const SalesIntelligenceView: React.FC<SalesIntelligenceViewProps> = ({
             )}
             <span className="bi-kpi-subtitle">Ventes nettes HT</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Panier moyen" value={fmtDt(k.averageOrderValue)} formula="Chiffre d’affaires net HT ÷ nombre de factures émises." analysis={k.totalInvoices>0?"Chaque facture représente en moyenne "+fmtDt(k.averageOrderValue)+". Le calcul utilise "+fmtInt(k.totalInvoices)+" facture(s) sur la période.":"Aucune facture émise sur cette période : le panier moyen n’est pas interprétable."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Ventes" details={[{label:"Chiffre d’affaires HT",value:fmtDt(k.totalSalesHt)},{label:"Nombre de factures",value:fmtInt(k.totalInvoices)}]} series={data.monthlyTrend.map(m=>({label:m.month,value:m.averageBasket,formattedValue:fmtDt(m.averageBasket)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Panier moyen</span>
             <span className="bi-kpi-formula-info" title="Total Ventes HT / Nombre de factures émises">ⓘ</span>
@@ -68,9 +69,9 @@ export const SalesIntelligenceView: React.FC<SalesIntelligenceViewProps> = ({
             <span className="bi-delta-pill neutral">{fmtInt(k.totalInvoices)} factures</span>
             <span className="bi-kpi-subtitle">Moyenne / commande</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Clients actifs" value={fmtInt(k.activeCustomersCount)+" clients"} formula="Nombre de clients distincts ayant au moins une facture de vente validée sur la période." analysis={fmtInt(k.activeCustomersCount)+" clients ont réalisé au moins un achat sur la période, dont "+fmtInt(k.newCustomersCount)+" nouveau(x) client(s) selon la première date d’achat connue."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Ventes" details={[{label:"Clients actifs",value:fmtInt(k.activeCustomersCount)},{label:"Nouveaux clients",value:fmtInt(k.newCustomersCount)},{label:"Factures émises",value:fmtInt(k.totalInvoices)}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Clients actifs</span>
             <span className="bi-kpi-formula-info" title="Nombre de clients distincts ayant acheté sur la période">ⓘ</span>
@@ -82,9 +83,9 @@ export const SalesIntelligenceView: React.FC<SalesIntelligenceViewProps> = ({
             <span className="bi-delta-pill positive">+{fmtInt(k.newCustomersCount)} nouv.</span>
             <span className="bi-kpi-subtitle">Portefeuille acheteur</span>
           </div>
-        </div>
+        </KpiInsightCard>
 
-        <div className="bi-kpi-card">
+        <KpiInsightCard title="Remises accordées" value={fmtDt(k.totalDiscountsGranted)} formula="Somme des remises commerciales calculées sur les lignes de vente, nette des avoirs." analysis={fmtDt(k.totalDiscountsGranted)+" de remises ont été accordées, soit un taux moyen de "+k.averageDiscountPct.toFixed(1)+" % du montant brut des lignes de vente."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Ventes" details={[{label:"Remise totale",value:fmtDt(k.totalDiscountsGranted)},{label:"Taux moyen de remise",value:k.averageDiscountPct.toFixed(1)+" %"},{label:"Chiffre d’affaires net HT",value:fmtDt(k.totalSalesHt)}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Remises accordées</span>
             <span className="bi-kpi-formula-info" title="Total des remises commerciales consenties en DT et taux moyen">ⓘ</span>
@@ -96,7 +97,7 @@ export const SalesIntelligenceView: React.FC<SalesIntelligenceViewProps> = ({
             <span className="bi-delta-pill neutral">{k.averageDiscountPct.toFixed(1)} % moy.</span>
             <span className="bi-kpi-subtitle">Impact commercial</span>
           </div>
-        </div>
+        </KpiInsightCard>
       </div>
 
       {/* 2. Monthly Sales Trend + Customer Segments */}

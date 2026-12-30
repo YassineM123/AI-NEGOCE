@@ -30,10 +30,25 @@
     "dataset:export": "tsx tools/dataset/export.ts --source fixture",
     "dataset:audit:invoices": "tsx tools/dataset/invoice-audit.ts Dataset reports/evidence/invoice-dataset-audit.json",
     "qa:data": "python tools/qa/data_quality.py datasets/synthetic/v1",
+    "qa:linked-data": "tsx --env-file-if-exists=.env scripts/qa-linked-data.ts",
     "qa:oracle": "python tools/qa/bi_oracle.py datasets/synthetic/v1 reports/evidence/bi_expected.json",
-    "qa:perf": "tsx tools/qa/perf.ts reports/evidence/performance.json"
+    "qa:perf": "tsx tools/qa/perf.ts reports/evidence/performance.json",
+    "agentic:dev": "vite --config dashboards/agentic-ai/vite.config.ts",
+    "dev:all": "npm run agentic:dev",
+    "launch": "node scripts/launch.mjs",
+    "agentic:typecheck": "tsc --project dashboards/agentic-ai/tsconfig.json --noEmit && tsc --project dashboards/bi-360/tsconfig.json --noEmit",
+    "agentic:build": "vite build --config dashboards/agentic-ai/vite.config.ts && vite build --config dashboards/bi-360/vite.config.ts",
+    "agentic:worker": "tsx --env-file-if-exists=.env server/agents/workspace-worker.ts",
+    "demo:database:audit": "tsx scripts/audit-demo-database.ts",
+    "analytics:seed": "tsx --env-file-if-exists=.env scripts/seed-analytics-database.ts",
+    "analytics:demo:change": "tsx --env-file-if-exists=.env scripts/demo-analytics-revision.ts",
+    "analytics:demo:live": "tsx --env-file-if-exists=.env scripts/live-synthetic-demo.ts",
+    "suite:dev": "npm run agentic:dev -- --open /suite",
+    "suite:test": "node --experimental-strip-types --test dashboards/agentic-ai/src/suite/analytics/model.test.ts dashboards/agentic-ai/src/suite/datascience/model.test.ts",
+    "ds:decision:test": "node --experimental-strip-types --test server/decision-intelligence.node-check.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@napi-rs/canvas": "^0.1.100",
     "cors": "^2.8.6",
     "express": "^5.3.0",
@@ -67,7 +82,7 @@
     "supertest": "^7.3.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
-    "vite": "^8.0.5",
+    "vite": "^8.3.7",
     "vitest": "^5.0.4"
   }
 }

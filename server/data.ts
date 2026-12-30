@@ -8,6 +8,8 @@ export type Sale = {
   /** stable ERP ids; names are display labels and are not unique */
   customerId?: string
   productId?: string
+  /** Original invoiced line quantity; absent for incomplete extracts. */
+  quantity?: number | null
   product: string
   family: string
   representative: string
@@ -23,6 +25,7 @@ export type Receivable = {
   invoiceId: string
   agency: string
   customer: string
+  customerId?:string
   date: string
   dueDate: string
   outstanding: number
@@ -35,6 +38,9 @@ export type InventoryItem = {
   quantity: number
   reorderPoint: number
   unitCost: number
+  /** Present only when the source supplies a complete stock-movement ledger. */
+  openingDate?:string
+  openingQuantity?:number
 }
 
 export const sales: Sale[] = [

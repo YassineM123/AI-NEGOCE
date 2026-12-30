@@ -1,0 +1,16 @@
+import {z} from 'zod'
+const str=z.string(),num=z.number().finite(),nn=num.nonnegative(),int=nn.int(),nullable=num.nullable()
+const status=z.enum(['available','not_available'])
+const stockRow=z.object({agency:str,reference:str,product:str,quantity:nn,threshold:nn,shortage:nn,surplus:nn,unitCostTnd:nullable,observedDailySales:nullable,coverageDays:nullable,lastSale:str.nullable(),dormantCandidate:z.boolean(),proposedTransfer:nn,remainingGap:nn,surplusValueTnd:nullable,action:str})
+const marginRow=z.object({agency:str,id:str,label:str,dimension:z.enum(['client','product']),revenueTnd:num,coveragePercent:nn,grossMarginTnd:nullable,marginPercent:nullable,marginAtPlus3PercentTnd:nullable})
+export const decisionIntelligenceSchema=z.object({
+ version:z.literal('ds-decision-intelligence-v1'),mode:z.literal('human_review_read_only'),asOf:str,referenceDate:str,source:str,
+ stock:z.object({status,positions:int,evaluated:int,excluded:int,belowThreshold:int,dormantCandidates:int,surplusValueTnd:nullable,transferCount:int,rows:z.array(stockRow),transfers:z.array(z.object({reference:str,product:str,fromAgency:str,toAgency:str,quantity:nn,status:z.literal('review_required')})),note:str}),
+ cash:z.object({status,documents:int,excluded:int,overdueTnd:nullable,outstandingTnd:nullable,due:z.array(z.object({label:str,amountTnd:nn})),rows:z.array(z.object({agency:str,invoiceId:str,customerId:str.nullable(),customer:str,dueDate:str,outstandingTnd:nn,daysOverdue:int,daysUntilDue:int,priority:z.enum(['critical','high','medium','scheduled']),action:str})),note:str}),
+ customers:z.object({status,customers:int,missingIdentityRows:int,segments:z.array(z.object({segment:str,clients:int,revenueTnd:num})),rows:z.array(z.object({agency:str,customerId:str,customer:str,lastPurchase:str,recencyDays:int,frequency:int,netRevenueTnd:num,segment:str,action:str})),note:str}),
+ affinity:z.object({status,baskets:int,excludedBaskets:int,missingProductRows:int,rules:int,rows:z.array(z.object({agency:str,a:str,b:str,nameA:str,nameB:str,count:int,baskets:int,support:nn,confidenceAB:nn,confidenceBA:nn,lift:nn})),note:str}),
+ profitability:z.object({status,groups:int,fullyCosted:int,excluded:int,negativeMarginGroups:int,clients:z.array(marginRow),products:z.array(marginRow),note:str}),
+ suppliers:z.object({status,suppliers:int,comparableArticles:int,rows:z.array(z.object({agency:str,supplierId:str,supplier:str,documentCount:int,amountTnd:nn,meanDocumentLagDays:nn,duplicates:int})),prices:z.array(z.object({agency:str,sku:str,productId:str,suppliers:int,lowestObservedTnd:nn,highestObservedTnd:nn,lowestSupplier:str,lowestDate:str,spreadTnd:nn})),note:str}),
+ limitations:z.array(str)
+})
+export const decisionForecastsSchema=z.object({version:z.literal('ds-decision-forecast-v1'),verifiedProduction:z.literal(false),evaluated:int,admitted:int,rows:z.array(z.object({kind:z.enum(['sales','collections']),dimension:z.enum(['total','agency','family']),label:str,agency:str.nullable(),trainingMonths:int,observedMonths:int,holdoutMonths:int,model:str.nullable(),wape:nullable,baselineWape:nullable,bias:nullable,status:z.enum(['backtested_pilot','insufficient_history','rejected_backtest']),reason:str,predictions:z.array(z.object({month:str,amountTnd:nn,lowerTnd:nn,upperTnd:nn}))})),note:str})
