@@ -43,6 +43,8 @@ Ouvrir `http://127.0.0.1:8444`, se connecter au sandbox depuis **Plateformes BI 
 
 Le worker crée des rappels d'échéance **dans l'application** (idempotents par mission/jour, toutes les 60 secondes). Les écrans de notifications se mettent à jour toutes les 15 à 20 secondes. Il n'y a pas encore d'envoi WhatsApp, email ni push, ni programmation automatique d'actions ERP.
 
+**Rôle PostgreSQL du worker (correction du 30/12/2026, SEC-01).** Le worker n'exécute plus aucune requête avec les privilèges de son rôle de connexion. Sa seule lecture transversale — la liste des identifiants d'organisations actives — s'exécute après `SET LOCAL ROLE ai_negoce_app`, dans une transaction en lecture seule (`server/agents/workspace-worker-core.ts`) ; tout le reste passe par la transaction d'organisation du magasin, donc sous RLS. Les organisations sans espace de travail sont écartées avant toute écriture. Un rôle de connexion sans privilège, membre de `ai_negoce_app`, lui suffit : c'est celui que la pile de conteneurs lui donne. Vérifié le 30/12/2026 sur un PostgreSQL 17.12 temporaire pour les deux lectures du registre ; le worker complet n'a pas été lancé en continu avec ce rôle. Détail : [`../SECURITY_MODEL.md`](../SECURITY_MODEL.md), section 6.
+
 ## API
 
 | Opération | Méthode | Endpoint |
@@ -67,6 +69,18 @@ Le backend utilise le fournisseur LLM configuré dans `server/llm/` ; les requê
 
 En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le provider de démonstration `mock` n'est **pas accepté** pour les conversations Agentic avancées. Les modèles et clés de production ne sont pas inclus dans le dépôt et aucune disponibilité du service externe n'a été vérifiée automatiquement.
 
+### Ce qui part chez le fournisseur (correction du 30/12/2026, AG-01)
+
+- **Noms de tiers remplacés par des alias.** Avant l'appel, chaque nom de client, de fournisseur et de représentant présent dans le jeu de données est remplacé, dans les constats, l'historique et la question, par un alias (`CLIENT_1`, `FOURNISSEUR_1`, `COLLABORATEUR_1`). La correspondance ne vit que le temps de la requête ; elle sert à rétablir les noms dans la réponse affichée à l'utilisateur autorisé. Le nombre de tiers masqués est renvoyé (`context.pseudonymizedThirdParties`) et tracé dans l'audit.
+- **Limite déclarée dans `server/agents/pseudonymize.ts`** : la détection porte sur le nom exact (casse, accents et espaces ignorés), à partir de trois caractères. Un nom partiel ou un surnom saisi par l'utilisateur n'est pas détecté. Les montants, références de pièces et noms d'agences ne sont pas masqués.
+- **Données et instructions séparées.** Les instructions voyagent dans le message système ; le texte issu de l'ERP voyage dans un bloc délimité (`<donnees_erp>`) placé avant la question, pour qu'un libellé ne soit pas lu comme une consigne.
+
+### Échecs du fournisseur et quota (correction du 30/12/2026, AG-04)
+
+- Un quota journalier s'applique par utilisateur (`AGENTIC_DAILY_LLM_CALL_LIMIT`, 40 par défaut) et par organisation (`AGENTIC_TENANT_DAILY_LLM_CALL_LIMIT`, 250 par défaut). Dépassement : `429 MODEL_BUDGET_EXCEEDED`.
+- L'unité est réservée avant l'appel. **Si le fournisseur échoue, elle est rendue** : l'appel n'est pas décompté (`quotaCharged: false`) et il est compté à part (`failedCallsToday`). Seul un appel auquel le fournisseur a répondu reste décompté, y compris lorsque la réponse n'a pas pu être enregistrée (`500 AGENT_CHAT_NOT_SAVED`).
+- L'échec porte une cause lisible par programme, sans le texte du fournisseur : `timeout` (504), `rate_limited`, `insufficient_credit`, `authentication` (503), `refusal` (422), `unreachable`, `provider_error`, `empty_response`, `other` (502). Le code reste `AGENT_LLM_UNAVAILABLE` ; le champ `retryable` indique si la même demande peut aboutir plus tard. Tableau complet : [`../../API_DOCUMENTATION.md`](../../API_DOCUMENTATION.md).
+
 ### Fournisseur Claude (Anthropic)
 
 `server/llm/anthropic-provider.ts` appelle l'API Messages avec le SDK officiel `@anthropic-ai/sdk`, côté serveur uniquement. Particularités à connaître :
@@ -75,8 +89,8 @@ En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le 
 - Le raisonnement du modèle est toujours actif et facturé comme des tokens de sortie. Le plafond de réponse demandé par l'agent (320 ou 440 tokens) est donc augmenté d'une marge de raisonnement ; la consommation enregistrée est celle renvoyée par l'API, raisonnement compris.
 - `ANTHROPIC_EFFORT` vaut `low` par défaut, adapté à des réponses courtes fondées sur des faits fournis et au délai de 15 secondes de l'endpoint.
 - `temperature` n'est pas transmis : les modèles Claude actuels rejettent les paramètres d'échantillonnage.
-- Repli sur refus activé (`fallbacks: "default"`) : si le modèle décline une demande pour une raison de politique, l'API la rejoue sur un modèle de repli ; le nom du modèle réellement utilisé est enregistré avec le message. Un refus de toute la chaîne produit `502 AGENT_LLM_UNAVAILABLE`, jamais une réponse inventée.
-- Les erreurs du fournisseur sont converties en codes stables (`ANTHROPIC_AUTH_FAILED`, `ANTHROPIC_RATE_LIMITED`, `ANTHROPIC_BAD_REQUEST`…) sans recopier le message du fournisseur ni la clé.
+- Repli sur refus activé (`fallbacks: "default"`) : si le modèle décline une demande pour une raison de politique, l'API la rejoue sur un modèle de repli ; le nom du modèle réellement utilisé est enregistré avec le message. Un refus de toute la chaîne produit `422 AGENT_LLM_UNAVAILABLE` avec `cause: "refusal"` (ce document annonçait 502 avant la correction du 30/12/2026), jamais une réponse inventée.
+- Les erreurs du fournisseur sont converties en codes stables (`ANTHROPIC_AUTH_FAILED`, `ANTHROPIC_RATE_LIMITED`, `ANTHROPIC_BAD_REQUEST`, `ANTHROPIC_INSUFFICIENT_CREDIT`…) sans recopier le message du fournisseur ni la clé ; chacune porte une cause (`server/llm/errors.ts`) qui détermine le statut HTTP renvoyé au navigateur. Un crédit insuffisant répond donc `503` avec `cause: "insufficient_credit"`.
 
 État de vérification au 27/12/2026 : les tests unitaires passent avec un client simulé. Un appel réel a authentifié la clé mais l'API a répondu `400 – credit balance is too low` : **aucune conversation réelle n'a donc pu être vérifiée** tant que le compte n'a pas de crédit API.
 
@@ -110,10 +124,19 @@ La CI générale OCR / Copilot doit toujours être réparée indépendamment.
 Les vues Agentic v2 réutilisent la même source de données et le périmètre agence que les API
 BI/Data Science. Endpoints ajoutés :
 
-- GET /api/v1/agentic/workspace/predictions?agency=Sfax : prévisions pilotes issues du modèle
-  ridge-trend-v1.0.0, uniquement si 10 mois complets consécutifs et quatre validations
-  chronologiques réussissent (WAPE <= 35 %, biais <= 30 %). Le résultat porte sa version,
-  la date de clôture et son statut. NON CERTIFIÉ POUR PRODUCTION.
+- GET /api/v1/agentic/workspace/predictions?agency=Sfax : prévision pilote du CA mensuel
+  (correction du 30/12/2026, DS-01). Le modèle s'appelle désormais
+  linear-trend-naive-gated-v2.0.0 : une tendance linéaire par moindres carrés ordinaires.
+  Il était publié sous le nom « ridge_trend » sans avoir jamais été une régression ridge.
+  Il n'est admis que s'il devance la meilleure référence naïve (dernière valeur, moyenne de
+  l'historique, même mois de l'année précédente à partir de 24 mois) d'au moins 10 % de
+  WAPE, sur une fenêtre de sélection puis sur une fenêtre de test distincte, avec au moins
+  8 origines glissantes, et sous les plafonds WAPE <= 35 % et |biais| <= 30 %. Sinon
+  `predictions` est vide et `referenceForecast` porte la référence naïve, étiquetée comme
+  telle ; si même la référence dépasse les plafonds, rien n'est affiché. Tous ces seuils
+  sont des paramètres non validés par le métier (server/ds-policy.ts). Règle complète :
+  docs/DATA_SCIENCE_FORECAST_POLICY.md. Le résultat porte sa version, la version de la
+  politique, la date de clôture et son statut. NON CERTIFIÉ POUR PRODUCTION.
 - GET /api/v1/agentic/workspace/signals : alertes métier pour les reviewers, avec agence,
   source, date d'arrêté et acquittement. POST /signals/scan est réservé à l'admin et
   n'utilise que les sources locales autorisées. POST /signals/:id/acknowledge trace l'accusé.

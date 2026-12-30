@@ -1,0 +1,94 @@
+# Reverse proxy of the AI-NEGOCE stack (audit PRD-03).
+#
+# NEVER RUN on the authoring workstation (no Docker there, 2026-12-30). Syntax is checked by
+# `caddy validate` during the image build; behaviour is checked by the CI job
+# `.github/workflows/container-smoke.yml`.
+#
+# One origin for the whole product, as in development (dashboards/agentic-ai/vite.config.ts):
+#   /                 portal (dist-agentic/index.html), single-page application
+#   /suite            Intelligence Suite: a client-side route of the same page
+#   /platform/bi/     BI 360 build
+#   /platform/bi-demo/ fictional CSV scenarios (Database/extractions/demonstration only)
+#   /api/*            Express API
+#   /healthz /readyz  liveness and readiness of the API (/api/v1/livez, /api/v1/readyz)
+#
+# SITE_ADDRESS selects the TLS mode:
+#   localhost             HTTPS with Caddy's own local authority (browser warning unless the
+#                         root certificate is trusted); HTTP redirects to HTTPS. Default.
+#   :80                   plain HTTP, for a trial on one machine or behind another TLS endpoint
+#   suite.example.com     public name: certificate obtained and renewed automatically
+#                         (ports 80 and 443 reachable from the Internet, volume /data kept)
+{
+	admin off
+	skip_install_trust
+}
+
+{$SITE_ADDRESS:localhost} {
+	root * /srv
+
+	# Static files only: the API sets its own security headers (helmet in server/app.ts).
+	# BI 360 is framed by the portal from the same origin, hence SAMEORIGIN and not DENY.
+	# No Strict-Transport-Security here: it is recorded per host name, not per port, and
+	# on `localhost` it would also force HTTPS on the plain-HTTP development servers.
+	@static not path /api/* /healthz /readyz
+	header @static {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	encode @static zstd gzip
+
+	# `route` keeps the order written below.
+	route {
+		# Never answered from this origin, whatever the image contains: raw extraction paths
+		# and the two development-only mounts (legacy Data Science prototype and suite
+		# mock-up, both made of fictional figures; audit PRD-06).
+		@never path /data/extractions/* /Database/extractions/* /platform/ds /platform/ds/* /platform/suite-preview /platform/suite-preview/*
+		respond @never 404
+
+		handle /api/* {
+			reverse_proxy api:3001
+		}
+		handle /healthz {
+			rewrite * /api/v1/livez
+			reverse_proxy api:3001
+		}
+		handle /readyz {
+			rewrite * /api/v1/readyz
+			reverse_proxy api:3001
+		}
+
+		# Content-hashed bundles: cached for long when present, 404 (not the page) when absent.
+		@bundle {
+			path /assets/* /platform/bi/assets/*
+			file
+		}
+		handle @bundle {
+			header Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		@bundlePath path /assets/* /platform/bi/assets/*
+		respond @bundlePath 404
+
+		handle /platform/bi/* {
+			header Cache-Control "no-cache"
+			try_files {path} /platform/bi/index.html
+			file_server
+		}
+		handle /platform/* {
+			header Cache-Control "no-store"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}
+
+# Container-internal liveness of the proxy itself (compose healthcheck); not published.
+:8080 {
+	respond /proxy-healthz "ok" 200
+	respond 404
+}

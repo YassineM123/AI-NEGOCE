@@ -4,8 +4,8 @@
 - Le jeu de ventes métier conserve désormais la **quantité réelle des lignes de facture** (`sales.quantity`, nullable), en plus de l'identifiant stable de produit/client, agence, date, montant et coût.
 - `datasetFrom` lit `sales_invoice_lines.quantity` de SQLite synthétique; `analytics:seed -- --source=synthetic --replace` republie le jeu dans le **même snapshot PostgreSQL** que BI et Agentic. Pas de second référentiel.
 - `server/sku-demand-model.ts` réalise un pilote de prévision de quantité par **SKU × agence**, sans reconstruire artificiellement l'historique de stock.
-- Comparaison walk-forward de quatre derniers mois clos : dernière observation, moyenne mobile 3 mois, saisonnalité 12 mois si au moins 16 mois disponibles. WAPE et biais publiés avec WAPE de référence.
-- Adoption conditionnelle : >=10 mois observés, >=8 mois de demande positive, WAPE <=45%, |biais| <=30%; sinon `insufficient_history` / `rejected_backtest`.
+- **Corrigé le 30/12/2026.** Évaluation à origines glissantes (jusqu'à 12), avec une fenêtre de sélection et une fenêtre de test distinctes. Références naïves : dernière observation, moyenne de l'historique, même mois de l'année précédente (24 mois et saisonnalité mesurée requis, et non plus 16 mois). Candidat : moyenne mobile 3 mois. WAPE et biais publiés avec le WAPE de la référence.
+- Adoption conditionnelle : >=10 mois observés, >=8 mois de demande positive, WAPE <=45%, |biais| <=30%, **et gain d'au moins 10 % de WAPE sur la meilleure référence naïve** ; à défaut de gain, la référence naïve est affichée et étiquetée comme telle ; sinon `insufficient_history` / `rejected_backtest`. Tous ces seuils sont des paramètres non validés par le métier (`server/ds-policy.ts`) ; règle complète : [DATA_SCIENCE_FORECAST_POLICY.md](DATA_SCIENCE_FORECAST_POLICY.md).
 - Les calculs sont intégrés à `dataScience.analysis.skuDemand` sur `/api/v1/analytics/overview` avec les mêmes filtres société/agence/période que BI et Agentic. La vérification de production demeure **false**.
 
 ## Exécution de démonstration

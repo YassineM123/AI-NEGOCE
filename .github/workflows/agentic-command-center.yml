@@ -11,11 +11,12 @@ jobs:
       - run: npm ci
       - run: npm run agentic:typecheck
       - run: npm run agentic:build
-      - name: Verify all three platforms bundled
+      - name: Verify the bundle holds the portal and BI, not the prototypes
         run: |
           test -f dist-agentic/index.html
           test -f dist-agentic/platform/bi/index.html
-          test -f dist-agentic/platform/ds/index.html
+          test ! -e dist-agentic/platform/ds
+          test ! -e dist-agentic/platform/suite-preview
           test -f dist-agentic/platform/bi/assets/index-*.js
           test ! -d dist-agentic/data/extractions
           test ! -d dist-agentic/Database/extractions

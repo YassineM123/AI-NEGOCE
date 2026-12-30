@@ -11,8 +11,10 @@ Dépôt de la suite AI-NÉGOCE : un cockpit web (`/suite`) qui réunit Data Anal
 | Données | Jeu synthétique. Aucun chiffre affiché ne provient d'un ERP connecté. |
 | Connecteur ERP | Aucun. `server/app.ts` injecte `UnconfiguredErpAdapter` ; avec `NODE_ENV=production`, les routes analytiques répondent 503 (PRD-01). |
 | Connexion des utilisateurs | L'API sait vérifier un jeton OIDC, mais aucun frontend ne propose de connexion OIDC. Seule la session de développement (`AUTH_MODE=local-dev`, poste local) fonctionne (PRD-02). |
-| Déploiement | Image Docker incomplète : elle ne construit ni ne sert la suite ; `docker-compose.yml` ne contient que `postgres` et `api`, sans proxy TLS, worker ni étape de migration (PRD-03). Voir l'avertissement de [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md). |
-| Prévisions et modèles | Non validés. Aucun modèle n'est homologué (`modelServingVerified: false`, `verifiedProduction: false`) ; l'audit ne leur reconnaît pas de compétence démontrée (DS-01 à DS-03). |
+| Déploiement | Pile de conteneurs écrite le 30 décembre 2026 et **jamais exécutée** (Docker absent du poste de rédaction) : images `runtime` et `proxy`, services `postgres`, `migrate`, `api`, `worker`, `proxy`, scripts de sauvegarde et de restauration. Sa première exécution est le job CI `container-smoke`. Même démarrée, elle ne permet à aucun utilisateur de se connecter (ligne précédente) et `/readyz` y répond 503 (PRD-03, OPS-02). Voir [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md). |
+| Rôles PostgreSQL | En production, l'API refuse de démarrer avec un rôle superutilisateur ou `BYPASSRLS` ; la pile de conteneurs la connecte avec un rôle sans privilège. Vérifié sur un PostgreSQL 17 temporaire, pas dans les conteneurs (SEC-01). Voir [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md). |
+| Autorisations | Deux mécanismes coexistent : permissions nommées (dont les modules BI 360 depuis le 30 décembre 2026) et listes de rôles sur 47 routes. La matrice implémentée attend la validation du propriétaire (SEC-02). |
+| Prévisions et modèles | Non validés. Aucun modèle n'est homologué (`modelServingVerified: false`, `verifiedProduction: false`). Depuis le 30 décembre 2026, une prévision de modèle n'est publiée que si elle devance la meilleure référence naïve ; les seuils sont des paramètres non validés par le métier et une sortie (`advancedModels.collections`) suit encore l'ancienne règle. Voir [`docs/DATA_SCIENCE_FORECAST_POLICY.md`](docs/DATA_SCIENCE_FORECAST_POLICY.md) (DS-01 à DS-03, DS-08). |
 | Indicateurs | Trois moteurs de calcul coexistent, avec des définitions divergentes pour un même indicateur (PRD-04, BI-13 à BI-18). |
 | Écriture dans l'ERP | Désactivée. Une recommandation approuvée reste un dossier relu. |
 | Résultats de tests | Aucun chiffre n'est publié dans ce fichier. Les rapports datés portent un bandeau « Document historique ». |
@@ -46,7 +48,7 @@ npm run agentic:dev   # portail et suite sur 8444 ; démarre l'API sur 3001 si e
 
 Ouvrir `http://127.0.0.1:8444/suite?connect=sandbox`. Sous Windows, `START-AI-NEGOCE.cmd` (ou `npm run launch`) effectue l'installation, prépare un PostgreSQL local sous `var/` et ouvre cette adresse. L'application historique se lance séparément avec `npm run dev` (port 8443).
 
-Compléments : [intégration des plateformes](docs/PLATFORM_INTEGRATION.md), [PostgreSQL commun](docs/UNIFIED_POSTGRES_DEMO.md), [workflows Agentic](docs/agentic/ADVANCED_WORKFLOWS.md), [suite v1](docs/intelligence-suite-v1.md).
+Compléments : [intégration des plateformes](docs/PLATFORM_INTEGRATION.md), [PostgreSQL commun](docs/UNIFIED_POSTGRES_DEMO.md), [workflows Agentic](docs/agentic/ADVANCED_WORKFLOWS.md), [suite v1](docs/intelligence-suite-v1.md), [variables d'environnement](docs/CONFIGURATION.md), [autorisations et rôles PostgreSQL](docs/SECURITY_MODEL.md), [sauvegarde et restauration](docs/BACKUP_RESTORE.md), [décisions en attente du propriétaire](docs/audit/DECISIONS_EN_ATTENTE.md).
 
 Le chat des agents demande un fournisseur de modèle de langage configuré côté serveur (`LLM_PROVIDER`, clé Gemini ou Anthropic). Sans fournisseur, le service répond 503 et n'invente pas de réponse. Les missions et approbations ne sont durables qu'avec PostgreSQL (`DATABASE_URL`) ; les rappels d'échéance demandent `npm run agentic:worker`.
 

@@ -15,6 +15,14 @@ Pour lancer le backend et les trois dashboards avec une seule commande :
 
 Le portail démarre sur `http://127.0.0.1:8444`, lance automatiquement l'API locale sur le port `3001` et le serveur BI 360 React interne sur le port loopback `8461` (variable `BI360_PORT`). BI 360 est exposé sous `/platform/bi/`, Data Science sous `/platform/ds/`.
 
+## Mise à jour du 30 décembre 2026
+
+Ce document décrit le poste de développement. Trois points ont changé avec les corrections de l'audit du 30 décembre 2026 :
+
+- **Autorisations.** Les modules détaillés de BI 360 (`/api/v1/bi/360/*`) exigent une permission par domaine : un rôle `commercial` ne lit plus la rentabilité, les achats ni les finances. Matrice implémentée le 2026-12-30, à valider par le propriétaire : [SECURITY_MODEL.md](SECURITY_MODEL.md).
+- **Filtres.** Une agence inconnue de la source répond 404 `AGENCY_NOT_FOUND` (et non plus 200 avec des zéros) ; une période inversée répond 400. Détail : [../API_DOCUMENTATION.md](../API_DOCUMENTATION.md).
+- **Origine unique hors développement.** La pile de conteneurs reproduit cette origine avec un proxy (`deploy/proxy/Caddyfile`) : `/`, `/suite`, `/platform/bi/`, `/platform/bi-demo/` et `/api/*`. Le prototype Data Science hérité (`/platform/ds/`) et la maquette (`/platform/suite-preview/`) n'y sont pas servis, et BI Standard V6 (`/platform/bi-v6/`) n'a pas de build. La pile n'a jamais été exécutée sur ce poste : [../DEPLOYMENT_GUIDE.md](../DEPLOYMENT_GUIDE.md).
+
 ## Session commune
 
 En développement, un seul clic « Connecter la session sandbox » crée la session locale. Le jeton reste **en mémoire dans l'application React parente** : il n'est ni stocké dans un navigateur ni transmis aux iframes.
@@ -31,7 +39,7 @@ Le backend fournit un snapshot versionné depuis /api/v1/analytics/overview, ave
 
 **Mode connecté (BI + Data Science)** : le même appel gouverné /api/v1/analytics/overview renvoie maintenant insights, un agrégat descriptif fondé sur les ventes postées TND, filtrées sur les mêmes agences et dates. Il inclut évolution mensuelle, documents uniques, clients distincts, top clients, récence, concentration, indicateur de variation entre mois clos, couverture des coûts et disponibilité des sources. Les 15 onglets BI 360 (Cockpit, Ventes, Clients, Articles, Rentabilité, Commandes et devis, Finances, Encaissements, Achats, Fournisseurs, Stocks, Prévisions, Qualité, Couverture et Catalogue des KPI) affichent ces agrégats et modules descriptifs du même snapshot ; les domaines non calculables affichent N/D avec justification. Chaque carte KPI fournit une analyse au survol et un détail au clic. Aucune source CSV locale ni base SQLite parallèle n'est substituée en silence en mode connecté.
 
-**Limites restantes** : les simulations locales Data Science restent accessibles seulement en mode non connecté. La version connectée Data Science reçoit les calculs serveur du même dataset et des mêmes filtres (portefeuille, récence, tendances, pilote CA si backtest admissible, stocks, créances et scénarios). modelServingVerified=false : aucun modèle n'est homologué en production. Les modules sans données complètes affichent N/D. Les rapports des quatre spécialistes Agentic et d'AI Director utilisent désormais les mêmes agences et les mêmes dates from/to que BI/DS. La date d'arrêté du dataset reste distincte de la période sélectionnée ; aucune série historique de stock n'est reconstruite. Les coûts par facture, échéances et PMP demeurent indisponibles sur l'extrait IAINEG. L'API repose sur les datasets injectés/sandbox, sans connecteur officiel ERP LAI.
+**Limites restantes** : les simulations locales Data Science restent accessibles seulement en mode non connecté. La version connectée Data Science reçoit les calculs serveur du même dataset et des mêmes filtres (portefeuille, récence, tendances, pilote CA seulement s'il devance la meilleure référence naïve — sinon la référence naïve, étiquetée comme telle —, stocks, créances et scénarios ; règle et seuils non validés : [DATA_SCIENCE_FORECAST_POLICY.md](DATA_SCIENCE_FORECAST_POLICY.md)). modelServingVerified=false : aucun modèle n'est homologué en production. Les modules sans données complètes affichent N/D. Les rapports des quatre spécialistes Agentic et d'AI Director utilisent désormais les mêmes agences et les mêmes dates from/to que BI/DS. La date d'arrêté du dataset reste distincte de la période sélectionnée ; aucune série historique de stock n'est reconstruite. Les coûts par facture, échéances et PMP demeurent indisponibles sur l'extrait IAINEG. L'API repose sur les datasets injectés/sandbox, sans connecteur officiel ERP LAI.
 
 ## PostgreSQL commun (local-dev)
 
@@ -61,7 +69,7 @@ Le test serveur valide les permissions, l'isolation des agences/organisations, l
 
 1. API ERP LAI réelle, source de vérité et contrôles de rapprochement des KPI.
 2. Étendre les analyses Data Science connectées aux champs absents (co-achats, fournisseurs, production, impact), homologuer les comparaisons métier et vérifier les périodes sur données ERP LAI.
-3. Homologuer les modèles prédictifs sur données réelles avec jeux de validation chronologiques, calibration et monitoring MLOps (le ridge actuel reste expérimental).
+3. Homologuer les modèles prédictifs sur données réelles avec jeux de validation chronologiques, calibration et monitoring MLOps (la tendance linéaire actuelle, publiée auparavant sous le nom « ridge » à tort, reste expérimentale ; les seuils de `server/ds-policy.ts` sont des paramètres non validés).
 4. Authentification OIDC/SSO production, CSP et durcissement du portail.
 5. Exploiter PostgreSQL durablement et homologuer les workflows Agentic existants : missions datées, conversations datées, approbations séparées, notifications in-app et audit serveur. Les missions créées avant l'ajout des périodes sont des dossiers legacy « toutes dates » et n'apparaissent pas dans les trois sélections datées du portail.
 6. Correction de la pipeline qualité générale (OCR, Copilot).

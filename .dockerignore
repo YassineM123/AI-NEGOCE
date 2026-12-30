@@ -1,6 +1,39 @@
-node_modules
-dist
-.env
-var
-.git
-coverage
+# Allow-list: nothing enters the build context unless it is named below.
+# The repository tracks artefacts that must never reach an image or a registry
+# (evidence/ screenshots, data/, the pseudonymised extracts of Database/extractions/,
+# reports/, .env): excluding everything first keeps a new directory out by default.
+*
+
+# Dependency manifests
+!package.json
+!package-lock.json
+
+# Legacy application build (npm run build -> dist/)
+!index.html
+!vite.config.ts
+!tsconfig.json
+!.figma
+!public
+!src
+
+# Portal, Intelligence Suite and BI 360 builds (npm run agentic:build -> dist-agentic/)
+!dashboards
+!shared
+# Only the fully fictional scenarios; every other extraction directory stays out.
+!Database/extractions/demonstration
+
+# API, worker and migrations (runtime image)
+!server
+!scripts
+!migrations
+
+# Reverse proxy configuration (proxy image)
+!deploy/proxy
+
+# Never, even inside an allowed directory
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+**/.env
+**/.env.*

@@ -50,7 +50,7 @@ Les 16 vues affichent exclusivement `dataScience.analysis` et `insights` de `GET
 Règles d'affichage :
 
 - **Production** et **Impact des actions** n'ont pas de données dans le jeu analysé : la vue l'indique et liste les données requises (pour la production, les tables `Doc_Ent_Prod_Of`, `Doc_lignedet_Prod_of`, `Doc_ligneens_Prod_of`, `Doc_Ent_Prod_Prog` et `tab_besoinmat` du dictionnaire IAINEG). Aucun chiffre n'est estimé à la place.
-- Une prévision n'est tracée que si le pilote est admis par son test chronologique. Le mois en cours, incomplet, est dessiné à part et n'est jamais relié à la courbe des mois clos.
+- Une prévision de modèle n'est tracée que si le pilote devance la meilleure référence naïve de la marge fixée dans `server/ds-policy.ts` ; à défaut, le serveur renvoie la référence naïve, étiquetée comme telle (règle et seuils non validés : [DATA_SCIENCE_FORECAST_POLICY.md](DATA_SCIENCE_FORECAST_POLICY.md) ; le rendu de ce cas dans la suite n'a pas été revérifié dans un navigateur le 30/12/2026). Le mois en cours, incomplet, est dessiné à part et n'est jamais relié à la courbe des mois clos.
 - Quand la période contient moins de dix mois clos, les modèles mensuels s'abstiennent ; la vue l'explique et propose « Analyser l'historique 2025–2026 ».
 - « Modèles homologués » vaut toujours 0 : le contrat fixe `verifiedProduction=false`. « Pilote admissible » signifie test chronologique réussi sur le jeu courant, pas homologation.
 - « Créer mission » envoie au serveur un sélecteur (type, agence, identifiants) et la référence du snapshot ; montants et libellés sont recalculés côté serveur. Une confirmation précède chaque création ; rien n'est écrit dans l'ERP.

@@ -1,0 +1,141 @@
+# Container smoke test (audit PRD-03, SEC-01, OPS-02, TST-09).
+#
+# WRITTEN WITHOUT BEING RUN: there is no Docker on the authoring workstation (2026-12-30).
+# The first execution of this job is also the first build of the Dockerfile, the first
+# start of docker-compose.yml and the first real run of deploy/backup.sh and
+# deploy/restore.sh. A red result here is information about those files, not noise.
+#
+# Uses only what a GitHub-hosted runner provides: docker, docker compose, curl, openssl.
+name: container-smoke
+
+on:
+  push:
+    branches: [main, "feature/**", "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Random secrets for this run only. The identity provider and the ERP are placeholders
+      # (.invalid never resolves): the API starts, but no token can be verified and
+      # /readyz stays 503, exactly as documented in DEPLOYMENT_GUIDE.md.
+      - name: Write a throwaway .env
+        run: |
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "SITE_ADDRESS=localhost"
+            echo "FRONTEND_ORIGIN=https://localhost"
+            echo "OIDC_ISSUER=https://idp.invalid/"
+            echo "OIDC_AUDIENCE=ai-negoce-smoke"
+            echo "OIDC_JWKS_URL=https://idp.invalid/jwks.json"
+            echo "ERP_BASE_URL=https://erp.invalid"
+            echo "ERP_API_TOKEN=$(openssl rand -hex 16)"
+          } > .env
+
+      - name: Validate the compose file
+        run: docker compose config --quiet
+
+      - name: Build the runtime and proxy images
+        run: docker compose build
+
+      # Returns once postgres is healthy, migrate has exited 0, the API is healthy and the
+      # proxy is started (depends_on conditions of docker-compose.yml).
+      - name: Start the stack
+        run: docker compose up -d
+
+      - name: Wait for the liveness route through the proxy (HTTPS, local authority)
+        run: |
+          for attempt in $(seq 1 40); do
+            if curl --ipv4 --fail --silent --show-error --insecure https://localhost/healthz; then
+              echo; echo "alive after $attempt attempt(s)"; exit 0
+            fi
+            sleep 3
+          done
+          echo "liveness route never answered" >&2
+          exit 1
+
+      - name: Fetch /suite and its bundle through the proxy
+        run: |
+          status() { curl --ipv4 --silent --insecure --output /dev/null --write-out '%{http_code}' "$1"; }
+          curl --ipv4 --fail --silent --show-error --insecure https://localhost/suite --output suite.html
+          grep --quiet '<div id="root">' suite.html
+          bundle=$(grep --only-matching '/assets/[A-Za-z0-9._-]*\.js' suite.html | head -n 1)
+          test -n "$bundle"
+          test "$(status "https://localhost$bundle")" = 200
+          test "$(status https://localhost/platform/bi/)" = 200
+          # Plain HTTP is redirected to HTTPS.
+          test "$(status http://localhost/suite)" = 308
+          # A missing bundle is a 404, not the application page.
+          test "$(status https://localhost/assets/absent.js)" = 404
+          # Never served: extraction paths and the development-only mounts.
+          test "$(status https://localhost/Database/extractions/any.csv)" = 404
+          test "$(status https://localhost/data/extractions/any.csv)" = 404
+          test "$(status https://localhost/platform/ds/)" = 404
+          test "$(status https://localhost/platform/suite-preview/)" = 404
+          # The API is reached through the proxy and refuses an anonymous call.
+          test "$(status https://localhost/api/v1/me)" = 401
+          echo "readyz answers $(status https://localhost/readyz) (503 expected while no ERP connector exists)"
+
+      - name: Check the database role of the API and the worker (SEC-01)
+        run: |
+          role=$(docker compose exec -T postgres psql -U ai_negoce -d ai_negoce -At -c \
+            "SELECT rolsuper::text || '/' || rolbypassrls::text || '/' || pg_has_role(rolname, 'ai_negoce_app', 'MEMBER')::text FROM pg_roles WHERE rolname = 'ai_negoce_login'")
+          echo "ai_negoce_login superuser/bypassrls/member: $role"
+          test "$role" = "false/false/true"
+          docker compose ps --status running --services | grep --line-regexp worker
+          if docker compose logs --no-color worker | grep --quiet "cycle failed"; then
+            echo "the worker reported a failed cycle" >&2; exit 1
+          fi
+
+      - name: Restart without loss (migrations and role provisioning run a second time)
+        run: |
+          count() { docker compose exec -T postgres psql -U ai_negoce -d ai_negoce -At -c "SELECT count(*) FROM schema_migrations"; }
+          before=$(count)
+          docker compose down
+          docker compose up -d
+          curl --ipv4 --fail --silent --show-error --insecure --retry 20 --retry-delay 3 --retry-all-errors https://localhost/healthz
+          test "$(count)" = "$before"
+          test "$before" -ge 10
+
+      # First real execution of deploy/backup.sh and deploy/restore.sh.
+      - name: Backup, restore into a new database, refuse to overwrite it (OPS-02)
+        run: |
+          mkdir -p var/backups var/backup-keys
+          openssl rand -hex 24 > var/backup-keys/passphrase
+          tools() { docker compose --profile ops run --rm -T -e BACKUP_PASSPHRASE_FILE=/keys/passphrase "$@"; }
+          tools -e BACKUP_ENCRYPTION=passphrase dbtools /deploy/backup.sh
+          archive=$(basename "$(ls var/backups/*.dump.gpg | head -n 1)")
+          tools -e RESTORE_DATABASE=ai_negoce_restore dbtools /deploy/restore.sh "/backups/$archive"
+          source_count=$(docker compose exec -T postgres psql -U ai_negoce -d ai_negoce -At -c "SELECT count(*) FROM schema_migrations")
+          restored_count=$(docker compose exec -T postgres psql -U ai_negoce -d ai_negoce_restore -At -c "SELECT count(*) FROM schema_migrations")
+          test "$source_count" = "$restored_count"
+          # Second restore over the now non-empty database: must refuse with exit code 3.
+          set +e
+          tools -e RESTORE_DATABASE=ai_negoce_restore dbtools /deploy/restore.sh "/backups/$archive"
+          code=$?
+          set -e
+          test "$code" = 3
+
+      - name: Show the state of the stack on failure
+        if: failure()
+        run: |
+          docker compose ps --all
+          docker compose logs --no-color --tail 200
+
+      - name: Tear down
+        if: always()
+        run: docker compose --profile ops down --volumes --remove-orphans

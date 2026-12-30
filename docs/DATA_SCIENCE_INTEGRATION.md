@@ -17,7 +17,7 @@ Ce lot cible la démonstration sandbox, sans écriture ni connexion transactionn
 |---|---|---|
 | Direction | CA, clients, mois, documents | Source sandbox, non ERP homologué |
 | Clients / Churn | Récence 0–29 / 30–89 / ≥90 jours, top clients | Churn observé descriptif, aucune probabilité ML |
-| Prévisions | Ridge expérimental sur mois clos, backtest chronologique | Minimum 10 mois consécutifs ; sinon N/D |
+| Prévisions | Tendance linéaire par moindres carrés (publiée auparavant sous le nom « ridge », à tort), admise seulement si elle devance la meilleure référence naïve de 10 % de WAPE sur une fenêtre de test distincte ; sinon la référence naïve est affichée comme telle. Seuils non validés par le métier : [DATA_SCIENCE_FORECAST_POLICY.md](DATA_SCIENCE_FORECAST_POLICY.md) (corrigé le 30/12/2026) | Minimum 10 mois clos consécutifs pour une référence, 14 pour admettre un modèle ; sinon N/D |
 | Stocks | Nombre de positions sous seuil et références | Snapshot courant ; pas de stock historique |
 | Finance | Balance âgée sur factures émises pendant la période | Pas de cash-flow bancaire |
 | Stratégie | CA sous hypothèses -10 %, 0 %, +15 % | Simulation arithmétique, pas prévision ML |

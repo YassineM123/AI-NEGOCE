@@ -46,3 +46,12 @@ See [docs/PLATFORM_INTEGRATION.md](docs/PLATFORM_INTEGRATION.md). Keep BI/DS and
 - Reviews enforce maker/checker separation and expected-version compare-and-set. An approved recommendation remains a reviewed dossier only; ERP write-back is disabled.
 - Validate with `npx vitest run server/agents/workspace.api.test.ts` and `npx playwright test --config dashboards/agentic-ai/playwright.config.ts`. With `TEST_DATABASE_URL` pointing to a disposable PostgreSQL database, also run `npx vitest run server/agents/workspace.pg.test.ts`.
 - See `docs/agentic/ADVANCED_WORKFLOWS.md` for operational setup, caveats and test accounts.
+
+## Container stack and database roles
+
+- `Dockerfile` (targets `runtime` and `proxy`), `docker-compose.yml`, `deploy/` and `.github/workflows/container-smoke.yml` were written on 2026-12-30 on a workstation without Docker. Until the `container-smoke` job has passed on a commit, describe them as "not executed"; never claim the stack was started locally. See `DEPLOYMENT_GUIDE.md`.
+- `.dockerignore` is an allow-list. A new top-level directory needed by a build must be added to it; `evidence/`, `data/`, `reports/`, `.env` and `Database/extractions/` (except `demonstration/`) must stay out of every image.
+- The API and the worker connect with an unprivileged login role that is a member of `ai_negoce_app` (`scripts/provision-app-role.ts`); only migrations and backups use the owner role. In production `server/db-role-check.ts` refuses a `SUPERUSER` or `BYPASSRLS` connection role. Do not weaken that check, and keep every tenant query inside the store's tenant transaction. Validate with `npx vitest run server/db-role-check.test.ts`. See `docs/SECURITY_MODEL.md`.
+- Regenerate `docs/API_ROUTES.md` with `node scripts/gen-api-routes.mjs` after any change to route registration or guards.
+- Forecast admission thresholds live in `server/ds-policy.ts` and are unvalidated policy parameters; describe them as such (`docs/DATA_SCIENCE_FORECAST_POLICY.md`).
+- Decisions only the owner can take are listed in `docs/audit/DECISIONS_EN_ATTENTE.md`; do not settle them in code or documentation.

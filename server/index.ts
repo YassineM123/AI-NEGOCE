@@ -1,4 +1,5 @@
 import { createApp, defaultDependencies, type Dependencies } from "./app.js"
+import { verifyConnectionRole } from "./db-role-check.js"
 // A promise rejection or exception nobody handled leaves the process in an unknown state:
 // log it and stop with a failure code, so the supervisor restarts a clean process instead of
 // keeping a half-working one. Only the error name, message and stack are written.
@@ -27,6 +28,23 @@ if (deps.config.AUTH_MODE === "local-dev")
   console.warn(
     `[auth] AUTH_MODE=local-dev: development identities active, reachable only from this machine (${deps.config.HOST}). Never use this mode on a shared or exposed server.`,
   )
+// SEC-01: the role the API logs in with must not be able to bypass row-level security.
+// Production waits for the answer and refuses to start; elsewhere it is one warning line
+// and the listener is not delayed (the local sandbox runs as the cluster's own superuser).
+if (deps.config.DATABASE_URL) {
+  const verification = verifyConnectionRole(deps.config.DATABASE_URL, deps.config.NODE_ENV)
+  if (deps.config.NODE_ENV === "production") {
+    const decision = await verification
+    if (!decision.start) {
+      console.error(`[database] ${decision.message}`)
+      process.exit(1)
+    }
+    if (decision.message) console.warn(`[database] ${decision.message}`)
+  } else
+    void verification.then((decision) => {
+      if (decision.message) console.warn(`[database] ${decision.message}`)
+    })
+}
 const app = createApp(deps)
 const server = app.listen(deps.config.API_PORT, deps.config.HOST, (error?: Error) => {
   // Express 5 reports bind failures here as well as through the 'error' event.

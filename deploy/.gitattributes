@@ -1,0 +1,4 @@
+# Files of this directory run inside Linux containers: always LF, including in a Windows
+# working tree (core.autocrlf=true would otherwise check them out with CRLF and break bash).
+*.sh text eol=lf
+proxy/Caddyfile text eol=lf
