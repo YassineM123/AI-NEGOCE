@@ -284,7 +284,7 @@ describe.skipIf(!url)("One PostgreSQL source: BI, Data Science, 5 Agents",()=>{
     const evaluated=first.body.dataScience.analysis.advancedModels
     expect(evaluated.collections.status).toBe("backtested_pilot")
     expect(evaluated.collections.forecast).toBeGreaterThan(0)
-    expect(evaluated.collections.holdoutSamples).toBe(4)
+    expect(evaluated.collections.holdoutSamples).toBe(6)
     expect(evaluated.suppliers.eligibleGroups).toBe(1)
     expect(evaluated.suppliers.events).toBe(24)
     expect(evaluated.suppliers.results[0].evidenceInvoiceIds).toHaveLength(4)

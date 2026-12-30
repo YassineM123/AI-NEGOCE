@@ -13,8 +13,8 @@ const permitted=(agency:string,f:Filters)=>!f.agencies||f.agencies==='*'||f.agen
 // selection window and admitted on a later test window, only if it beats the best naive
 // reference by the documented margin; seasonal methods need 24 months and measured seasonality.
 const policy=DS_POLICY.forecast
-const REFERENCES=[lastValue('last_month'),historicalMean('historical_mean'),seasonalNaive('seasonal_12')]
-const CANDIDATES=[movingAverage(3,'mean_3'),movingAverage(6,'mean_6'),linearTrend('linear_trend')]
+export const FORECAST_REFERENCES=[lastValue('last_month'),historicalMean('historical_mean'),seasonalNaive('seasonal_12')]
+export const FORECAST_CANDIDATES=[movingAverage(3,'mean_3'),movingAverage(6,'mean_6'),linearTrend('linear_trend')]
 type Point={month:string;amountTnd:number;lowerTnd:number;upperTnd:number}
 type ReferencePoint={month:string;amountTnd:number;lowerTnd:number|null;upperTnd:number|null;bandReason:string|null}
 type ReferenceForecast={method:'naive_reference';name:string;label:string;wape:number;predictions:ReferencePoint[]}
@@ -27,7 +27,7 @@ function forecast(values:Map<number,number>,cutoff:number,start:number){
  const common={trainingMonths:n,observedMonths:observed,holdoutMonths:0,model:null as string|null,wape:null as number|null,baselineWape:null as number|null,bias:null as number|null,predictions:[] as Point[],referenceForecast:null as ReferenceForecast|null}
  const minimum=policy.minTrainMonths+policy.minOriginsForReference
  const blocked=n<minimum||observed/n<policy.minObservedShare||ys.some(y=>y<0)
- const e=evaluateSeries(blocked?[]:ys,{references:REFERENCES,candidates:CANDIDATES,horizons:3,maxWape:policy.maxWapeRevenue})
+ const e=evaluateSeries(blocked?[]:ys,{references:FORECAST_REFERENCES,candidates:FORECAST_CANDIDATES,horizons:3,maxWape:policy.maxWapeRevenue})
  const admission=admissionSummary(e)
  if(e.decision==='insufficient_history'){const reason=blocked?`Minimum ${minimum} mois clos et ${policy.minObservedShare*100} % de mois observés ; historique net non négatif requis.`:e.reason;return {...common,status:'insufficient_history' as const,admission:{...admission,reason},reason}}
  const out={...common,holdoutMonths:e.testOrigins,model:e.model?.name??null,wape:e.model?r3(e.model.wape):null,baselineWape:e.reference?r3(e.reference.wape):null,bias:e.model?r3(e.model.bias):null,status:legacyStatus(e.decision),admission}

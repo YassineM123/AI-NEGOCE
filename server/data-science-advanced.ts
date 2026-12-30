@@ -4,6 +4,9 @@
  */
 import type {Dataset,Filters} from "./services.js"
 import {filteredSales} from "./services.js"
+import {FORECAST_CANDIDATES,FORECAST_REFERENCES} from "./decision-forecasts.js"
+import {evaluateSeries,legacyStatus} from "./forecast-evaluation.js"
+import {DS_POLICY} from "./ds-policy.js"
 
 export const ADVANCED_DS_VERSION="ds-temporal-evaluation-v1"
 const r3=(x:number)=>Math.round(x*1000)/1000
@@ -122,28 +125,19 @@ export function backtestCollections(dataset:Dataset,filters:Filters={}){
  for(const r of observed){const m=month(r.date.slice(0,7));if(m<=lastClosed)sums.set(m,(sums.get(m)??0)+Math.round(r.amountTnd*1000))}
  const ys=Array.from({length:lastClosed-first+1},(_,i)=>(sums.get(first+i)??0)/1000)
  if(sums.size/ys.length<.8)return out
- const n=ys.length,hold=4
- const candidates=[
-  {name:"last_month",pred:(h:number[])=>h[h.length-1]},
-  {name:"moving_average_3",pred:(h:number[])=>h.slice(-3).reduce((s,v)=>s+v,0)/3},
-  {name:"moving_average_6",pred:(h:number[])=>h.slice(-6).reduce((s,v)=>s+v,0)/6},
- ]
- const actual=ys.slice(-hold),scores=candidates.map(c=>{
-  const predicted=actual.map((_,i)=>c.pred(ys.slice(0,n-hold+i)))
-  return {...c,score:wape(predicted,actual)}
- })
- const baseline=scores[0].score
- const ranked=scores.filter(c=>c.score!==null).sort((a,b)=>a.score!-b.score!||a.name.localeCompare(b.name))
- if(!ranked.length)return out
- const best=ranked[0],passed=best.score!<=.45
- return {...out,status:passed?"backtested_pilot" as const:"rejected_backtest" as const,
-  model:best.name,trainSamples:n-hold,holdoutSamples:hold,
-  candidates:ranked.map(x=>({name:x.name,metric:"wape" as const,score:r3(x.score!)})),
-  baselineScore:baseline===null?null:r3(baseline),selectedScore:r3(best.score!),
-  forecast:passed?r3(Math.max(0,best.pred(ys))):null,
+ // DS-07: same methods and same admission rule as decisionForecasts. A forecast is
+ // published here only for a model that beats the best naive reference.
+ const e=evaluateSeries(ys,{references:FORECAST_REFERENCES,candidates:FORECAST_CANDIDATES,horizons:1,maxWape:DS_POLICY.forecast.maxWapeRevenue})
+ if(e.decision==="insufficient_history")return {...out,reason:e.reason}
+ const admitted=e.decision==="model_admitted"
+ return {...out,status:legacyStatus(e.decision),
+  model:e.model?.name??null,trainSamples:ys.length-e.testOrigins,holdoutSamples:e.testOrigins,
+  candidates:e.methods.filter(m=>m.testWape!==null).sort((a,b)=>a.testWape!-b.testWape!||a.name.localeCompare(b.name))
+   .map(m=>({name:m.name,metric:"wape" as const,score:r3(m.testWape!)})),
+  baselineScore:e.reference?r3(e.reference.wape):null,selectedScore:e.model?r3(e.model.wape):null,
+  forecast:admitted&&e.displayed?r3(e.displayed.horizons[0].value):null,
   forecastMonth:stamp(lastClosed+1),
-  reason:passed?"Prévision de paiements clients documentés, pas de trésorerie bancaire.":
-   "WAPE chronologique hors tolérance, prévision de recouvrement non diffusée.",
+  reason:e.reason+" Paiements clients documentés, pas de trésorerie bancaire.",
  }
 }
 
