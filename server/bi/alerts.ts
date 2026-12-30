@@ -1,6 +1,9 @@
 import type { AgencyScope } from "../auth.js"
 import { ErpDatabase } from "../erp-db.js"
-import { round1, round3, safePct } from "./semantic.js"
+import { round1, round3, listReorderPositions, COSTED_LINE_SQL } from "./semantic.js"
+
+/** Stock alerts shown in the alert centre; the full count is returned as `reorderAlertCount`. */
+const STOCK_ALERT_LIST_LIMIT = 10
 import type { BusinessAlert } from "./types.js"
 
 // Store acknowledged alerts in memory
@@ -20,7 +23,7 @@ export function computeAlerts(
   db: ErpDatabase,
   scope: AgencyScope,
   includeAcknowledged = false,
-): { alerts: BusinessAlert[]; totalCount: number; criticalCount: number } {
+): { alerts: BusinessAlert[]; totalCount: number; criticalCount: number; reorderAlertCount: number } {
   const asOf = db.asOf()
   const inScope = db.scopeFilter(scope)
   const alerts: BusinessAlert[] = []
@@ -64,35 +67,25 @@ export function computeAlerts(
     })
   }
 
-  // 2. Critical Stockout / Below Reorder Point
-  const lowStockItems = db.all<{
-    productId: string
-    sku: string
-    productName: string
-    agencyName: string
-    qty: number
-    reorderPoint: number
-  }>(
-    `SELECT p.id productId, p.sku, p.name productName, a.name agencyName,
-            i.current_quantity qty, coalesce(i.reorder_point, p.reorder_point, 10) reorderPoint
-       FROM inventory i
-       JOIN products p ON p.id = i.product_id
-       JOIN agencies a ON a.id = i.agency_id
-      WHERE i.current_quantity <= (coalesce(i.reorder_point, p.reorder_point, 10) / 2)
-        AND ${inScope("i.agency_id")}
-      ORDER BY (i.current_quantity / coalesce(i.reorder_point, p.reorder_point, 10)) ASC LIMIT 10`,
-  )
+  // 2. Stock-outs and positions at/below their reorder point: same rule and same population as
+  // the inventory screen (BI-08). The list is the most urgent slice of the full, counted set.
+  const reorderPositions = listReorderPositions(db, inScope("i.agency_id"))
+  const lowStockItems = reorderPositions.slice(0, STOCK_ALERT_LIST_LIMIT)
 
   for (const item of lowStockItems) {
     const id = `alert_stock_${item.productId}_${item.agencyName}`
+    const isStockout = item.status === "stockout"
     alerts.push({
       id,
-      severity: item.qty <= 0 ? "critical" : "warning",
+      severity: isStockout ? "critical" : "warning",
       category: "stock",
-      title: item.qty <= 0 ? "Rupture de stock imminente" : "Stock sous le seuil critique",
+      title: isStockout ? "Rupture de stock" : "Stock sous le seuil de réapprovisionnement",
       subject: `${item.sku} — ${item.productName} (${item.agencyName})`,
-      detail: `Quantité restante : ${round1(item.qty)} unités (seuil de sécurité : ${item.reorderPoint} u).`,
-      threshold: "Quantité <= Seuil / 2",
+      detail:
+        `Quantité en stock : ${round1(item.quantity)} unité(s) ; ` +
+        (item.reorderPoint !== null ? `seuil de réapprovisionnement : ${item.reorderPoint} u.` : "seuil non renseigné.") +
+        ` ${reorderPositions.length} position(s) concernée(s) au total.`,
+      threshold: "Quantité ≤ 0 ou ≤ seuil de réapprovisionnement",
       detectedAt: asOf,
       entityType: "product",
       entityId: item.productId,
@@ -155,7 +148,7 @@ export function computeAlerts(
        FROM sales_invoice_lines l
        JOIN sales_invoices s ON s.id = l.sales_invoice_id
        JOIN customers c ON c.id = s.customer_id
-      WHERE s.status = 'posted' AND s.doc_type = 'invoice' AND l.line_ht < l.line_cost
+      WHERE s.status = 'posted' AND s.doc_type = 'invoice' AND ${COSTED_LINE_SQL} AND l.line_ht < l.line_cost
         AND ${inScope("s.agency_id")}
       GROUP BY s.id
       HAVING loss > 100
@@ -186,5 +179,6 @@ export function computeAlerts(
     alerts: visibleAlerts,
     totalCount: visibleAlerts.length,
     criticalCount,
+    reorderAlertCount: reorderPositions.length,
   }
 }

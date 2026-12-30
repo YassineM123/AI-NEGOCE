@@ -4,11 +4,12 @@ import {
   calcPctChange,
   round1,
   round3,
-  safeDiv,
-  safePct,
   resolvePeriodDates,
   buildFilterClauses,
+  salesLineSum,
+  COSTED_LINE_SQL,
 } from "./semantic.js"
+import { SUPPLIER_PRICE_INCREASE_ALERT_PCT, supplierPriceChanges, supplierPriceIncreases } from "./purchases.js"
 import type { BiUniversalFilters, DiagnosticsResponse } from "./types.js"
 
 export function computeDiagnostics(
@@ -30,9 +31,10 @@ export function computeDiagnostics(
   })
 
   // 1. Diagnostic: "Pourquoi la marge a-t-elle varié ?"
+  // Margins on the lines whose cost is known only (DAT-05), like the cockpit and profitability.
   const curMarginTot = db.one<{ rev: number; cost: number }>(
-    `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) rev,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+    `SELECT ${salesLineSum("costedRevenue")} rev,
+            ${salesLineSum("cost")} cost
        FROM sales_invoices s
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
       WHERE s.status = 'posted' AND ${curClause.whereClause}`,
@@ -40,8 +42,8 @@ export function computeDiagnostics(
   )
 
   const prevMarginTot = db.one<{ rev: number; cost: number }>(
-    `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) rev,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+    `SELECT ${salesLineSum("costedRevenue")} rev,
+            ${salesLineSum("cost")} cost
        FROM sales_invoices s
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
       WHERE s.status = 'posted' AND ${prevClause.whereClause}`,
@@ -65,7 +67,7 @@ export function computeDiagnostics(
        FROM products p
        JOIN sales_invoice_lines l ON l.product_id = p.id
        JOIN sales_invoices s ON s.id = l.sales_invoice_id
-      WHERE s.status = 'posted' AND ${inScope("s.agency_id")}
+      WHERE s.status = 'posted' AND ${COSTED_LINE_SQL} AND ${inScope("s.agency_id")}
       GROUP BY p.id
       HAVING (curM - prevM) < 0
       ORDER BY (curM - prevM) ASC LIMIT 5`,
@@ -73,26 +75,16 @@ export function computeDiagnostics(
   )
 
   // 2. Diagnostic: "Quels fournisseurs ont augmenté leurs prix ?"
-  const supplierHikes = db.all<{
-    supplierName: string
-    productName: string
-    oldCost: number
-    newCost: number
-    totalImpact: number
-  }>(
-    `SELECT sup.name supplierName, p.name productName,
-            min(l.unit_cost) oldCost, max(l.unit_cost) newCost,
-            sum((l.unit_cost - (SELECT min(l2.unit_cost) FROM supplier_invoice_lines l2 JOIN supplier_invoices f2 ON f2.id = l2.supplier_invoice_id WHERE l2.product_id = p.id AND f2.supplier_id = sup.id)) * l.quantity) totalImpact
-       FROM supplier_invoice_lines l
-       JOIN supplier_invoices f ON f.id = l.supplier_invoice_id
-       JOIN suppliers sup ON sup.id = f.supplier_id
-       JOIN products p ON p.id = l.product_id
-      WHERE f.status != 'cancelled' AND f.invoice_date BETWEEN ? AND ? AND ${inScope("f.agency_id")}
-      GROUP BY sup.id, p.id
-      HAVING newCost > oldCost * 1.04
-      ORDER BY totalImpact DESC LIMIT 5`,
-    range.from, range.to,
+  // First vs last purchase price in date order, inside the agency scope and the period (BI-15).
+  const supplierClause = buildFilterClauses(db, scope, { ...filters, from: range.from, to: range.to }, {
+    agencyCol: "f.agency_id",
+    dateCol: "f.invoice_date",
+  })
+  const allSupplierHikes = supplierPriceIncreases(
+    supplierPriceChanges(db, supplierClause.whereClause, supplierClause.params),
   )
+  const supplierHikes = allSupplierHikes.slice(0, 5)
+  const supplierHikesImpact = round3(allSupplierHikes.reduce((s, h) => s + h.extraCost, 0))
 
   // 3. Diagnostic: "Pourquoi le stock dormant augmente ?"
   const dormantSummary = db.one<{ totalDormant: number; totalItems: number }>(
@@ -151,21 +143,23 @@ export function computeDiagnostics(
     {
       id: "diag_supplier_inflation",
       question: "Quels fournisseurs ont augmenté leurs prix d'achat ?",
-      executiveSummary: supplierHikes.length > 0
-        ? `${supplierHikes.length} hausses tarifaires majeures (> 4 %) ont été enregistrées sur les lignes de factures d'achat.`
-        : "Stabilité des prix d'achats constatée sur l'ensemble du catalogue fournisseurs.",
+      executiveSummary: allSupplierHikes.length > 0
+        ? `${allSupplierHikes.length} hausse(s) de prix d'achat supérieure(s) à ${SUPPLIER_PRICE_INCREASE_ALERT_PCT} % entre la première et la dernière facture de la période.`
+        : `Aucune hausse de prix d'achat supérieure à ${SUPPLIER_PRICE_INCREASE_ALERT_PCT} % entre la première et la dernière facture de la période.`,
       initialValue: 0,
-      finalValue: round3(supplierHikes.reduce((s, h) => s + h.totalImpact, 0)),
-      variation: round3(supplierHikes.reduce((s, h) => s + h.totalImpact, 0)),
+      finalValue: supplierHikesImpact,
+      variation: supplierHikesImpact,
       variationPct: null,
       contributors: supplierHikes.map((h) => ({
         dimension: "Fournisseur",
         name: `${h.supplierName} (${h.productName})`,
-        contribution: round3(h.totalImpact),
-        pctOfTotalVariation: 0,
-        explanation: `Prix unitaire passé de ${round3(h.oldCost)} DT à ${round3(h.newCost)} DT (+${round1(((h.newCost - h.oldCost) / h.oldCost) * 100)} %)`,
+        contribution: h.extraCost,
+        pctOfTotalVariation:
+          supplierHikesImpact !== 0 ? Math.abs(round1((h.extraCost / supplierHikesImpact) * 100) ?? 0) : 0,
+        explanation: `Prix unitaire passé de ${h.firstUnitCost} DT (${h.firstDate}) à ${h.lastUnitCost} DT (${h.lastDate}), soit +${h.changePct} %`,
       })),
-      methodology: "Comparaison des coûts unitaires d'achat historiques enregistrés dans les factures fournisseurs de la période.",
+      methodology:
+        "Premier et dernier prix unitaire d'achat de la période, par article et fournisseur, dans l'ordre des dates de facture et dans le périmètre d'agences sélectionné. Surcoût = Σ (prix − premier prix) × quantité.",
       confidence: "deterministic",
     },
     {

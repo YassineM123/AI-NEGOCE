@@ -1,15 +1,19 @@
 import type { AgencyScope } from "../auth.js"
 import { ErpDatabase } from "../erp-db.js"
 import {
-  calcPctChange,
   round1,
   round3,
-  safeDiv,
-  safePct,
   resolvePeriodDates,
   buildFilterClauses,
+  costCoverageOf,
+  marginFigures,
+  salesLineSum,
+  COSTED_LINE_SQL,
 } from "./semantic.js"
 import type { BiUniversalFilters, ProfitabilityResponse } from "./types.js"
+
+/** Number of loss-making lines listed in the payload; the KPIs are aggregated over all of them (BI-09). */
+export const NEGATIVE_MARGIN_LIST_LIMIT = 25
 
 export function computeProfitability(
   db: ErpDatabase,
@@ -19,8 +23,6 @@ export function computeProfitability(
   const { asOf, range, previousRange } = resolvePeriodDates(db, filters.period, filters.from, filters.to)
   const currentFilters: BiUniversalFilters = { ...filters, from: range.from, to: range.to }
   const prevFilters: BiUniversalFilters = previousRange ? { ...filters, from: previousRange.from, to: previousRange.to } : {}
-
-  const inScope = db.scopeFilter(scope)
 
   // 1. Current Period Margin Totals
   const curClause = buildFilterClauses(db, scope, currentFilters, {
@@ -33,11 +35,17 @@ export function computeProfitability(
   })
 
   const curTotals = db.one<{
-    revenue: number
+    costedRevenue: number
     cost: number
+    costedLines: number
+    missingCostLines: number
+    uncostedRevenue: number
   }>(
-    `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+    `SELECT ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost,
+            ${salesLineSum("costedLines")} costedLines,
+            ${salesLineSum("missingCostLines")} missingCostLines,
+            ${salesLineSum("uncostedRevenue")} uncostedRevenue
        FROM sales_invoices s
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
        JOIN products p ON p.id = l.product_id
@@ -45,7 +53,7 @@ export function computeProfitability(
     ...curClause.params,
   )
 
-  let prevTotals = { revenue: 0, cost: 0 }
+  let prevTotals = { costedRevenue: 0, cost: 0 }
   if (previousRange) {
     const prevClause = buildFilterClauses(db, scope, prevFilters, {
       agencyCol: "s.agency_id",
@@ -55,9 +63,9 @@ export function computeProfitability(
       productCol: "p.id",
       repCol: "s.representative_id",
     })
-    prevTotals = db.one<{ revenue: number; cost: number }>(
-      `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-              coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+    prevTotals = db.one<{ costedRevenue: number; cost: number }>(
+      `SELECT ${salesLineSum("costedRevenue")} costedRevenue,
+              ${salesLineSum("cost")} cost
          FROM sales_invoices s
          JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
          JOIN products p ON p.id = l.product_id
@@ -66,17 +74,16 @@ export function computeProfitability(
     )
   }
 
-  const curRevenue = round3(curTotals.revenue)
-  const curCost = round3(curTotals.cost)
-  const curMargin = round3(curRevenue - curCost)
+  // Margins are computed on the lines whose cost is known (DAT-05); the others are only counted.
+  const curFigures = marginFigures(curTotals)
+  const prevFigures = marginFigures(prevTotals)
+  const curMargin = curFigures.margin
+  const prevMargin = previousRange ? prevFigures.margin : 0
 
-  const prevRevenue = previousRange ? round3(prevTotals.revenue) : 0
-  const prevCost = previousRange ? round3(prevTotals.cost) : 0
-  const prevMargin = previousRange ? round3(prevRevenue - prevCost) : 0
-
-  const curMarkupRate = safePct(curMargin, curRevenue)
-  const prevMarkupRate = prevRevenue > 0 ? safePct(prevMargin, prevRevenue) : null
-  const curMarginRate = safePct(curMargin, curCost)
+  // Glossary (BI-18): markupRate = taux de marque (marge / CA HT) ; marginRate = taux de marge (marge / coût).
+  const curMarkupRate = curFigures.markupRate
+  const prevMarkupRate = previousRange ? prevFigures.markupRate : null
+  const curMarginRate = curFigures.marginRate
 
   // 2. Deterministic 4-Factor Waterfall Decomposition
   // Price, Purchase Cost, Commercial Discounts, Mix & Volume
@@ -107,7 +114,7 @@ export function computeProfitability(
          FROM sales_invoice_lines l
          JOIN sales_invoices s ON s.id = l.sales_invoice_id
          JOIN products p ON p.id = l.product_id
-        WHERE s.status = 'posted' AND ${clause.whereClause}
+        WHERE s.status = 'posted' AND ${COSTED_LINE_SQL} AND ${clause.whereClause}
         GROUP BY p.id`,
       ...clause.params,
     )
@@ -144,6 +151,20 @@ export function computeProfitability(
   const mixVolumeEffect = round3(totalGap - (roundPrice + roundCost + roundDiscount))
 
   // 3. Negative Margin Sales Detection
+  // BI-09: the loss and the number of lines come from their own aggregate over the whole period;
+  // the list below is only the worst NEGATIVE_MARGIN_LIST_LIMIT lines.
+  const NEGATIVE_MARGIN_FROM = `FROM sales_invoice_lines l
+       JOIN sales_invoices s ON s.id = l.sales_invoice_id
+       JOIN customers c ON c.id = s.customer_id
+       JOIN products p ON p.id = l.product_id
+      WHERE s.status = 'posted' AND s.doc_type = 'invoice'
+        AND ${COSTED_LINE_SQL} AND l.line_ht < l.line_cost
+        AND ${curClause.whereClause}`
+  const negativeTotals = db.one<{ lossAmount: number; linesCount: number }>(
+    `SELECT coalesce(sum(l.line_cost - l.line_ht), 0) lossAmount, count(*) linesCount
+       ${NEGATIVE_MARGIN_FROM}`,
+    ...curClause.params,
+  )
   const negativeSales = db.all<{
     invoiceNumber: string
     date: string
@@ -158,14 +179,8 @@ export function computeProfitability(
     `SELECT s.number invoiceNumber, s.invoice_date date, c.name customer,
             p.name product, l.quantity, l.unit_price unitPrice, l.unit_cost unitCost,
             l.line_ht lineHt, l.line_cost lineCost
-       FROM sales_invoice_lines l
-       JOIN sales_invoices s ON s.id = l.sales_invoice_id
-       JOIN customers c ON c.id = s.customer_id
-       JOIN products p ON p.id = l.product_id
-      WHERE s.status = 'posted' AND s.doc_type = 'invoice'
-        AND l.line_ht < l.line_cost
-        AND ${curClause.whereClause}
-      ORDER BY (l.line_cost - l.line_ht) DESC LIMIT 25`,
+       ${NEGATIVE_MARGIN_FROM}
+      ORDER BY (l.line_cost - l.line_ht) DESC, l.id ASC LIMIT ${NEGATIVE_MARGIN_LIST_LIMIT}`,
     ...curClause.params,
   ).map((r) => ({
     invoiceNumber: r.invoiceNumber,
@@ -178,51 +193,59 @@ export function computeProfitability(
     lossAmount: round3(r.lineCost - r.lineHt),
   }))
 
-  const negativeMarginLoss = negativeSales.reduce((sum, item) => sum + item.lossAmount, 0)
-
-  // 4. Margin by Category (with N-1 comparison)
+  // 4. Margin by Category (with N-1 comparison), under the same customer / category / product /
+  // representative filters as the KPIs (BI-11); the two date windows are applied inside the sums.
+  const categoryClause = buildFilterClauses(db, scope, { ...filters, from: undefined, to: undefined }, {
+    agencyCol: "s.agency_id",
+    customerCol: "s.customer_id",
+    categoryCol: "p.category_id",
+    productCol: "p.id",
+    repCol: "s.representative_id",
+  })
   const marginByCategory = db.all<{
     id: string
     name: string
     revenue: number
+    costedRevenue: number
     cost: number
-    prevRevenue: number
+    prevCostedRevenue: number
     prevCost: number
   }>(
     `SELECT pc.id, pc.name,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END END), 0) revenue,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END END), 0) cost,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END END), 0) prevRevenue,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END END), 0) prevCost
+            ${salesLineSum("revenue", "s.invoice_date BETWEEN ? AND ?")} revenue,
+            ${salesLineSum("costedRevenue", "s.invoice_date BETWEEN ? AND ?")} costedRevenue,
+            ${salesLineSum("cost", "s.invoice_date BETWEEN ? AND ?")} cost,
+            ${salesLineSum("costedRevenue", "s.invoice_date BETWEEN ? AND ?")} prevCostedRevenue,
+            ${salesLineSum("cost", "s.invoice_date BETWEEN ? AND ?")} prevCost
        FROM product_categories pc
        JOIN products p ON p.category_id = pc.id
        JOIN sales_invoice_lines l ON l.product_id = p.id
        JOIN sales_invoices s ON s.id = l.sales_invoice_id
-      WHERE s.status = 'posted' AND ${inScope("s.agency_id")}
+      WHERE s.status = 'posted' AND ${categoryClause.whereClause}
       GROUP BY pc.id ORDER BY revenue DESC`,
     range.from,
     range.to,
     range.from,
     range.to,
+    range.from,
+    range.to,
     previousRange?.from ?? "",
     previousRange?.to ?? "",
     previousRange?.from ?? "",
     previousRange?.to ?? "",
+    ...categoryClause.params,
   ).map((c) => {
     const rev = round3(c.revenue)
-    const cost = round3(c.cost)
-    const m = round3(rev - cost)
-    const pRev = round3(c.prevRevenue)
-    const pCost = round3(c.prevCost)
-    const pM = round3(pRev - pCost)
-    const curRate = safePct(m, rev)
-    const prevRate = pRev > 0 ? safePct(pM, pRev) : null
+    const cur = marginFigures(c)
+    const prev = marginFigures({ costedRevenue: c.prevCostedRevenue, cost: c.prevCost })
+    const curRate = cur.markupRate
+    const prevRate = prev.costedRevenue > 0 ? prev.markupRate : null
     return {
       id: c.id,
       name: c.name,
       revenue: rev,
-      cost,
-      margin: m,
+      cost: cur.cost,
+      margin: cur.margin,
       markupRate: curRate,
       previousMarkupRate: prevRate,
       deltaPts: curRate !== null && prevRate !== null ? round1(curRate - prevRate) : null,
@@ -234,29 +257,29 @@ export function computeProfitability(
     id: string
     name: string
     revenue: number
+    costedRevenue: number
     cost: number
   }>(
     `SELECT c.id, c.name,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+            ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost
        FROM customers c
        JOIN sales_invoices s ON s.customer_id = c.id
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
        JOIN products p ON p.id = l.product_id
       WHERE s.status = 'posted' AND ${curClause.whereClause}
-      GROUP BY c.id ORDER BY (revenue - cost) DESC LIMIT 20`,
+      GROUP BY c.id ORDER BY (costedRevenue - cost) DESC LIMIT 20`,
     ...curClause.params,
   ).map((c) => {
-    const rev = round3(c.revenue)
-    const cost = round3(c.cost)
-    const m = round3(rev - cost)
+    const figures = marginFigures(c)
     return {
       id: c.id,
       name: c.name,
-      revenue: rev,
-      cost,
-      margin: m,
-      markupRate: safePct(m, rev),
+      revenue: round3(c.revenue),
+      cost: figures.cost,
+      margin: figures.margin,
+      markupRate: figures.markupRate,
     }
   })
 
@@ -269,9 +292,11 @@ export function computeProfitability(
       marginGrowthPts: curMarkupRate !== null && prevMarkupRate !== null ? round1(curMarkupRate - prevMarkupRate) : null,
       markupRate: curMarkupRate,
       marginRate: curMarginRate,
-      negativeMarginLoss: round3(negativeMarginLoss),
-      negativeMarginCount: negativeSales.length,
+      negativeMarginLoss: round3(negativeTotals.lossAmount),
+      negativeMarginCount: negativeTotals.linesCount,
     },
+    costCoverage: costCoverageOf(curTotals),
+    negativeMarginListLimit: NEGATIVE_MARGIN_LIST_LIMIT,
     waterfallBridge: {
       previousMargin: prevMargin,
       currentMargin: curMargin,

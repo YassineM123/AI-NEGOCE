@@ -1,7 +1,7 @@
 import React from "react"
 import type { ExecutiveCockpitResponse, CockpitKpiCard } from "./types"
 import { KpiInsightCard } from "./KpiInsightCard"
-import { MoneyDisplay, fmtDt, fmtInt, fmtPct } from "./formatters"
+import { MoneyDisplay, ND, fmtDt, fmtInt, fmtPct, unavailableText } from "./formatters"
 
 interface ExecutiveCockpitViewProps {
   data: ExecutiveCockpitResponse | null
@@ -45,7 +45,9 @@ export const ExecutiveCockpitView: React.FC<ExecutiveCockpitViewProps> = ({
   const treasuryCards: CockpitKpiCard[] = [
     k.receivablesTotal,
     k.receivablesOverdue,
-    k.supplierPayables,
+    // Cumulative supplier invoices under their real name; outstanding payables are not computable
+    // (no supplier payments in the model) and the card says so in its subtitle.
+    k.supplierInvoicedTtc,
     k.cashInflow,
     k.inventoryValuation,
     k.dormantInventory,
@@ -62,7 +64,16 @@ export const ExecutiveCockpitView: React.FC<ExecutiveCockpitViewProps> = ({
           ? fmtPct(card.deltaPct)
           : null
 
-    const valueText = card.unit === "DT" ? fmtDt(card.value) : card.unit === "%" ? card.value.toFixed(1) + " %" : fmtInt(card.value) + (card.unit === "u" ? " unités" : " jours")
+    const value = card.value
+    // A null indicator is written out as unavailable with its motive, never as 0.
+    const valueText =
+      value === null
+        ? unavailableText(card.unavailableReason)
+        : card.unit === "DT"
+          ? fmtDt(value)
+          : card.unit === "%"
+            ? value.toFixed(1) + " %"
+            : fmtInt(value) + (card.unit === "u" ? " unités" : " jours")
     const comparisonText = deltaLabel ? deltaLabel + " vs N-1" : null
     const trendField = card.id === "KPI_REV_HT" ? "revenue" : card.id === "KPI_GROSS_MARGIN" ? "margin" : card.id === "KPI_PURCHASES_HT" ? "purchases" : null
     const monthlySeries = trendField ? data.monthlyTrend.map(month => ({label:month.month,value:month[trendField],formattedValue:fmtDt(month[trendField])})) : []
@@ -84,16 +95,18 @@ export const ExecutiveCockpitView: React.FC<ExecutiveCockpitViewProps> = ({
           </span>
         </div>
         <div className="bi-kpi-value">
-          {card.unit === "DT" ? (
-            <MoneyDisplay value={card.value} />
+          {value === null ? (
+            <span className="bi-money" title={valueText}><span className="bi-money-int">{ND}</span></span>
+          ) : card.unit === "DT" ? (
+            <MoneyDisplay value={value} />
           ) : card.unit === "%" ? (
-            <span className="bi-money"><span className="bi-money-int">{card.value.toFixed(1)}</span><span className="bi-money-unit">%</span></span>
+            <span className="bi-money"><span className="bi-money-int">{value.toFixed(1)}</span><span className="bi-money-unit">%</span></span>
           ) : (
-            <span className="bi-money"><span className="bi-money-int">{fmtInt(card.value)}</span><span className="bi-money-unit">{card.unit}</span></span>
+            <span className="bi-money"><span className="bi-money-int">{fmtInt(value)}</span><span className="bi-money-unit">{card.unit}</span></span>
           )}
         </div>
         <div className="bi-kpi-footer">
-          {deltaLabel ? (
+          {value === null ? null : deltaLabel ? (
             <span className={`bi-delta-pill ${isNegative ? "negative" : "positive"}`}>
               {deltaLabel} vs N-1
             </span>

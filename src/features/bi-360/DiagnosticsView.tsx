@@ -57,7 +57,13 @@ export const DiagnosticsView: React.FC<DiagnosticsViewProps> = ({ data, loading,
         <div className="bi-panel-header">
           <div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <span className="bi-badge-pill success">Analyse Déterministe 100% vérifiée</span>
+              <span className="bi-badge-pill info">
+                {current.confidence === "deterministic"
+                  ? "Calcul arithmétique sur les données chargées"
+                  : current.confidence === "high"
+                    ? "Estimation — confiance élevée"
+                    : "Estimation — confiance modérée"}
+              </span>
               <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
                 Période : {data.range.from} au {data.range.to} vs {data.previousRange.from} au {data.previousRange.to}
               </span>

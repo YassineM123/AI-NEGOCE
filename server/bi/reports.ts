@@ -6,11 +6,45 @@ import { computeProfitability } from "./profitability.js"
 import { computePurchases } from "./purchases.js"
 import { computeInventory } from "./inventory.js"
 import { computeFinance } from "./finance.js"
+import { MARGIN_GLOSSARY, UNAVAILABLE_REASON_LABELS } from "./semantic.js"
 import type { BiUniversalFilters } from "./types.js"
 
+/** Allowed values of the `module` export parameter; the route must validate against this list. */
+export const EXPORT_MODULES = ["cockpit", "sales", "profitability", "purchases", "inventory", "finance", "all"] as const
+export type ExportModule = (typeof EXPORT_MODULES)[number]
+
+export function isExportModule(value: unknown): value is ExportModule {
+  return typeof value === "string" && (EXPORT_MODULES as readonly string[]).includes(value)
+}
+
 export interface ExportReportOptions {
-  module?: "cockpit" | "sales" | "profitability" | "purchases" | "inventory" | "finance" | "all"
+  module?: ExportModule
   format?: "csv" | "json"
+}
+
+export type CsvValue = string | number | null | undefined
+
+/** French spreadsheets expect `;`; quoting and escaping follow RFC 4180. */
+export const CSV_DELIMITER = ";"
+const CSV_EOL = "\r\n"
+/** A text cell starting with one of these is evaluated as a formula by spreadsheets. */
+const FORMULA_LEAD = /^\s*[=+\-@]/
+
+/**
+ * One CSV cell. Every cell is quoted and embedded quotes are doubled (RFC 4180), so delimiters
+ * and line breaks inside a value stay inside its field. Text that a spreadsheet would run as a
+ * formula (leading `=`, `+`, `-`, `@`, also after whitespace) is neutralised with a leading
+ * apostrophe. Numbers are written as numbers; missing values as an empty field, never "undefined".
+ */
+export function csvCell(value: CsvValue): string {
+  if (value === null || value === undefined) return '""'
+  if (typeof value === "number") return Number.isFinite(value) ? `"${value}"` : '""'
+  const text = FORMULA_LEAD.test(value) ? `'${value}` : value
+  return `"${text.replace(/"/g, '""')}"`
+}
+
+export function csvRow(cells: CsvValue[]): string {
+  return cells.map(csvCell).join(CSV_DELIMITER)
 }
 
 export function generateExportReport(
@@ -37,66 +71,86 @@ export function generateExportReport(
     }
   }
 
-  // Generate structured CSV with UTF-8 BOM and standard French corporate delimiter (;)
+  // Semicolon-delimited CSV (the route prepends the UTF-8 BOM); every row goes through csvRow.
   const lines: string[] = []
-  lines.push("AI-NÉGOCE / NEXORA — RAPPORT DE GESTION BI 360 ENTERPRISE")
-  lines.push(`Date d'arrêté;${asOf}`)
-  lines.push(`Généré le;${new Date().toISOString()}`)
-  lines.push(`Périmètre agence;${filters.agency || (scope === "*" ? "Toutes agences" : scope.join(", "))}`)
-  lines.push(`Période;${filters.period ?? "Année courante"}`)
-  lines.push("")
+  const row = (...cells: CsvValue[]) => lines.push(csvRow(cells))
+  const blank = () => lines.push("")
+
+  const cockpit = computeExecutiveCockpit(db, scope, filters)
+  row("AI-NÉGOCE / NEXORA — RAPPORT DE GESTION BI 360 ENTERPRISE")
+  row("Date d'arrêté", asOf)
+  row("Généré le", new Date().toISOString())
+  row("Périmètre agence", filters.agency || (scope === "*" ? "Toutes agences" : scope.join(", ")))
+  row("Période", cockpit.period, cockpit.range.from, cockpit.range.to)
+  blank()
 
   // 1. Cockpit Section
-  const cockpit = computeExecutiveCockpit(db, scope, filters)
-  lines.push("=== VUE EXÉCUTIVE & KPIS CLÉS ===")
-  lines.push("Indicateur;Valeur;Unité;Variation N-1;Formule de calcul")
+  row("VUE EXÉCUTIVE & KPIS CLÉS")
+  row(
+    "Indicateur",
+    "Valeur",
+    "Unité",
+    "Variation vs période précédente",
+    "Unité de variation",
+    "Motif d'indisponibilité",
+    "Formule de calcul",
+  )
   for (const kpi of Object.values(cockpit.kpis)) {
-    lines.push(
-      `"${kpi.label}";"${kpi.value}";"${kpi.unit}";"${kpi.deltaPct !== null ? kpi.deltaPct + ' %' : (kpi.deltaPts !== null ? kpi.deltaPts + ' pts' : 'N/A')}";"${kpi.formula}"`,
+    const hasPct = kpi.deltaPct !== null && kpi.deltaPct !== undefined
+    const hasPts = !hasPct && kpi.deltaPts !== null && kpi.deltaPts !== undefined
+    row(
+      kpi.label,
+      kpi.value,
+      kpi.unit,
+      hasPct ? kpi.deltaPct : hasPts ? kpi.deltaPts : null,
+      hasPct ? "%" : hasPts ? "pts" : null,
+      kpi.value === null && kpi.unavailableReason ? UNAVAILABLE_REASON_LABELS[kpi.unavailableReason] : null,
+      kpi.formula,
     )
   }
-  lines.push("")
+  row("Lignes de vente sans coût (exclues des marges)", cockpit.costCoverage.missingCostLines, "u")
+  blank()
 
   // 2. Performance Agences
-  lines.push("=== PERFORMANCE PAR AGENCE ===")
-  lines.push("Agence;CA HT (DT);Marge brute (DT);Taux de marque (%);Part du CA (%)")
+  row("PERFORMANCE PAR AGENCE")
+  row("Agence", "CA HT (DT)", "Marge brute (DT)", `${MARGIN_GLOSSARY.tauxDeMarque.label} (%)`, "Part du CA (%)")
   for (const a of cockpit.agenciesPerformance) {
-    lines.push(`"${a.agency}";"${a.revenue}";"${a.margin}";"${a.markupRate ?? ''}";"${a.sharePct}"`)
+    row(a.agency, a.revenue, a.margin, a.markupRate, a.sharePct)
   }
-  lines.push("")
+  blank()
 
   // 3. Top Clients (if requested)
   if (mod === "all" || mod === "sales") {
     const sales = computeSalesIntelligence(db, scope, filters)
-    lines.push("=== TOP 20 CLIENTS ===")
-    lines.push("Client;Agence;Segment;CA HT (DT);Part (%);Factures;Taux de marque (%)")
+    row("TOP 20 CLIENTS")
+    row("Client", "Agence", "Segment", "CA HT (DT)", "Part (%)", "Factures", `${MARGIN_GLOSSARY.tauxDeMarque.label} (%)`)
     for (const c of sales.topCustomers) {
-      lines.push(`"${c.name}";"${c.agency}";"${c.segment}";"${c.revenue}";"${c.sharePct}";"${c.invoicesCount}";"${c.marginPct ?? ''}"`)
+      row(c.name, c.agency, c.segment, c.revenue, c.sharePct, c.invoicesCount, c.marginPct)
     }
-    lines.push("")
+    blank()
   }
 
   // 4. Top Fournisseurs (if requested)
   if (mod === "all" || mod === "purchases") {
     const purch = computePurchases(db, scope, filters)
-    lines.push("=== TOP FOURNISSEURS ===")
-    lines.push("Fournisseur;Ville;Achats HT (DT);Part (%);Factures;Délai contractuel (j)")
+    row("TOP FOURNISSEURS")
+    row("Fournisseur", "Ville", "Achats HT (DT)", "Part (%)", "Factures", "Délai contractuel (j)")
     for (const s of purch.topSuppliers) {
-      lines.push(`"${s.name}";"${s.city}";"${s.totalPurchasesHt}";"${s.sharePct}";"${s.invoicesCount}";"${s.paymentTermsDays}"`)
+      row(s.name, s.city, s.totalPurchasesHt, s.sharePct, s.invoicesCount, s.paymentTermsDays)
     }
-    lines.push("")
+    blank()
   }
 
   // 5. Balance Âgée Clients (if requested)
   if (mod === "all" || mod === "finance") {
     const fin = computeFinance(db, scope, filters)
-    lines.push("=== BALANCE ÂGÉE CLIENTS ===")
-    lines.push("Tranche d'ancienneté;Montant dû (DT);Nombre factures;Part (%)")
+    row("BALANCE ÂGÉE CLIENTS")
+    row("Tranche", "Montant dû (DT)", "Nombre factures", "Part (%)", "Échu")
     for (const b of fin.agingBuckets) {
-      lines.push(`"${b.label}";"${b.amount}";"${b.invoicesCount}";"${b.sharePct}"`)
+      row(b.label, b.amount, b.invoicesCount, b.sharePct, b.overdue ? "oui" : "non")
     }
-    lines.push("")
+    blank()
   }
 
-  return lines.join("\r\n")
+  return lines.join(CSV_EOL)
 }

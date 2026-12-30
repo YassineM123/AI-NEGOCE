@@ -27,6 +27,37 @@ export interface MetricDefinition {
   drillDownLevels: ("company" | "agency" | "rep" | "customer" | "product" | "invoice" | "supplier" | "category")[]
 }
 
+/**
+ * Machine-readable motive attached to every indicator returned as `null`.
+ * Rule of the BI 360 engine: a missing datum is never replaced by a plausible default number.
+ */
+export type UnavailableReason =
+  | "no_target_table" // no sales-objective table exists in the model
+  | "supplier_payments_missing" // no supplier-payment table: payables / BFR cannot be derived
+  | "no_revenue" // ratio whose denominator (net revenue HT) is zero
+  | "no_cost_of_sales" // ratio whose denominator (cost of sales) is zero or unknown
+  | "no_sales_in_window" // no posted sales in the reference window
+  | "no_invoices" // no invoice (credit notes excluded) in the period
+  | "no_stock" // no valued stock in scope
+  | "no_open_receivables" // nothing outstanding
+  | "no_overdue_receivables" // nothing overdue: an average delay does not exist
+  | "due_dates_missing" // open receivables exist but none carries a due date
+  | "reorder_point_missing" // neither the stock position nor the article has a reorder point
+  | "insufficient_history" // not enough complete months to compute the indicator
+  | "insufficient_history_for_holdout" // projection possible, out-of-sample error not measurable
+  | "no_sales_history" // no sales at all in the look-back window
+  | "not_recorded" // master datum absent from the source record
+
+/** Coverage of the cost of goods on sales lines (DAT-05): lines without cost are excluded from every margin. */
+export interface CostCoverage {
+  /** Sales lines with a known, strictly positive cost: the only lines entering margins. */
+  costedLines: number
+  /** Sales lines whose cost is NULL or 0 (0 = "unknown" after ingestion, never "free"). */
+  missingCostLines: number
+  /** Net revenue HT carried by those lines; counted in revenue, excluded from margin and margin rates. */
+  uncostedRevenueHt: number
+}
+
 export type AlertSeverity = "critical" | "warning" | "info"
 
 export interface BusinessAlert {
@@ -51,7 +82,9 @@ export interface BusinessAlert {
 export interface CockpitKpiCard {
   id: string
   label: string
-  value: number
+  /** `null` when the indicator cannot be computed from the model; see `unavailableReason`. */
+  value: number | null
+  unavailableReason?: UnavailableReason | null
   previousValue: number | null
   deltaPct: number | null
   deltaPts?: number | null
@@ -71,19 +104,26 @@ export interface ExecutiveCockpitResponse {
   kpis: {
     revenueHt: CockpitKpiCard
     grossMargin: CockpitKpiCard
-    markupRate: CockpitKpiCard // Taux de marque = Marge / CA
-    marginRate: CockpitKpiCard // Taux de marge = Marge / Coût
+    /** French "taux de marque" = marge / CA HT (the field name is historical). */
+    markupRate: CockpitKpiCard
+    /** French "taux de marge" = marge / coût d'achat (the field name is historical). */
+    marginRate: CockpitKpiCard
     purchasesHt: CockpitKpiCard
     receivablesTotal: CockpitKpiCard
     receivablesOverdue: CockpitKpiCard
+    /** Always `null`: the model holds no supplier payments, so an outstanding payable cannot be derived. */
     supplierPayables: CockpitKpiCard
+    /** What the former "payables" figure really was: cumulative supplier invoices TTC, all periods. */
+    supplierInvoicedTtc: CockpitKpiCard
     inventoryValuation: CockpitKpiCard
     dormantInventory: CockpitKpiCard
     cashInflow: CockpitKpiCard
     openOrdersCount: CockpitKpiCard
+    /** Always `null` until a sales-objective table exists (reason `no_target_table`). */
     salesTarget: CockpitKpiCard
     targetAchievementRate: CockpitKpiCard
   }
+  costCoverage: CostCoverage
   monthlyTrend: {
     month: string
     revenue: number
@@ -111,10 +151,19 @@ export interface SalesIntelligenceResponse {
   range: { from: string; to: string }
   previousRange: { from: string; to: string } | null
   kpis: {
+    /** Net revenue HT = invoicedHt - creditNotesHt. */
     totalSalesHt: number
     salesGrowthPct: number | null
+    /** Documents of type `invoice` only; credit notes are counted in `totalCreditNotes`. */
     totalInvoices: number
-    averageOrderValue: number
+    totalCreditNotes: number
+    /** HT amount of invoices, before credit notes. */
+    invoicedHt: number
+    /** HT amount of credit notes, as a positive number. */
+    creditNotesHt: number
+    /** invoicedHt / totalInvoices; `null` when the period has no invoice. */
+    averageOrderValue: number | null
+    averageOrderValueReason: UnavailableReason | null
     activeCustomersCount: number
     newCustomersCount: number
     totalDiscountsGranted: number
@@ -123,8 +172,11 @@ export interface SalesIntelligenceResponse {
   monthlyTrend: {
     month: string
     revenue: number
+    /** Invoices only (credit notes excluded). */
     ordersCount: number
-    averageBasket: number
+    creditNotesCount: number
+    /** HT of invoices / number of invoices; `null` for a month without invoice. */
+    averageBasket: number | null
   }[]
   topCustomers: {
     id: string
@@ -184,9 +236,13 @@ export interface ProfitabilityResponse {
     marginGrowthPts: number | null
     markupRate: number | null
     marginRate: number | null
+    /** Aggregated over every loss-making line of the period, not over the displayed list. */
     negativeMarginLoss: number
     negativeMarginCount: number
   }
+  costCoverage: CostCoverage
+  /** `negativeMarginSales` is truncated to this many lines; the KPIs above are not. */
+  negativeMarginListLimit: number
   waterfallBridge: {
     previousMargin: number
     currentMargin: number
@@ -237,7 +293,8 @@ export interface PurchasesResponse {
     purchasesGrowthPct: number | null
     activeSuppliersCount: number
     supplierConcentrationTop3Pct: number
-    totalPurchaseOrders: number
+    /** Purchase orders neither invoiced nor cancelled (see `isOpenPurchaseOrderStatus`). */
+    openOrdersCount: number
     openOrdersValue: number
   }
   monthlyPurchases: {
@@ -248,11 +305,11 @@ export interface PurchasesResponse {
   topSuppliers: {
     id: string
     name: string
-    city: string
+    city: string | null
     totalPurchasesHt: number
     sharePct: number
     invoicesCount: number
-    paymentTermsDays: number
+    paymentTermsDays: number | null
   }[]
   supplierConcentrationPareto: {
     rank: number
@@ -286,9 +343,16 @@ export interface InventoryResponse {
     totalValuation: number
     dormantValuation: number
     dormantPct: number
+    /** Every position in stock-out or at/below its reorder point, counted before any truncation. */
     reorderAlertCount: number
-    averageTurnoverRatio: number
-    estimatedCoverageDays: number
+    /** Positions with quantity <= 0, included in `reorderAlertCount`. */
+    stockoutCount: number
+    /** Positions in stock with no reorder point at all: they cannot be evaluated and are not alerts. */
+    reorderPointMissingCount: number
+    averageTurnoverRatio: number | null
+    averageTurnoverRatioReason: UnavailableReason | null
+    estimatedCoverageDays: number | null
+    estimatedCoverageDaysReason: UnavailableReason | null
   }
   valuationByAgency: {
     agency: string
@@ -309,23 +373,43 @@ export interface InventoryResponse {
     sharePct: number
     description: string
   }[]
-  xyzDemandAnalysis: {
-    variability: "X" | "Y" | "Z"
-    label: string
-    itemsCount: number
-    description: string
-  }[]
+  /** `null` when the sales-movement history is too short; see `xyzDemandAnalysisReason`. */
+  xyzDemandAnalysis:
+    | {
+        variability: "X" | "Y" | "Z"
+        label: string
+        itemsCount: number
+        description: string
+      }[]
+    | null
+  xyzDemandAnalysisReason: UnavailableReason | null
+  /** How the XYZ classes were computed; `null` together with `xyzDemandAnalysis`. */
+  xyzMethod: {
+    /** Complete months of sales movements used (partial current month excluded). */
+    windowMonths: number
+    from: string
+    to: string
+    /** Coefficient of variation = standard deviation / mean of monthly quantities sold. */
+    xMaxCv: number
+    yMaxCv: number
+    classifiedCount: number
+    /** Positions in stock without any sale in the window: coefficient undefined, not classified. */
+    noDemandCount: number
+  } | null
+  /** Most urgent positions only (`reorderRecommendationsLimit`); the total is `kpis.reorderAlertCount`. */
   reorderRecommendations: {
     productId: string
     sku: string
     productName: string
     agency: string
     currentQuantity: number
-    reorderPoint: number
-    suggestedReorderQuantity: number
+    reorderPoint: number | null
+    /** Indicative rule 2 x reorder point - stock; `null` without a positive reorder point. */
+    suggestedReorderQuantity: number | null
     unitCost: number
-    stockoutRisk: "high" | "medium"
+    stockoutRisk: "stockout" | "high" | "medium"
   }[]
+  reorderRecommendationsLimit: number
   dormantItems: {
     productId: string
     sku: string
@@ -345,17 +429,26 @@ export interface FinanceResponse {
     totalReceivables: number
     overdueReceivables: number
     overduePct: number
-    dsoDays: number
-    totalSupplierPayables: number
+    dsoDays: number | null
+    dsoDaysReason: UnavailableReason | null
+    /** Always `null`: no supplier-payment table exists (reason `supplier_payments_missing`). */
+    totalSupplierPayables: number | null
+    totalSupplierPayablesReason: UnavailableReason | null
+    /** Cumulative supplier invoices TTC (all periods, not cancelled): purchases invoiced, not a debt. */
+    supplierInvoicedTtc: number
     totalCollectedPeriod: number
-    averagePaymentDelayDays: number
+    /** Mean number of days late of the receivables still open and overdue. */
+    averagePaymentDelayDays: number | null
+    averagePaymentDelayDaysReason: UnavailableReason | null
   }
+  /** Sum of the buckets flagged `overdue` = kpis.overdueReceivables; sum of all = kpis.totalReceivables. */
   agingBuckets: {
-    bucket: "0-30" | "31-60" | "61-90" | "90+"
+    bucket: ReceivableAgingBucketId
     label: string
     amount: number
     invoicesCount: number
     sharePct: number
+    overdue: boolean
     tone: "success" | "info" | "warning" | "danger"
   }[]
   topDebtorCustomers: {
@@ -379,13 +472,28 @@ export interface FinanceResponse {
     invoicedTtc: number
     collectedTtc: number
   }[]
-  cashInflowForecast: {
-    periodLabel: string
-    expectedReceivables: number
-    expectedPayables: number
-    netProjectedBalance: number
-  }[]
+  /**
+   * Open receivables split by contractual due date. Not a collection forecast:
+   * overdue + sum(buckets) = outstanding. `null` when there is nothing to schedule.
+   */
+  receivablesDueSchedule: {
+    outstanding: number
+    overdue: { amount: number; invoicesCount: number }
+    buckets: {
+      bucket: ReceivableDueBucketId
+      label: string
+      amount: number
+      invoicesCount: number
+    }[]
+  } | null
+  receivablesDueScheduleReason: UnavailableReason | null
+  /** Always `null`: supplier due dates exist but supplier payments do not, so what remains payable is unknown. */
+  supplierPayablesSchedule: null
+  supplierPayablesScheduleReason: UnavailableReason
 }
+
+export type ReceivableAgingBucketId = "not_due" | "1-30" | "31-60" | "61-90" | "91-120" | "120+" | "no_due_date"
+export type ReceivableDueBucketId = "due_0_15" | "due_16_30" | "due_31_60" | "due_over_60" | "no_due_date"
 
 export interface DiagnosticsResponse {
   asOf: string
@@ -413,22 +521,54 @@ export interface DiagnosticsResponse {
 
 export interface ForecastingResponse {
   asOf: string
-  historicalMonthsRange: { from: string; to: string }
+  /** First and last month of the observed history (`null` when there is no sale at all). */
+  historicalMonthsRange: { from: string; to: string } | null
   forecastHorizonMonths: number
+  /** Naive, unvalidated projection: every future month repeats the mean of the last complete months. */
+  projection: {
+    method: "naive_mean_last_complete_months"
+    methodLabel: string
+    /** Number of complete months averaged. */
+    windowMonths: number
+    completeMonthsCount: number
+    /** Current month when it is not finished at `asOf`: shown in history, never used for the projection. */
+    partialMonthExcluded: string | null
+    /** Projected monthly net revenue HT; `null` when history is insufficient. */
+    monthlyValue: number | null
+    reason: UnavailableReason | null
+  }
+  /** Out-of-sample error: the hold-out months are removed, the projection is rebuilt without them, then compared. */
   accuracyMetrics: {
     method: string
-    mape: number // Mean Absolute Percentage Error
-    rmse: number
-    backtestWindow: string
+    sample: "out_of_sample_holdout"
+    holdoutMonths: number
+    /** Mean absolute percentage error on the hold-out; `null` when not measurable. */
+    mape: number | null
+    /** Root mean squared error on the hold-out, in DT; `null` when not measurable. */
+    rmse: number | null
+    backtestWindow: string | null
+    reason: UnavailableReason | null
   }
   salesForecast: {
     month: string
     historicalActual: number | null
+    /** True for the unfinished current month. */
+    isPartialMonth: boolean
     forecastValue: number | null
-    lowerConfidenceBound: number | null
-    upperConfidenceBound: number | null
   }[]
+  /** Arithmetic what-if on the last 12 months, volumes unchanged; `null` baseline when there is no sale. */
   simulations: {
+    baseline: {
+      from: string
+      to: string
+      revenue: number
+      /** Revenue of the lines with a known cost: the only base on which margins are simulated. */
+      costedRevenue: number
+      cost: number
+      grossMargin: number
+      missingCostLines: number
+    } | null
+    reason: UnavailableReason | null
     priceSensitivity: {
       priceAdjustmentPct: number
       simulatedRevenue: number
@@ -439,7 +579,8 @@ export interface ForecastingResponse {
       costAdjustmentPct: number
       simulatedGrossMargin: number
       deltaMarginDt: number
-      markupRatePct: number
+      /** Taux de marque (marge / CA HT) after the simulated cost change. */
+      markupRatePct: number | null
     }[]
   }
 }

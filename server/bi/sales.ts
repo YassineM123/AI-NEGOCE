@@ -4,10 +4,10 @@ import {
   calcPctChange,
   round1,
   round3,
-  safeDiv,
-  safePct,
   resolvePeriodDates,
   buildFilterClauses,
+  marginFigures,
+  salesLineSum,
 } from "./semantic.js"
 import type { BiUniversalFilters, SalesIntelligenceResponse } from "./types.js"
 
@@ -20,8 +20,6 @@ export function computeSalesIntelligence(
   const currentFilters: BiUniversalFilters = { ...filters, from: range.from, to: range.to }
   const prevFilters: BiUniversalFilters = previousRange ? { ...filters, from: previousRange.from, to: previousRange.to } : {}
 
-  const inScope = db.scopeFilter(scope)
-
   // 1. Overall Sales KPIs
   const curClause = buildFilterClauses(db, scope, currentFilters, {
     agencyCol: "s.agency_id",
@@ -32,15 +30,23 @@ export function computeSalesIntelligence(
     repCol: "s.representative_id",
   })
 
+  // BI-16: invoices and credit notes are counted and summed separately. The average basket is the
+  // HT of invoices divided by the number of invoices; a credit note is neither a basket nor a sale.
   const curTotals = db.one<{
     totalHt: number
+    invoicedHt: number
+    creditNotesHt: number
     invoicesCount: number
+    creditNotesCount: number
     activeCustomersCount: number
     totalDiscounts: number
     totalGrossPrice: number
   }>(
     `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) totalHt,
-            count(DISTINCT s.id) invoicesCount,
+            coalesce(sum(CASE WHEN s.doc_type = 'invoice' THEN l.line_ht END), 0) invoicedHt,
+            coalesce(sum(CASE WHEN s.doc_type = 'credit_note' THEN l.line_ht END), 0) creditNotesHt,
+            count(DISTINCT CASE WHEN s.doc_type = 'invoice' THEN s.id END) invoicesCount,
+            count(DISTINCT CASE WHEN s.doc_type = 'credit_note' THEN s.id END) creditNotesCount,
             count(DISTINCT s.customer_id) activeCustomersCount,
             coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -1 ELSE 1 END * (l.quantity * l.unit_price - l.line_ht)), 0) totalDiscounts,
             coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -1 ELSE 1 END * (l.quantity * l.unit_price)), 0) totalGrossPrice
@@ -71,33 +77,43 @@ export function computeSalesIntelligence(
     ).totalHt
   }
 
-  // Count new customers who made their first purchase within the current period
+  // Count new customers who made their first purchase within the current period, among the
+  // customers and representatives selected by the filters (BI-11).
+  const newCustomersClause = buildFilterClauses(db, scope, currentFilters, {
+    agencyCol: "s.agency_id",
+    dateCol: "s.invoice_date",
+    customerCol: "s.customer_id",
+    repCol: "s.representative_id",
+  })
   const newCustomersCount = db.one<{ n: number }>(
     `SELECT count(DISTINCT s.customer_id) n
        FROM sales_invoices s
-      WHERE s.status = 'posted' AND s.invoice_date BETWEEN ? AND ? AND ${inScope("s.agency_id")}
+      WHERE s.status = 'posted' AND ${newCustomersClause.whereClause}
         AND s.customer_id NOT IN (
           SELECT DISTINCT customer_id FROM sales_invoices
            WHERE status = 'posted' AND invoice_date < ?
         )`,
-    range.from,
-    range.to,
+    ...newCustomersClause.params,
     range.from,
   ).n
 
   const totalSalesHt = round3(curTotals.totalHt)
-  const averageOrderValue = curTotals.invoicesCount > 0 ? round3(totalSalesHt / curTotals.invoicesCount) : 0
+  const averageOrderValue = curTotals.invoicesCount > 0 ? round3(curTotals.invoicedHt / curTotals.invoicesCount) : null
   const averageDiscountPct = curTotals.totalGrossPrice > 0 ? round1((curTotals.totalDiscounts / curTotals.totalGrossPrice) * 100) ?? 0 : 0
 
   // 2. Monthly Trend (Revenue, Invoices, Average Basket)
   const monthlyTrend = db.all<{
     month: string
     revenue: number
+    invoicedHt: number
     ordersCount: number
+    creditNotesCount: number
   }>(
     `SELECT substr(s.invoice_date, 1, 7) month,
             coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            count(DISTINCT s.id) ordersCount
+            coalesce(sum(CASE WHEN s.doc_type = 'invoice' THEN l.line_ht END), 0) invoicedHt,
+            count(DISTINCT CASE WHEN s.doc_type = 'invoice' THEN s.id END) ordersCount,
+            count(DISTINCT CASE WHEN s.doc_type = 'credit_note' THEN s.id END) creditNotesCount
        FROM sales_invoices s
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
        JOIN products p ON p.id = l.product_id
@@ -108,7 +124,8 @@ export function computeSalesIntelligence(
     month: m.month,
     revenue: round3(m.revenue),
     ordersCount: m.ordersCount,
-    averageBasket: m.ordersCount > 0 ? round3(m.revenue / m.ordersCount) : 0,
+    creditNotesCount: m.creditNotesCount,
+    averageBasket: m.ordersCount > 0 ? round3(m.invoicedHt / m.ordersCount) : null,
   }))
 
   // 3. Top Customers & Pareto Analysis
@@ -118,13 +135,15 @@ export function computeSalesIntelligence(
     agency: string
     segment: string
     revenue: number
+    costedRevenue: number
     cost: number
     invoicesCount: number
   }>(
-    `SELECT c.id, c.name, a.name agency, coalesce(c.segment, 'Standard') segment,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost,
-            count(DISTINCT s.id) invoicesCount
+    `SELECT c.id, c.name, a.name agency, coalesce(c.segment, 'Non renseigné') segment,
+            ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost,
+            count(DISTINCT CASE WHEN s.doc_type = 'invoice' THEN s.id END) invoicesCount
        FROM customers c
        JOIN sales_invoices s ON s.customer_id = c.id
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
@@ -154,8 +173,6 @@ export function computeSalesIntelligence(
 
   const topCustomers = customerRows.slice(0, 20).map((c) => {
     const rev = round3(c.revenue)
-    const cost = round3(c.cost)
-    const margin = rev - cost
     return {
       id: c.id,
       name: c.name,
@@ -164,7 +181,7 @@ export function computeSalesIntelligence(
       revenue: rev,
       sharePct: totalSalesHt > 0 ? round1((rev / totalSalesHt) * 100) ?? 0 : 0,
       invoicesCount: c.invoicesCount,
-      marginPct: safePct(margin, rev),
+      marginPct: marginFigures(c).markupRate,
     }
   })
 
@@ -176,12 +193,14 @@ export function computeSalesIntelligence(
     category: string
     quantitySold: number
     revenue: number
+    costedRevenue: number
     cost: number
   }>(
     `SELECT p.id, p.sku, p.name, pc.name category,
             coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.quantity ELSE l.quantity END), 0) quantitySold,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+            ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost
        FROM products p
        JOIN product_categories pc ON pc.id = p.category_id
        JOIN sales_invoice_lines l ON l.product_id = p.id
@@ -191,7 +210,6 @@ export function computeSalesIntelligence(
     ...curClause.params,
   ).map((p) => {
     const rev = round3(p.revenue)
-    const cost = round3(p.cost)
     return {
       id: p.id,
       sku: p.sku,
@@ -199,7 +217,7 @@ export function computeSalesIntelligence(
       category: p.category,
       quantitySold: round1(p.quantitySold) ?? 0,
       revenue: rev,
-      marginPct: safePct(rev - cost, rev),
+      marginPct: marginFigures(p).markupRate,
     }
   })
 
@@ -209,13 +227,15 @@ export function computeSalesIntelligence(
     name: string
     agency: string
     revenue: number
+    costedRevenue: number
     cost: number
     invoicesCount: number
   }>(
     `SELECT r.id, r.name, a.name agency,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost,
-            count(DISTINCT s.id) invoicesCount
+            ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost,
+            count(DISTINCT CASE WHEN s.doc_type = 'invoice' THEN s.id END) invoicesCount
        FROM representatives r
        JOIN sales_invoices s ON s.representative_id = r.id
        JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
@@ -226,14 +246,13 @@ export function computeSalesIntelligence(
     ...curClause.params,
   ).map((r) => {
     const rev = round3(r.revenue)
-    const cost = round3(r.cost)
     return {
       id: r.id,
       name: r.name,
       agency: r.agency,
       revenue: rev,
       invoicesCount: r.invoicesCount,
-      marginPct: safePct(rev - cost, rev),
+      marginPct: marginFigures(r).markupRate,
     }
   })
 
@@ -242,11 +261,13 @@ export function computeSalesIntelligence(
     categoryId: string
     name: string
     revenue: number
+    costedRevenue: number
     cost: number
   }>(
     `SELECT pc.id categoryId, pc.name,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost
+            ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost
        FROM product_categories pc
        JOIN products p ON p.id = pc.id OR p.category_id = pc.id
        JOIN sales_invoice_lines l ON l.product_id = p.id
@@ -256,13 +277,12 @@ export function computeSalesIntelligence(
     ...curClause.params,
   ).map((cat) => {
     const rev = round3(cat.revenue)
-    const cost = round3(cat.cost)
     return {
       categoryId: cat.categoryId,
       name: cat.name,
       revenue: rev,
       sharePct: totalSalesHt > 0 ? round1((rev / totalSalesHt) * 100) ?? 0 : 0,
-      marginPct: safePct(rev - cost, rev),
+      marginPct: marginFigures(cat).markupRate,
     }
   })
 
@@ -272,7 +292,7 @@ export function computeSalesIntelligence(
     customersCount: number
     revenue: number
   }>(
-    `SELECT coalesce(c.segment, 'Standard') segment,
+    `SELECT coalesce(c.segment, 'Non renseigné') segment,
             count(DISTINCT c.id) customersCount,
             coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue
        FROM customers c
@@ -300,7 +320,11 @@ export function computeSalesIntelligence(
       totalSalesHt,
       salesGrowthPct: prevTotalHt ? calcPctChange(totalSalesHt, prevTotalHt) : null,
       totalInvoices: curTotals.invoicesCount,
+      totalCreditNotes: curTotals.creditNotesCount,
+      invoicedHt: round3(curTotals.invoicedHt),
+      creditNotesHt: round3(curTotals.creditNotesHt),
       averageOrderValue,
+      averageOrderValueReason: averageOrderValue === null ? "no_invoices" : null,
       activeCustomersCount: curTotals.activeCustomersCount,
       newCustomersCount,
       totalDiscountsGranted: round3(curTotals.totalDiscounts),

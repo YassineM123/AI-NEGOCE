@@ -1,14 +1,119 @@
 import type { AgencyScope } from "../auth.js"
 import { ErpDatabase } from "../erp-db.js"
-import {
-  round1,
-  round3,
-  safeDiv,
-  safePct,
-  resolvePeriodDates,
-  buildFilterClauses,
-} from "./semantic.js"
-import type { BiUniversalFilters, FinanceResponse } from "./types.js"
+import { fromM, round1, round3, toM, resolvePeriodDates, buildFilterClauses } from "./semantic.js"
+import type {
+  BiUniversalFilters,
+  FinanceResponse,
+  ReceivableAgingBucketId,
+  ReceivableDueBucketId,
+} from "./types.js"
+
+/** Window, in days, of the DSO: receivables / sales TTC of the window x window. */
+export const DSO_WINDOW_DAYS = 90
+
+/**
+ * Aged balance (BI-12). A receivable is overdue from the day after its due date, exactly like the
+ * "overdue" KPI, so the buckets flagged `overdue` add up to it. A receivable without due date has
+ * no age: it gets its own bucket instead of being pushed into the oldest one.
+ */
+export const RECEIVABLE_AGING_BUCKETS: {
+  bucket: ReceivableAgingBucketId
+  label: string
+  overdue: boolean
+  /** Inclusive upper bound in days late; `null` = open-ended or not applicable. */
+  maxDaysLate: number | null
+  tone: "success" | "info" | "warning" | "danger"
+}[] = [
+  { bucket: "not_due", label: "Non échu", overdue: false, maxDaysLate: 0, tone: "success" },
+  { bucket: "1-30", label: "Échu 1–30 j", overdue: true, maxDaysLate: 30, tone: "info" },
+  { bucket: "31-60", label: "Échu 31–60 j", overdue: true, maxDaysLate: 60, tone: "warning" },
+  { bucket: "61-90", label: "Échu 61–90 j", overdue: true, maxDaysLate: 90, tone: "warning" },
+  { bucket: "91-120", label: "Échu 91–120 j", overdue: true, maxDaysLate: 120, tone: "danger" },
+  { bucket: "120+", label: "Échu > 120 j", overdue: true, maxDaysLate: null, tone: "danger" },
+  { bucket: "no_due_date", label: "Sans échéance", overdue: false, maxDaysLate: null, tone: "info" },
+]
+
+/** Open receivables not yet due, by contractual due date (BI-03). Bounds are days from the cut-off date. */
+export const RECEIVABLE_DUE_BUCKETS: { bucket: ReceivableDueBucketId; label: string; maxDaysAhead: number | null }[] = [
+  { bucket: "due_0_15", label: "Échéance sous 0 à 15 jours", maxDaysAhead: 15 },
+  { bucket: "due_16_30", label: "Échéance sous 16 à 30 jours", maxDaysAhead: 30 },
+  { bucket: "due_31_60", label: "Échéance sous 31 à 60 jours", maxDaysAhead: 60 },
+  { bucket: "due_over_60", label: "Échéance au-delà de 60 jours", maxDaysAhead: null },
+  { bucket: "no_due_date", label: "Sans échéance", maxDaysAhead: null },
+]
+
+const DAY_MS = 86_400_000
+function dayNumber(date: string | null): number | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}/.test(date)) return null
+  const t = Date.parse(`${date.slice(0, 10)}T00:00:00Z`)
+  return Number.isFinite(t) ? Math.round(t / DAY_MS) : null
+}
+
+export function agingBucketOf(daysLate: number | null): ReceivableAgingBucketId {
+  if (daysLate === null) return "no_due_date"
+  if (daysLate <= 0) return "not_due"
+  if (daysLate <= 30) return "1-30"
+  if (daysLate <= 60) return "31-60"
+  if (daysLate <= 90) return "61-90"
+  if (daysLate <= 120) return "91-120"
+  return "120+"
+}
+
+export function dueBucketOf(daysAhead: number | null): ReceivableDueBucketId {
+  if (daysAhead === null) return "no_due_date"
+  if (daysAhead <= 15) return "due_0_15"
+  if (daysAhead <= 30) return "due_16_30"
+  if (daysAhead <= 60) return "due_31_60"
+  return "due_over_60"
+}
+
+type Tally = { amountM: number; count: number }
+const emptyTally = (): Tally => ({ amountM: 0, count: 0 })
+
+/**
+ * One pass over the open receivables, in integer millimes, feeding the totals, the aged balance
+ * and the due-date schedule. Sharing the pass is what guarantees, to the millime:
+ *   sum(aged buckets) = outstanding ; sum(overdue aged buckets) = overdue ;
+ *   overdue + sum(schedule buckets) = outstanding.
+ */
+export function receivablesPortfolio(rows: { outstanding: number; dueDate: string | null }[], asOf: string) {
+  const today = dayNumber(asOf)!
+  const aging = new Map<ReceivableAgingBucketId, Tally>(RECEIVABLE_AGING_BUCKETS.map((b) => [b.bucket, emptyTally()]))
+  const schedule = new Map<ReceivableDueBucketId, Tally>(RECEIVABLE_DUE_BUCKETS.map((b) => [b.bucket, emptyTally()]))
+  const overdue = emptyTally()
+  const total = emptyTally()
+  let daysLateSum = 0
+  let withDueDate = 0
+
+  for (const row of rows) {
+    const amountM = toM(row.outstanding)
+    const due = dayNumber(row.dueDate)
+    const daysLate = due === null ? null : today - due
+    const add = (t: Tally) => {
+      t.amountM += amountM
+      t.count += 1
+    }
+    add(total)
+    add(aging.get(agingBucketOf(daysLate))!)
+    if (due !== null) withDueDate++
+    if (daysLate !== null && daysLate > 0) {
+      add(overdue)
+      daysLateSum += daysLate
+    } else {
+      add(schedule.get(dueBucketOf(daysLate === null ? null : -daysLate))!)
+    }
+  }
+
+  return {
+    total,
+    overdue,
+    aging,
+    schedule,
+    withDueDate,
+    /** Mean days late of the receivables still open and overdue; `null` when none is overdue. */
+    averageDaysOverdue: overdue.count > 0 ? daysLateSum / overdue.count : null,
+  }
+}
 
 export function computeFinance(
   db: ErpDatabase,
@@ -19,55 +124,56 @@ export function computeFinance(
   const currentFilters: BiUniversalFilters = { ...filters, from: range.from, to: range.to }
   const inScope = db.scopeFilter(scope)
 
-  // 1. Receivables Total and Overdue
+  // 1. Open receivables: totals, aged balance and due-date schedule from a single pass.
   const recvClause = buildFilterClauses(db, scope, filters, {
     agencyCol: "r.agency_id",
     customerCol: "r.customer_id",
   })
-
-  const recvTotals = db.one<{
-    totalOutstanding: number
-    totalOverdue: number
-    avgDaysOverdue: number | null
-  }>(
-    `SELECT coalesce(sum(r.outstanding), 0) totalOutstanding,
-            coalesce(sum(CASE WHEN r.due_date < ? THEN r.outstanding END), 0) totalOverdue,
-            avg(CASE WHEN r.due_date < ? THEN (julianday(?) - julianday(r.due_date)) END) avgDaysOverdue
-       FROM receivables r
-      WHERE r.outstanding > 0 AND ${recvClause.whereClause}`,
+  const portfolio = receivablesPortfolio(
+    db.all<{ outstanding: number; dueDate: string | null }>(
+      `SELECT r.outstanding, r.due_date dueDate
+         FROM receivables r
+        WHERE r.outstanding > 0 AND ${recvClause.whereClause}`,
+      ...recvClause.params,
+    ),
     asOf,
-    asOf,
-    asOf,
-    ...recvClause.params,
   )
 
-  const totalReceivables = round3(recvTotals.totalOutstanding)
-  const overdueReceivables = round3(recvTotals.totalOverdue)
+  const totalReceivables = fromM(portfolio.total.amountM)
+  const overdueReceivables = fromM(portfolio.overdue.amountM)
   const overduePct = totalReceivables > 0 ? round1((overdueReceivables / totalReceivables) * 100) ?? 0 : 0
 
-  // 2. DSO (Days Sales Outstanding) Calculation
-  // DSO = (Receivables TTC / Sales TTC over the last 90 days) * 90
-  const salesTtc90d = db.one<{ totalTtc: number }>(
+  // 2. DSO = receivables TTC / sales TTC of the last DSO_WINDOW_DAYS days x DSO_WINDOW_DAYS.
+  // Numerator and denominator share the agency and customer filters. Without sales in the
+  // window the ratio does not exist: null, never a "typical" 45 days (BI-06).
+  const dsoSalesClause = buildFilterClauses(db, scope, filters, {
+    agencyCol: "agency_id",
+    customerCol: "customer_id",
+  })
+  const salesTtcWindow = db.one<{ totalTtc: number }>(
     `SELECT coalesce(sum(CASE doc_type WHEN 'credit_note' THEN -total_ttc ELSE total_ttc END), 0) totalTtc
        FROM sales_invoices
-      WHERE status = 'posted' AND invoice_date > date(?, '-90 days') AND ${inScope("agency_id")}`,
+      WHERE status = 'posted' AND invoice_date > date(?, '-${DSO_WINDOW_DAYS} days') AND ${dsoSalesClause.whereClause}`,
     asOf,
+    ...dsoSalesClause.params,
   ).totalTtc
 
-  const dsoDays = salesTtc90d > 0 ? Math.round((totalReceivables / salesTtc90d) * 90) : 45
+  const dsoDays = salesTtcWindow > 0 ? Math.round((totalReceivables / salesTtcWindow) * DSO_WINDOW_DAYS) : null
 
-  // 3. Supplier Payables (Dettes fournisseurs)
-  const payablesClause = buildFilterClauses(db, scope, filters, {
+  // 3. Supplier side (BI-05). The model holds supplier invoices but no supplier payments, so the
+  // amount still owed is unknown: payables are null. The cumulative invoiced amount is returned
+  // under its real name.
+  const supplierInvoicedClause = buildFilterClauses(db, scope, filters, {
     agencyCol: "f.agency_id",
     supplierCol: "f.supplier_id",
   })
-  const totalSupplierPayables = round3(
-    db.one<{ payables: number }>(
-      `SELECT coalesce(sum(f.total_ttc), 0) payables
+  const supplierInvoicedTtc = round3(
+    db.one<{ totalTtc: number }>(
+      `SELECT coalesce(sum(f.total_ttc), 0) totalTtc
          FROM supplier_invoices f
-        WHERE f.status IN ('posted', 'pending', 'approved', 'submitted') AND ${payablesClause.whereClause}`,
-      ...payablesClause.params,
-    ).payables,
+        WHERE f.status != 'cancelled' AND ${supplierInvoicedClause.whereClause}`,
+      ...supplierInvoicedClause.params,
+    ).totalTtc,
   )
 
   // 4. Actual Collected Cash in the Period
@@ -86,72 +192,19 @@ export function computeFinance(
     ).collected,
   )
 
-  // 5. Receivables Aging Buckets (Balance âgée)
-  // Buckets: 0-30, 31-60, 61-90, 90+ days
-  const agingRows = db.all<{
-    bucket: "0-30" | "31-60" | "61-90" | "90+"
-    amount: number
-    invoicesCount: number
-  }>(
-    `SELECT CASE
-              WHEN age <= 30 THEN '0-30'
-              WHEN age <= 60 THEN '31-60'
-              WHEN age <= 90 THEN '61-90'
-              ELSE '90+'
-            END bucket,
-            coalesce(sum(outstanding), 0) amount,
-            count(*) invoicesCount
-       FROM (SELECT r.outstanding,
-                    max(0, CAST(julianday(?) - julianday(r.due_date) AS INTEGER)) age
-               FROM receivables r
-              WHERE r.outstanding > 0 AND ${recvClause.whereClause})
-      GROUP BY bucket`,
-    asOf,
-    ...recvClause.params,
-  )
-
-  const bucketMap = new Map(agingRows.map((b) => [b.bucket, b]))
-  const getBucket = (b: "0-30" | "31-60" | "61-90" | "90+") => bucketMap.get(b) ?? { bucket: b, amount: 0, invoicesCount: 0 }
-
-  const b0_30 = getBucket("0-30")
-  const b31_60 = getBucket("31-60")
-  const b61_90 = getBucket("61-90")
-  const b90_plus = getBucket("90+")
-
-  const agingBuckets: FinanceResponse["agingBuckets"] = [
-    {
-      bucket: "0-30",
-      label: "Courant (0–30 j)",
-      amount: round3(b0_30.amount),
-      invoicesCount: b0_30.invoicesCount,
-      sharePct: totalReceivables > 0 ? round1((b0_30.amount / totalReceivables) * 100) ?? 0 : 0,
-      tone: "success",
-    },
-    {
-      bucket: "31-60",
-      label: "Retard modéré (31–60 j)",
-      amount: round3(b31_60.amount),
-      invoicesCount: b31_60.invoicesCount,
-      sharePct: totalReceivables > 0 ? round1((b31_60.amount / totalReceivables) * 100) ?? 0 : 0,
-      tone: "info",
-    },
-    {
-      bucket: "61-90",
-      label: "Retard élevé (61–90 j)",
-      amount: round3(b61_90.amount),
-      invoicesCount: b61_90.invoicesCount,
-      sharePct: totalReceivables > 0 ? round1((b61_90.amount / totalReceivables) * 100) ?? 0 : 0,
-      tone: "warning",
-    },
-    {
-      bucket: "90+",
-      label: "Contentieux / Risque (90+ j)",
-      amount: round3(b90_plus.amount),
-      invoicesCount: b90_plus.invoicesCount,
-      sharePct: totalReceivables > 0 ? round1((b90_plus.amount / totalReceivables) * 100) ?? 0 : 0,
-      tone: "danger",
-    },
-  ]
+  // 5. Aged balance (BI-12): not due / 1-30 / 31-60 / 61-90 / 91-120 / > 120 / no due date.
+  const agingBuckets: FinanceResponse["agingBuckets"] = RECEIVABLE_AGING_BUCKETS.map((def) => {
+    const tally = portfolio.aging.get(def.bucket)!
+    return {
+      bucket: def.bucket,
+      label: def.label,
+      amount: fromM(tally.amountM),
+      invoicesCount: tally.count,
+      sharePct: portfolio.total.amountM > 0 ? round1((tally.amountM / portfolio.total.amountM) * 100) ?? 0 : 0,
+      overdue: def.overdue,
+      tone: def.tone,
+    }
+  })
 
   // 6. Top Debtor Customers
   const topDebtorCustomers = db.all<{
@@ -193,7 +246,7 @@ export function computeFinance(
     amount: number
     paymentsCount: number
   }>(
-    `SELECT coalesce(p.method, 'Virement') method,
+    `SELECT coalesce(p.method, 'Non renseigné') method,
             coalesce(sum(p.amount), 0) amount,
             count(*) paymentsCount
        FROM payments p
@@ -238,27 +291,25 @@ export function computeFinance(
     collectedTtc: round3(m.collectedTtc),
   }))
 
-  // 9. Cash Inflow Projection (Next 3 periods based on real due dates)
-  const cashInflowForecast: FinanceResponse["cashInflowForecast"] = [
-    {
-      periodLabel: "1 à 15 jours",
-      expectedReceivables: round3(totalReceivables * 0.38),
-      expectedPayables: round3(totalSupplierPayables * 0.32),
-      netProjectedBalance: round3(totalReceivables * 0.38 - totalSupplierPayables * 0.32),
-    },
-    {
-      periodLabel: "16 à 30 jours",
-      expectedReceivables: round3(totalReceivables * 0.32),
-      expectedPayables: round3(totalSupplierPayables * 0.28),
-      netProjectedBalance: round3(totalReceivables * 0.32 - totalSupplierPayables * 0.28),
-    },
-    {
-      periodLabel: "31 à 60 jours",
-      expectedReceivables: round3(totalReceivables * 0.2),
-      expectedPayables: round3(totalSupplierPayables * 0.25),
-      netProjectedBalance: round3(totalReceivables * 0.2 - totalSupplierPayables * 0.25),
-    },
-  ]
+  // 9. Due-date schedule of the open receivables (BI-03). This is the contractual calendar, not
+  // a collection forecast: no ratio is applied. Overdue amounts are shown apart, and
+  // overdue + sum(buckets) = outstanding. Nothing to schedule -> null with a reason.
+  let receivablesDueSchedule: FinanceResponse["receivablesDueSchedule"] = null
+  let receivablesDueScheduleReason: FinanceResponse["receivablesDueScheduleReason"] = null
+  if (portfolio.total.count === 0) receivablesDueScheduleReason = "no_open_receivables"
+  else if (portfolio.withDueDate === 0) receivablesDueScheduleReason = "due_dates_missing"
+  else {
+    receivablesDueSchedule = {
+      outstanding: totalReceivables,
+      overdue: { amount: overdueReceivables, invoicesCount: portfolio.overdue.count },
+      buckets: RECEIVABLE_DUE_BUCKETS.map((def) => {
+        const tally = portfolio.schedule.get(def.bucket)!
+        return { bucket: def.bucket, label: def.label, amount: fromM(tally.amountM), invoicesCount: tally.count }
+      }),
+    }
+  }
+
+  const averagePaymentDelayDays = portfolio.averageDaysOverdue !== null ? Math.round(portfolio.averageDaysOverdue) : null
 
   return {
     asOf,
@@ -268,14 +319,21 @@ export function computeFinance(
       overdueReceivables,
       overduePct,
       dsoDays,
-      totalSupplierPayables,
+      dsoDaysReason: dsoDays === null ? "no_sales_in_window" : null,
+      totalSupplierPayables: null,
+      totalSupplierPayablesReason: "supplier_payments_missing",
+      supplierInvoicedTtc,
       totalCollectedPeriod,
-      averagePaymentDelayDays: recvTotals.avgDaysOverdue !== null ? Math.round(recvTotals.avgDaysOverdue) : 32,
+      averagePaymentDelayDays,
+      averagePaymentDelayDaysReason: averagePaymentDelayDays === null ? "no_overdue_receivables" : null,
     },
     agingBuckets,
     topDebtorCustomers,
     collectionByMethod,
     monthlyCollectionTrend,
-    cashInflowForecast,
+    receivablesDueSchedule,
+    receivablesDueScheduleReason,
+    supplierPayablesSchedule: null,
+    supplierPayablesScheduleReason: "supplier_payments_missing",
   }
 }

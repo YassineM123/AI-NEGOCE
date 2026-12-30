@@ -4,12 +4,104 @@ import {
   calcPctChange,
   round1,
   round3,
-  safeDiv,
-  safePct,
   resolvePeriodDates,
   buildFilterClauses,
+  openPurchaseOrderSql,
 } from "./semantic.js"
 import type { BiUniversalFilters, PurchasesResponse } from "./types.js"
+
+/**
+ * Rise between the first and the last purchase price of the period, in percent, above which a
+ * supplier price alert is raised. One threshold for the purchases screen and the diagnostics (BI-15).
+ */
+export const SUPPLIER_PRICE_INCREASE_ALERT_PCT = 5
+
+export interface SupplierPriceChange {
+  productId: string
+  sku: string
+  productName: string
+  supplierId: string
+  supplierName: string
+  firstDate: string
+  firstUnitCost: number
+  lastDate: string
+  lastUnitCost: number
+  /** (last - first) / first, in percent; negative when the price went down. */
+  changePct: number
+  totalQuantity: number
+  /** Sum over the period of (unit cost - first unit cost) x quantity. */
+  extraCost: number
+}
+
+/**
+ * Purchase price evolution per article and supplier, in chronological order (BI-15): the first
+ * price is the oldest invoice line of the window, the last price the most recent one. A falling
+ * price therefore yields a negative change and can never be reported as an increase.
+ * Aliases available to `whereClause`: `f` = supplier_invoices, `l` = lines, `p` = products.
+ * The caller's scope and date window apply to every line read: nothing is looked up outside them.
+ */
+export function supplierPriceChanges(
+  db: ErpDatabase,
+  whereClause: string,
+  params: (string | number)[] = [],
+): SupplierPriceChange[] {
+  const lines = db.all<{
+    productId: string
+    sku: string
+    productName: string
+    supplierId: string
+    supplierName: string
+    date: string
+    unitCost: number
+    quantity: number | null
+  }>(
+    `SELECT p.id productId, p.sku, p.name productName, sup.id supplierId, sup.name supplierName,
+            f.invoice_date date, l.unit_cost unitCost, l.quantity
+       FROM supplier_invoice_lines l
+       JOIN supplier_invoices f ON f.id = l.supplier_invoice_id
+       JOIN products p ON p.id = l.product_id
+       JOIN suppliers sup ON sup.id = f.supplier_id
+      WHERE f.status != 'cancelled' AND l.unit_cost IS NOT NULL AND l.unit_cost > 0 AND ${whereClause}
+      ORDER BY f.invoice_date ASC, f.id ASC, l.id ASC`,
+    ...params,
+  )
+  const groups = new Map<string, typeof lines>()
+  for (const line of lines) {
+    const key = `${line.productId}\u0000${line.supplierId}`
+    const group = groups.get(key)
+    if (group) group.push(line)
+    else groups.set(key, [line])
+  }
+  const changes: SupplierPriceChange[] = []
+  for (const group of groups.values()) {
+    const first = group[0]
+    const last = group[group.length - 1]
+    // Two prices on the same day have no order: no evolution can be asserted.
+    if (last.date <= first.date) continue
+    changes.push({
+      productId: first.productId,
+      sku: first.sku,
+      productName: first.productName,
+      supplierId: first.supplierId,
+      supplierName: first.supplierName,
+      firstDate: first.date,
+      firstUnitCost: round3(first.unitCost),
+      lastDate: last.date,
+      lastUnitCost: round3(last.unitCost),
+      changePct: round1(((last.unitCost - first.unitCost) / first.unitCost) * 100) ?? 0,
+      totalQuantity: group.reduce((sum, l) => sum + (l.quantity ?? 0), 0),
+      extraCost: round3(group.reduce((sum, l) => sum + (l.unitCost - first.unitCost) * (l.quantity ?? 0), 0)),
+    })
+  }
+  return changes
+}
+
+/** Price changes above the alert threshold, largest extra cost first. */
+export function supplierPriceIncreases(changes: SupplierPriceChange[]): SupplierPriceChange[] {
+  return changes
+    .filter((c) => c.changePct > SUPPLIER_PRICE_INCREASE_ALERT_PCT)
+    .sort((a, b) => b.extraCost - a.extraCost || a.productId.localeCompare(b.productId))
+}
 
 export function computePurchases(
   db: ErpDatabase,
@@ -67,7 +159,7 @@ export function computePurchases(
   const poStats = db.one<{ count: number; totalHt: number }>(
     `SELECT count(*) count, coalesce(sum(po.total_ht), 0) totalHt
        FROM purchase_orders po
-      WHERE po.status IN ('draft', 'pending', 'approved', 'open') AND ${poClause.whereClause}`,
+      WHERE ${openPurchaseOrderSql("po.status")} AND ${poClause.whereClause}`,
     ...poClause.params,
   )
 
@@ -94,12 +186,12 @@ export function computePurchases(
   const supplierRows = db.all<{
     id: string
     name: string
-    city: string
+    city: string | null
     totalPurchasesHt: number
     invoicesCount: number
     paymentTermsDays: number | null
   }>(
-    `SELECT s.id, s.name, coalesce(s.city, 'Tunis') city,
+    `SELECT s.id, s.name, s.city city,
             coalesce(sum(f.total_ht), 0) totalPurchasesHt,
             count(DISTINCT f.id) invoicesCount,
             s.payment_terms_days paymentTermsDays
@@ -131,65 +223,27 @@ export function computePurchases(
       totalPurchasesHt: val,
       sharePct: totalPurchasesHt > 0 ? round1((val / totalPurchasesHt) * 100) ?? 0 : 0,
       invoicesCount: s.invoicesCount,
-      paymentTermsDays: s.paymentTermsDays ?? 30,
+      paymentTermsDays: s.paymentTermsDays,
     }
   })
 
   const top3Purchases = supplierRows.slice(0, 3).reduce((sum, s) => sum + s.totalPurchasesHt, 0)
   const supplierConcentrationTop3Pct = totalPurchasesHt > 0 ? round1((top3Purchases / totalPurchasesHt) * 100) ?? 0 : 0
 
-  // 5. Price Evolution Alerts (detect unit cost hikes between oldest and latest invoice in period)
-  const priceAlertsRaw = db.all<{
-    productId: string
-    sku: string
-    productName: string
-    supplierName: string
-    firstCost: number
-    latestCost: number
-    totalQty: number
-  }>(
-    `SELECT p.id productId, p.sku, p.name productName, sup.name supplierName,
-            (SELECT l1.unit_cost FROM supplier_invoice_lines l1
-               JOIN supplier_invoices f1 ON f1.id = l1.supplier_invoice_id
-              WHERE l1.product_id = p.id AND f1.supplier_id = sup.id AND f1.status != 'cancelled'
-                AND f1.invoice_date BETWEEN ? AND ?
-              ORDER BY f1.invoice_date ASC LIMIT 1) firstCost,
-            (SELECT l2.unit_cost FROM supplier_invoice_lines l2
-               JOIN supplier_invoices f2 ON f2.id = l2.supplier_invoice_id
-              WHERE l2.product_id = p.id AND f2.supplier_id = sup.id AND f2.status != 'cancelled'
-                AND f2.invoice_date BETWEEN ? AND ?
-              ORDER BY f2.invoice_date DESC LIMIT 1) latestCost,
-            sum(l.quantity) totalQty
-       FROM supplier_invoice_lines l
-       JOIN supplier_invoices f ON f.id = l.supplier_invoice_id
-       JOIN products p ON p.id = l.product_id
-       JOIN suppliers sup ON sup.id = f.supplier_id
-      WHERE f.status != 'cancelled' AND ${curClause.whereClause}
-      GROUP BY p.id, sup.id
-      HAVING firstCost IS NOT NULL AND latestCost IS NOT NULL AND latestCost > firstCost * 1.03`,
-    range.from,
-    range.to,
-    range.from,
-    range.to,
-    ...curClause.params,
-  )
-
-  const priceEvolutionAlerts = priceAlertsRaw.slice(0, 15).map((a) => {
-    const initCost = round3(a.firstCost)
-    const endCost = round3(a.latestCost)
-    const inflation = round1(((endCost - initCost) / initCost) * 100) ?? 0
-    const impact = round3((endCost - initCost) * a.totalQty)
-    return {
+  // 5. Price Evolution Alerts: first vs last purchase price of the period, in date order and
+  // inside the caller's scope (BI-15).
+  const priceEvolutionAlerts = supplierPriceIncreases(supplierPriceChanges(db, curClause.whereClause, curClause.params))
+    .slice(0, 15)
+    .map((a) => ({
       productId: a.productId,
       sku: a.sku,
       productName: a.productName,
       supplierName: a.supplierName,
-      initialUnitCost: initCost,
-      latestUnitCost: endCost,
-      inflationPct: inflation,
-      impactDt: impact,
-    }
-  })
+      initialUnitCost: a.firstUnitCost,
+      latestUnitCost: a.lastUnitCost,
+      inflationPct: a.changePct,
+      impactDt: a.extraCost,
+    }))
 
   // 6. Recent Purchase Orders
   const recentPurchaseOrders = db.all<{
@@ -225,7 +279,7 @@ export function computePurchases(
       purchasesGrowthPct: prevTotalHt ? calcPctChange(totalPurchasesHt, prevTotalHt) : null,
       activeSuppliersCount: curTotals.activeSuppliersCount,
       supplierConcentrationTop3Pct,
-      totalPurchaseOrders: poStats.count,
+      openOrdersCount: poStats.count,
       openOrdersValue: round3(poStats.totalHt),
     },
     monthlyPurchases,

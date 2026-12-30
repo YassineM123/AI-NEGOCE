@@ -1,6 +1,12 @@
 import type { AgencyScope } from "../auth.js"
 import { ErpDatabase, periodRange, shiftMonth, shiftYear, shiftDays } from "../erp-db.js"
-import type { BiUniversalFilters, BiUniversalPeriod, MetricDefinition } from "./types.js"
+import type {
+  BiUniversalFilters,
+  BiUniversalPeriod,
+  CostCoverage,
+  MetricDefinition,
+  UnavailableReason,
+} from "./types.js"
 
 export const toM = (x: number): number => Math.round((Number.isFinite(x) ? x : 0) * 1000)
 export const fromM = (m: number): number => Math.round(m) / 1000
@@ -20,6 +26,185 @@ export function safePct(num: number, den: number): number | null {
 export function calcPctChange(cur: number, old: number | null): number | null {
   if (old === null || old === 0) return null
   return round1(((cur - old) / Math.abs(old)) * 100)
+}
+
+/** French wording of every `UnavailableReason`, for exports and server-built subtitles. */
+export const UNAVAILABLE_REASON_LABELS: Record<UnavailableReason, string> = {
+  no_target_table: "aucun objectif chargé",
+  supplier_payments_missing: "règlements fournisseurs absents du modèle",
+  no_revenue: "chiffre d'affaires nul",
+  no_cost_of_sales: "coût des ventes nul ou inconnu",
+  no_sales_in_window: "aucune vente sur la fenêtre de référence",
+  no_invoices: "aucune facture sur la période",
+  no_stock: "aucun stock valorisé",
+  no_open_receivables: "aucune créance ouverte",
+  no_overdue_receivables: "aucune créance échue",
+  due_dates_missing: "dates d'échéance absentes",
+  reorder_point_missing: "seuil de réapprovisionnement non renseigné",
+  insufficient_history: "historique insuffisant",
+  insufficient_history_for_holdout: "historique insuffisant pour mesurer l'erreur",
+  no_sales_history: "aucun historique de ventes",
+  not_recorded: "non renseigné",
+}
+
+/**
+ * Margin glossary (BI-18) — one label per formula, used by every server-built label and export:
+ *   taux de marque = marge brute / CA net HT
+ *   taux de marge  = marge brute / coût d'achat des ventes
+ * The API field names `markupRate` (= taux de marque) and `marginRate` (= taux de marge) are historical.
+ */
+export const MARGIN_GLOSSARY = {
+  tauxDeMarque: { label: "Taux de marque", formula: "(Marge brute / CA net HT) × 100" },
+  tauxDeMarge: { label: "Taux de marge", formula: "(Marge brute / Coût d'achat des ventes) × 100" },
+} as const
+
+// ---------------------------------------------------------------------------
+// Sales lines and cost coverage (DAT-05)
+// ---------------------------------------------------------------------------
+
+/**
+ * A sales line is "costed" when its cost of goods is known and strictly positive.
+ * Ingestion coerces a missing cost to 0, so 0 means "unknown", never "free": counting it
+ * would book the whole line as 100 % margin. Aliases: `s` = sales_invoices, `l` = sales_invoice_lines.
+ */
+export const COSTED_LINE_SQL = "(l.line_cost IS NOT NULL AND l.line_cost > 0)"
+
+const signedLine = (column: string) => `CASE s.doc_type WHEN 'credit_note' THEN -l.${column} ELSE l.${column} END`
+
+export type SalesLineMeasure = "revenue" | "costedRevenue" | "cost" | "costedLines" | "missingCostLines" | "uncostedRevenue"
+
+/**
+ * SQL aggregate over sales lines, net of credit notes. `when` optionally restricts the aggregate
+ * (e.g. a date window) so that current and previous periods share one definition.
+ */
+export function salesLineSum(measure: SalesLineMeasure, when?: string): string {
+  const only = (predicate: string, value: string) =>
+    `coalesce(sum(CASE WHEN ${when ? `(${when}) AND ` : ""}${predicate} THEN ${value} END), 0)`
+  switch (measure) {
+    case "revenue":
+      return only("1=1", signedLine("line_ht"))
+    case "costedRevenue":
+      return only(COSTED_LINE_SQL, signedLine("line_ht"))
+    case "cost":
+      return only(COSTED_LINE_SQL, signedLine("line_cost"))
+    case "costedLines":
+      return only(COSTED_LINE_SQL, "1")
+    case "missingCostLines":
+      return only(`NOT ${COSTED_LINE_SQL}`, "1")
+    case "uncostedRevenue":
+      return only(`NOT ${COSTED_LINE_SQL}`, signedLine("line_ht"))
+  }
+}
+
+/** Margin on the costed perimeter only; the two rates share that perimeter so they stay coherent. */
+export function marginFigures(row: { costedRevenue: number; cost: number }) {
+  const costedRevenue = round3(row.costedRevenue)
+  const cost = round3(row.cost)
+  const margin = round3(costedRevenue - cost)
+  return {
+    costedRevenue,
+    cost,
+    margin,
+    /** Taux de marque = marge / CA HT. */
+    markupRate: safePct(margin, costedRevenue),
+    /** Taux de marge = marge / coût. */
+    marginRate: safePct(margin, cost),
+  }
+}
+
+export function costCoverageOf(row: { costedLines: number; missingCostLines: number; uncostedRevenue: number }): CostCoverage {
+  return {
+    costedLines: row.costedLines,
+    missingCostLines: row.missingCostLines,
+    uncostedRevenueHt: round3(row.uncostedRevenue),
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Purchase orders (BI-07)
+// ---------------------------------------------------------------------------
+
+/**
+ * Status vocabulary of `purchase_orders.status` in the SQLite model:
+ *   "open"      written by the dataset generator (tools/dataset/generate.ts)
+ *   "ordered"   written by the sandbox order entry (server/erp-writes.ts)
+ *   "invoiced"  set when the supplier invoice is received (both writers)
+ *   "cancelled"
+ * An order is in progress when it is neither invoiced nor cancelled. The definition is negative on
+ * purpose: a new intermediate status stays "open" instead of silently disappearing from the count.
+ */
+export const CLOSED_PURCHASE_ORDER_STATUSES = ["invoiced", "cancelled"] as const
+
+export function isOpenPurchaseOrderStatus(status: string): boolean {
+  return !(CLOSED_PURCHASE_ORDER_STATUSES as readonly string[]).includes(status)
+}
+
+/** SQL predicate equivalent to `isOpenPurchaseOrderStatus` (constants only, no request data). */
+export function openPurchaseOrderSql(statusCol = "po.status"): string {
+  return `${statusCol} NOT IN (${CLOSED_PURCHASE_ORDER_STATUSES.map((s) => `'${s}'`).join(", ")})`
+}
+
+// ---------------------------------------------------------------------------
+// Reorder rule (BI-08)
+// ---------------------------------------------------------------------------
+
+export type ReorderStatus = "stockout" | "below_reorder_point" | "ok" | "no_reorder_point"
+
+/**
+ * The single "needs replenishment" rule of the BI 360 engine:
+ *   stock-out            quantity <= 0 (whatever the reorder point)
+ *   below reorder point  quantity <= reorder point
+ * A position without reorder point is not an alert and not "ok": it cannot be evaluated.
+ */
+export function reorderStatus(quantity: number, reorderPoint: number | null): ReorderStatus {
+  if (quantity <= 0) return "stockout"
+  if (reorderPoint === null) return "no_reorder_point"
+  return quantity <= reorderPoint ? "below_reorder_point" : "ok"
+}
+
+export interface ReorderPosition {
+  productId: string
+  sku: string
+  productName: string
+  agencyName: string
+  quantity: number
+  unitCost: number
+  /** Position threshold, else article threshold; `null` when neither is recorded (no default). */
+  reorderPoint: number | null
+  status: "stockout" | "below_reorder_point"
+}
+
+/**
+ * Every stock position needing replenishment, most urgent first (stock-outs, then lowest
+ * quantity / reorder point). Never truncated: callers count first, then slice for display.
+ * Aliases available to `whereClause`: `i` = inventory, `p` = products.
+ */
+export function listReorderPositions(
+  db: ErpDatabase,
+  whereClause: string,
+  params: (string | number)[] = [],
+): ReorderPosition[] {
+  const rows = db.all<Omit<ReorderPosition, "status">>(
+    `SELECT p.id productId, p.sku, p.name productName, a.name agencyName,
+            i.current_quantity quantity, i.unit_cost unitCost,
+            coalesce(i.reorder_point, p.reorder_point) reorderPoint
+       FROM inventory i
+       JOIN products p ON p.id = i.product_id
+       JOIN agencies a ON a.id = i.agency_id
+      WHERE ${whereClause}
+        AND (i.current_quantity <= 0 OR i.current_quantity <= coalesce(i.reorder_point, p.reorder_point))`,
+    ...params,
+  )
+  const urgency = (r: Omit<ReorderPosition, "status">) =>
+    r.quantity <= 0 ? -1 : r.reorderPoint ? r.quantity / r.reorderPoint : 1
+  return rows
+    .map((r) => ({ ...r, status: reorderStatus(r.quantity, r.reorderPoint) as ReorderPosition["status"] }))
+    .sort(
+      (a, b) =>
+        urgency(a) - urgency(b) ||
+        a.productId.localeCompare(b.productId) ||
+        a.agencyName.localeCompare(b.agencyName),
+    )
 }
 
 /** Authoritative Metric Catalog defining official definitions and formulas. */

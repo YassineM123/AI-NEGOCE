@@ -37,7 +37,7 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
     <div className="bi-container">
       {/* 1. Purchases KPIs Grid */}
       <div className="bi-kpi-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-        <KpiInsightCard title="Achats nets HT" value={fmtDt(k.totalPurchasesHt)} formula="Somme des factures fournisseurs HT non annulées sur la période." analysis={k.purchasesGrowthPct===null?"Les achats nets HT s’élèvent à "+fmtDt(k.totalPurchasesHt)+". Aucune comparaison historique n’est disponible pour le périmètre.":"Les achats nets HT atteignent "+fmtDt(k.totalPurchasesHt)+" ; "+(k.purchasesGrowthPct>=0?"ils augmentent de ":"ils diminuent de ")+fmtPct(k.purchasesGrowthPct)+" par rapport à la période précédente."} comparison={k.purchasesGrowthPct===null?null:fmtPct(k.purchasesGrowthPct)+" vs période précédente"} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Fournisseurs actifs",value:fmtInt(k.activeSuppliersCount)},{label:"Commandes d’achat",value:fmtInt(k.totalPurchaseOrders)},{label:"Engagements en cours",value:fmtDt(k.openOrdersValue)}]} series={data.monthlyPurchases.map(m=>({label:m.month,value:m.purchasesHt,formattedValue:fmtDt(m.purchasesHt)}))}>
+        <KpiInsightCard title="Achats nets HT" value={fmtDt(k.totalPurchasesHt)} formula="Somme des factures fournisseurs HT non annulées sur la période." analysis={k.purchasesGrowthPct===null?"Les achats nets HT s’élèvent à "+fmtDt(k.totalPurchasesHt)+". Aucune comparaison historique n’est disponible pour le périmètre.":"Les achats nets HT atteignent "+fmtDt(k.totalPurchasesHt)+" ; "+(k.purchasesGrowthPct>=0?"ils augmentent de ":"ils diminuent de ")+fmtPct(k.purchasesGrowthPct)+" par rapport à la période précédente."} comparison={k.purchasesGrowthPct===null?null:fmtPct(k.purchasesGrowthPct)+" vs période précédente"} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Fournisseurs actifs",value:fmtInt(k.activeSuppliersCount)},{label:"Commandes d’achat en cours",value:fmtInt(k.openOrdersCount)},{label:"Engagements en cours",value:fmtDt(k.openOrdersValue)}]} series={data.monthlyPurchases.map(m=>({label:m.month,value:m.purchasesHt,formattedValue:fmtDt(m.purchasesHt)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Achats nets HT</span>
             <span className="bi-kpi-formula-info" title="Total des factures d'achat fournisseurs HT validées">ⓘ</span>
@@ -89,16 +89,16 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
           </div>
         </KpiInsightCard>
 
-        <KpiInsightCard title="Commandes fournisseurs en cours" value={fmtDt(k.openOrdersValue)} formula="Somme des montants HT des bons de commande fournisseurs dont le statut est brouillon, en attente, approuvé ou ouvert." analysis={fmtInt(k.totalPurchaseOrders)+" commande(s) d’achat sont comptabilisées, pour un engagement total de "+fmtDt(k.openOrdersValue)+". Ce montant représente les commandes ouvertes selon les statuts retenus par l’API."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Nombre de commandes",value:fmtInt(k.totalPurchaseOrders)},{label:"Montant engagé HT",value:fmtDt(k.openOrdersValue)},{label:"Commandes récentes listées",value:fmtInt(data.recentPurchaseOrders.length)}]} series={data.recentPurchaseOrders.slice(0,6).map(o=>({label:o.id,value:o.totalHt,formattedValue:fmtDt(o.totalHt)}))}>
+        <KpiInsightCard title="Commandes fournisseurs en cours" value={fmtDt(k.openOrdersValue)} formula="Somme des montants HT des bons de commande fournisseurs ni facturés ni annulés." analysis={fmtInt(k.openOrdersCount)+" commande(s) d’achat sont en cours, pour un engagement total de "+fmtDt(k.openOrdersValue)+". Une commande est en cours tant qu’elle n’est ni facturée ni annulée."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Achats" details={[{label:"Commandes en cours",value:fmtInt(k.openOrdersCount)},{label:"Montant engagé HT",value:fmtDt(k.openOrdersValue)},{label:"Commandes récentes listées",value:fmtInt(data.recentPurchaseOrders.length)}]} series={data.recentPurchaseOrders.slice(0,6).map(o=>({label:o.id,value:o.totalHt,formattedValue:fmtDt(o.totalHt)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Commandes en cours (Engagées)</span>
-            <span className="bi-kpi-formula-info" title="Montant des bons de commande fournisseurs en attente de réception">ⓘ</span>
+            <span className="bi-kpi-formula-info" title="Montant des bons de commande fournisseurs ni facturés ni annulés">ⓘ</span>
           </div>
           <div className="bi-kpi-value">
             <MoneyDisplay value={k.openOrdersValue} />
           </div>
           <div className="bi-kpi-footer">
-            <span className="bi-delta-pill neutral">{fmtInt(k.totalPurchaseOrders)} commandes</span>
+            <span className="bi-delta-pill neutral">{fmtInt(k.openOrdersCount)} commande(s) en cours</span>
             <span className="bi-kpi-subtitle">Engagements d'achat</span>
           </div>
         </KpiInsightCard>
@@ -173,10 +173,10 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
                     onClick={() => onDrillDownSupplier && onDrillDownSupplier(s.id, s.name)}
                   >
                     <td style={{ fontWeight: 600 }}>{s.name}</td>
-                    <td>{s.city}</td>
+                    <td>{s.city ?? "N/D"}</td>
                     <td style={{ textAlign: "right", fontWeight: 700 }}>{fmtDt(s.totalPurchasesHt)}</td>
                     <td style={{ textAlign: "right" }}>{s.sharePct.toFixed(1)} %</td>
-                    <td style={{ textAlign: "right", color: "var(--muted)" }}>{s.paymentTermsDays} j</td>
+                    <td style={{ textAlign: "right", color: "var(--muted)" }}>{s.paymentTermsDays === null ? "N/D" : s.paymentTermsDays + " j"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -190,9 +190,9 @@ export const PurchasesView: React.FC<PurchasesViewProps> = ({
         <div className="bi-panel">
           <div className="bi-panel-header">
             <div>
-              <h3 className="bi-panel-title">⚡ Alertes hausses de tarifs fournisseurs (Inflation matières)</h3>
+              <h3 className="bi-panel-title">⚡ Alertes hausses de tarifs fournisseurs</h3>
               <p className="bi-panel-desc">
-                Articles ayant subi une augmentation de coût unitaire d’achat &gt; 5% sur la période
+                Articles dont le dernier prix d’achat de la période dépasse le premier de plus de 5 % (ordre des dates de facture)
               </p>
             </div>
           </div>

@@ -527,7 +527,13 @@ export const api = {
     return request<import("./features/bi-360/types").DiagnosticsResponse>(`/bi/360/diagnostics?${p}`)
   },
   biAlerts: (includeAcknowledged = false) =>
-    request<{ alerts: import("./features/bi-360/types").BusinessAlert[]; totalCount: number; criticalCount: number }>(
+    request<{
+      alerts: import("./features/bi-360/types").BusinessAlert[]
+      totalCount: number
+      criticalCount: number
+      /** Every stock position in stock-out or at/below its reorder point; the listed stock alerts are its most urgent slice. */
+      reorderAlertCount: number
+    }>(
       `/bi/360/alerts?includeAcknowledged=${includeAcknowledged}`,
     ),
   biAcknowledgeAlert: (id: string) =>

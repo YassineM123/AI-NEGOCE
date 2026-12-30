@@ -1,7 +1,7 @@
 import React from "react"
 import type { FinanceResponse } from "./types"
 import { KpiInsightCard } from "./KpiInsightCard"
-import { MoneyDisplay, fmtDt, fmtInt } from "./formatters"
+import { MoneyDisplay, ND, fmtDt, fmtInt, reasonLabel, unavailableText } from "./formatters"
 
 interface FinanceViewProps {
   data: FinanceResponse | null
@@ -31,6 +31,17 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
   if (!data) return null
 
   const k = data.kpis
+  const openInvoicesCount = data.agingBuckets.reduce((sum, b) => sum + b.invoicesCount, 0)
+  const over90Amount = data.agingBuckets
+    .filter((b) => b.bucket === "91-120" || b.bucket === "120+")
+    .reduce((sum, b) => sum + b.amount, 0)
+  const dsoText = k.dsoDays === null ? unavailableText(k.dsoDaysReason) : Math.round(k.dsoDays) + " jours"
+  const overdueDelayText =
+    k.averagePaymentDelayDays === null
+      ? ND + " (" + reasonLabel(k.averagePaymentDelayDaysReason) + ")"
+      : Math.round(k.averagePaymentDelayDays) + " jours"
+  const payablesText = unavailableText(k.totalSupplierPayablesReason)
+  const schedule = data.receivablesDueSchedule
 
   return (
     <div className="bi-container">
@@ -45,12 +56,12 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
             <MoneyDisplay value={k.totalReceivables} />
           </div>
           <div className="bi-kpi-footer">
-            <span className="bi-delta-pill neutral">Toutes agences</span>
+            <span className="bi-delta-pill neutral">{fmtInt(openInvoicesCount)} facture(s) ouverte(s)</span>
             <span className="bi-kpi-subtitle">Encours client total</span>
           </div>
         </KpiInsightCard>
 
-        <KpiInsightCard title="Créances échues" value={fmtDt(k.overdueReceivables)} formula="Somme des soldes ouverts dont la date d’échéance est antérieure à la date d’arrêté." analysis={fmtDt(k.overdueReceivables)+" de créances sont échues, soit "+k.overduePct.toFixed(1)+" % de l’encours client. Les tranches d’ancienneté et les principaux débiteurs permettent de prioriser les relances."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Part échue",value:k.overduePct.toFixed(1)+" %"},{label:"Créances de plus de 90 jours",value:fmtDt(data.agingBuckets.find(b=>b.bucket==="90+")?.amount??0)}]} series={data.agingBuckets.map(b=>({label:b.label,value:b.amount,formattedValue:fmtDt(b.amount)}))}>
+        <KpiInsightCard title="Créances échues" value={fmtDt(k.overdueReceivables)} formula="Somme des soldes ouverts dont la date d’échéance est antérieure à la date d’arrêté." analysis={fmtDt(k.overdueReceivables)+" de créances sont échues, soit "+k.overduePct.toFixed(1)+" % de l’encours client. Les tranches d’ancienneté et les principaux débiteurs permettent de prioriser les relances."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Part échue",value:k.overduePct.toFixed(1)+" %"},{label:"Créances échues depuis plus de 90 jours",value:fmtDt(over90Amount)}]} series={data.agingBuckets.map(b=>({label:b.label,value:b.amount,formattedValue:fmtDt(b.amount)}))}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">Créances échues (En retard)</span>
             <span className="bi-kpi-formula-info" title="Créances dont la date d'échéance contractuelle est dépassée">ⓘ</span>
@@ -64,33 +75,41 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </div>
         </KpiInsightCard>
 
-        <KpiInsightCard title="DSO · Délai moyen de recouvrement" value={Math.round(k.dsoDays)+" jours"} formula="(Créances TTC ouvertes ÷ ventes TTC des 90 derniers jours) × 90. Calcul appliqué par l’API BI 360." analysis={k.dsoDays>90?"Le DSO est de "+Math.round(k.dsoDays)+" jours. Il dépasse le repère de 90 jours utilisé par cet écran ; il faut examiner les échéances et la composition de l’encours.":"Le DSO est de "+Math.round(k.dsoDays)+" jours. Il reste inférieur ou égal au repère de 90 jours utilisé par cet écran."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Créances échues",value:fmtDt(k.overdueReceivables)},{label:"Retard moyen constaté",value:Math.round(k.averagePaymentDelayDays)+" jours"}]}>
+        <KpiInsightCard title="DSO · Délai moyen de recouvrement" value={dsoText} formula="(Créances TTC ouvertes ÷ ventes TTC des 90 derniers jours) × 90. Calcul appliqué par l’API BI 360." analysis={k.dsoDays===null?"Le DSO n’est pas calculable : "+reasonLabel(k.dsoDaysReason)+". Aucune valeur par défaut n’est affichée.":k.dsoDays>90?"Le DSO est de "+Math.round(k.dsoDays)+" jours. Il dépasse la fenêtre de 90 jours utilisée par le calcul ; il faut examiner les échéances et la composition de l’encours.":"Le DSO est de "+Math.round(k.dsoDays)+" jours, dans la fenêtre de 90 jours utilisée par le calcul."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Créances totales",value:fmtDt(k.totalReceivables)},{label:"Créances échues",value:fmtDt(k.overdueReceivables)},{label:"Retard moyen des créances échues ouvertes",value:overdueDelayText}]}>
           <div className="bi-kpi-card-header">
             <span className="bi-kpi-title">DSO (Délai moyen recouvrement)</span>
             <span className="bi-kpi-formula-info" title="Days Sales Outstanding : (Créances TTC / ventes TTC des 90 derniers jours) * 90">ⓘ</span>
           </div>
           <div className="bi-kpi-value">
-            <span className="bi-money"><span className="bi-money-int">{Math.round(k.dsoDays)}</span><span className="bi-money-unit">jours</span></span>
+            {k.dsoDays === null ? (
+              <span className="bi-money" title={dsoText}><span className="bi-money-int">{ND}</span></span>
+            ) : (
+              <span className="bi-money"><span className="bi-money-int">{Math.round(k.dsoDays)}</span><span className="bi-money-unit">jours</span></span>
+            )}
           </div>
           <div className="bi-kpi-footer">
-            <span className={`bi-delta-pill ${k.dsoDays > 90 ? "negative" : "neutral"}`}>
-              {k.dsoDays > 90 ? "Élevé (> 90j)" : "Maîtrisé"}
+            {k.dsoDays !== null && (
+              <span className={`bi-delta-pill ${k.dsoDays > 90 ? "negative" : "neutral"}`}>
+                {k.dsoDays > 90 ? "> 90 j" : "≤ 90 j"}
+              </span>
+            )}
+            <span className="bi-kpi-subtitle">
+              {k.dsoDays === null ? "Non disponible — " + reasonLabel(k.dsoDaysReason) : "Fenêtre de calcul : 90 jours"}
             </span>
-            <span className="bi-kpi-subtitle">Vitesse d'encaissement</span>
           </div>
         </KpiInsightCard>
 
-        <KpiInsightCard title="Dettes fournisseurs TTC" value={fmtDt(k.totalSupplierPayables)} formula="Somme des factures fournisseurs TTC ayant un statut comptabilisé, en attente, approuvé ou soumis." analysis={"Les engagements fournisseurs à régler représentent "+fmtDt(k.totalSupplierPayables)+". Cette valeur est un encours de dettes et non le montant des achats facturés sur la période."} period={data.range.from + " au " + data.range.to} source="API BI 360 · Finance" details={[{label:"Encaissements clients sur la période",value:fmtDt(k.totalCollectedPeriod)},{label:"Retard moyen de paiement client",value:Math.round(k.averagePaymentDelayDays)+" jours"}]}>
+        <KpiInsightCard title="Achats facturés cumulés TTC" value={fmtDt(k.supplierInvoicedTtc)} formula="Somme des factures fournisseurs TTC non annulées, toutes périodes confondues." analysis={"Le cumul des factures fournisseurs est de "+fmtDt(k.supplierInvoicedTtc)+". Ce montant n’est pas un encours de dettes : les règlements fournisseurs ne sont pas dans le modèle, le solde restant dû n’est donc pas calculable."} period={"Cumul arrêté au " + data.asOf} source="API BI 360 · Finance" details={[{label:"Dettes fournisseurs",value:payablesText},{label:"Encaissements clients sur la période",value:fmtDt(k.totalCollectedPeriod)},{label:"Retard moyen des créances échues ouvertes",value:overdueDelayText}]}>
           <div className="bi-kpi-card-header">
-            <span className="bi-kpi-title">Dettes fournisseurs (TTC)</span>
-            <span className="bi-kpi-formula-info" title="Total des factures d'achat fournisseurs en attente de règlement">ⓘ</span>
+            <span className="bi-kpi-title">Achats facturés cumulés (TTC)</span>
+            <span className="bi-kpi-formula-info" title="Cumul des factures fournisseurs TTC non annulées, toutes périodes. Ce n'est pas un encours de dettes">ⓘ</span>
           </div>
           <div className="bi-kpi-value">
-            <MoneyDisplay value={k.totalSupplierPayables} />
+            <MoneyDisplay value={k.supplierInvoicedTtc} />
           </div>
           <div className="bi-kpi-footer">
-            <span className="bi-delta-pill neutral">Échéances d'achat</span>
-            <span className="bi-kpi-subtitle">Engagements décaissables</span>
+            <span className="bi-delta-pill neutral">Dettes fournisseurs : {ND}</span>
+            <span className="bi-kpi-subtitle">{reasonLabel(k.totalSupplierPayablesReason)}</span>
           </div>
         </KpiInsightCard>
       </div>
@@ -100,7 +119,9 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
         <div className="bi-panel-header">
           <div>
             <h3 className="bi-panel-title">Balance âgée des créances clients</h3>
-            <p className="bi-panel-desc">Ventilation des encours par ancienneté de dépassement d'échéance</p>
+            <p className="bi-panel-desc">
+              Encours ouverts par retard sur l’échéance : non échu, puis tranches de retard ; les créances sans échéance sont isolées
+            </p>
           </div>
           {onCopilotAnalyze && (
             <button
@@ -209,51 +230,67 @@ export const FinanceView: React.FC<FinanceViewProps> = ({
           </div>
         </div>
 
-        {/* Short Term Cash Flow Forecast */}
+        {/* Due-date schedule of the open receivables (contractual calendar, not a forecast) */}
         <div className="bi-panel">
           <div className="bi-panel-header">
             <div>
-              <h3 className="bi-panel-title">Prévision d’entrées / sorties de trésorerie</h3>
-              <p className="bi-panel-desc">Solde net projeté selon échéanciers clients et fournisseurs</p>
+              <h3 className="bi-panel-title">Échéancier des créances ouvertes</h3>
+              <p className="bi-panel-desc">
+                Encours ventilé par date d’échéance contractuelle. Ce n’est pas une prévision d’encaissement.
+              </p>
             </div>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-            {data.cashInflowForecast.map((c) => (
+          {schedule === null ? (
+            <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
+              {unavailableText(data.receivablesDueScheduleReason)}
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
               <div
-                key={c.periodLabel}
                 style={{
                   border: "1px solid var(--line)",
+                  borderLeft: "4px solid var(--red, #d04444)",
                   borderRadius: "8px",
                   padding: "0.85rem 1rem",
                   background: "#f8fafc",
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.85rem" }}>
-                  <span>{c.periodLabel}</span>
-                  <span
-                    style={{
-                      color: c.netProjectedBalance >= 0 ? "var(--green, #15956f)" : "var(--red, #d04444)",
-                    }}
-                  >
-                    Solde net : {c.netProjectedBalance >= 0 ? "+" : ""}
-                    {fmtDt(c.netProjectedBalance)}
-                  </span>
+                  <span>Déjà échu</span>
+                  <span style={{ color: "var(--red, #d04444)" }}>{fmtDt(schedule.overdue.amount)}</span>
                 </div>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    fontSize: "0.75rem",
-                    color: "var(--muted)",
-                    marginTop: "0.35rem",
-                  }}
-                >
-                  <span>Encaissements prévus : +{fmtDt(c.expectedReceivables)}</span>
-                  <span>Décaissements prévus : -{fmtDt(c.expectedPayables)}</span>
+                <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "0.35rem" }}>
+                  {fmtInt(schedule.overdue.invoicesCount)} facture(s) dont l’échéance est dépassée
                 </div>
               </div>
-            ))}
-          </div>
+              {schedule.buckets.map((b) => (
+                <div
+                  key={b.bucket}
+                  style={{
+                    border: "1px solid var(--line)",
+                    borderRadius: "8px",
+                    padding: "0.85rem 1rem",
+                    background: "#f8fafc",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.85rem" }}>
+                    <span>{b.label}</span>
+                    <span>{fmtDt(b.amount)}</span>
+                  </div>
+                  <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginTop: "0.35rem" }}>
+                    {fmtInt(b.invoicesCount)} facture(s)
+                  </div>
+                </div>
+              ))}
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700, fontSize: "0.85rem" }}>
+                <span>Total = encours ouvert</span>
+                <span>{fmtDt(schedule.outstanding)}</span>
+              </div>
+            </div>
+          )}
+          <p style={{ color: "var(--muted)", fontSize: "0.75rem", marginTop: "0.75rem" }}>
+            Échéancier fournisseurs : {unavailableText(data.supplierPayablesScheduleReason)}.
+          </p>
         </div>
       </div>
     </div>

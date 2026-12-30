@@ -2,21 +2,44 @@ import type { AgencyScope } from "../auth.js"
 import { ErpDatabase, shiftMonth } from "../erp-db.js"
 import {
   calcPctChange,
-  fromM,
   round1,
   round3,
-  safeDiv,
   safePct,
-  toM,
   resolvePeriodDates,
   buildFilterClauses,
+  costCoverageOf,
+  COSTED_LINE_SQL,
+  marginFigures,
+  openPurchaseOrderSql,
+  salesLineSum,
+  MARGIN_GLOSSARY,
+  UNAVAILABLE_REASON_LABELS,
 } from "./semantic.js"
-import type {
-  BiUniversalFilters,
-  BusinessAlert,
-  CockpitKpiCard,
-  ExecutiveCockpitResponse,
-} from "./types.js"
+import type { BiUniversalFilters, BusinessAlert, ExecutiveCockpitResponse } from "./types.js"
+
+interface SalesTotalsRow {
+  revenue: number
+  costedRevenue: number
+  cost: number
+  costedLines: number
+  missingCostLines: number
+  uncostedRevenue: number
+  invoicesCount: number
+  creditNotesCount: number
+}
+
+/** Net sales of a period; margins are restricted to the lines whose cost is known (DAT-05). */
+const SALES_TOTALS_SELECT = `SELECT ${salesLineSum("revenue")} revenue,
+            ${salesLineSum("costedRevenue")} costedRevenue,
+            ${salesLineSum("cost")} cost,
+            ${salesLineSum("costedLines")} costedLines,
+            ${salesLineSum("missingCostLines")} missingCostLines,
+            ${salesLineSum("uncostedRevenue")} uncostedRevenue,
+            count(DISTINCT CASE WHEN s.doc_type = 'invoice' THEN s.id END) invoicesCount,
+            count(DISTINCT CASE WHEN s.doc_type = 'credit_note' THEN s.id END) creditNotesCount
+       FROM sales_invoices s
+       JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
+       JOIN products p ON p.id = l.product_id`
 
 export function computeExecutiveCockpit(
   db: ErpDatabase,
@@ -39,23 +62,14 @@ export function computeExecutiveCockpit(
     repCol: "s.representative_id",
   })
 
-  const curSales = db.one<{
-    revenue: number
-    cost: number
-    invoicesCount: number
-  }>(
-    `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-            coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost,
-            count(DISTINCT s.id) invoicesCount
-       FROM sales_invoices s
-       JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
-       JOIN products p ON p.id = l.product_id
+  const curSales = db.one<SalesTotalsRow>(
+    `${SALES_TOTALS_SELECT}
       WHERE s.status = 'posted' AND ${curSalesClause.whereClause}`,
     ...curSalesClause.params,
   )
 
   // Previous Period Sales
-  let prevSales = { revenue: 0, cost: 0, invoicesCount: 0 }
+  let prevSales: SalesTotalsRow | null = null
   if (previousRange) {
     const prevSalesClause = buildFilterClauses(db, scope, prevFilters, {
       agencyCol: "s.agency_id",
@@ -65,29 +79,29 @@ export function computeExecutiveCockpit(
       productCol: "p.id",
       repCol: "s.representative_id",
     })
-    prevSales = db.one<{ revenue: number; cost: number; invoicesCount: number }>(
-      `SELECT coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END), 0) revenue,
-              coalesce(sum(CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END), 0) cost,
-              count(DISTINCT s.id) invoicesCount
-         FROM sales_invoices s
-         JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
-         JOIN products p ON p.id = l.product_id
+    prevSales = db.one<SalesTotalsRow>(
+      `${SALES_TOTALS_SELECT}
         WHERE s.status = 'posted' AND ${prevSalesClause.whereClause}`,
       ...prevSalesClause.params,
     )
   }
 
+  // Margin = costed revenue - cost: a line without cost never counts as 100 % margin (DAT-05).
   const curRevenue = round3(curSales.revenue)
-  const curCost = round3(curSales.cost)
-  const curMargin = round3(curRevenue - curCost)
-  const prevRevenue = previousRange ? round3(prevSales.revenue) : null
-  const prevCost = previousRange ? round3(prevSales.cost) : null
-  const prevMargin = previousRange ? round3((prevRevenue ?? 0) - (prevCost ?? 0)) : null
+  const curFigures = marginFigures(curSales)
+  const curMargin = curFigures.margin
+  const costCoverage = costCoverageOf(curSales)
+  const prevRevenue = prevSales ? round3(prevSales.revenue) : null
+  const prevFigures = prevSales ? marginFigures(prevSales) : null
+  const prevMargin = prevFigures ? prevFigures.margin : null
 
-  const curMarkupRate = safePct(curMargin, curRevenue) // Taux de marque
-  const prevMarkupRate = prevRevenue ? safePct(prevMargin ?? 0, prevRevenue) : null
-  const curMarginRate = safePct(curMargin, curCost) // Taux de marge
-  const prevMarginRate = prevCost ? safePct(prevMargin ?? 0, prevCost) : null
+  // Glossary (BI-18): taux de marque = marge / CA HT ; taux de marge = marge / coût.
+  const curMarkupRate = curFigures.markupRate // taux de marque
+  const prevMarkupRate = prevFigures ? prevFigures.markupRate : null
+  const curMarginRate = curFigures.marginRate // taux de marge
+  const prevMarginRate = prevFigures ? prevFigures.marginRate : null
+  const missingCostNote =
+    costCoverage.missingCostLines > 0 ? ` · ${costCoverage.missingCostLines} ligne(s) sans coût exclue(s)` : ""
 
   // 2. Purchases (Current & Previous)
   const curPurchClause = buildFilterClauses(db, scope, currentFilters, {
@@ -131,17 +145,18 @@ export function computeExecutiveCockpit(
     ...recvClause.params,
   )
 
-  // 4. Supplier Payables (Dettes fournisseurs)
-  const payablesClause = buildFilterClauses(db, scope, filters, {
+  // 4. Supplier invoices, cumulative TTC (BI-05). This is NOT a payable: the model has no
+  // supplier-payment table, so what is still owed cannot be derived. The payables card is null.
+  const supplierInvoicedClause = buildFilterClauses(db, scope, filters, {
     agencyCol: "f.agency_id",
     supplierCol: "f.supplier_id",
   })
-  const payables = db.one<{ totalPayables: number }>(
-    `SELECT coalesce(sum(f.total_ttc), 0) totalPayables
+  const supplierInvoicedTtc = db.one<{ totalTtc: number }>(
+    `SELECT coalesce(sum(f.total_ttc), 0) totalTtc
        FROM supplier_invoices f
-      WHERE f.status IN ('posted', 'pending', 'approved', 'submitted') AND ${payablesClause.whereClause}`,
-    ...payablesClause.params,
-  ).totalPayables
+      WHERE f.status != 'cancelled' AND ${supplierInvoicedClause.whereClause}`,
+    ...supplierInvoicedClause.params,
+  ).totalTtc
 
   // 5. Inventory & Stock Dormant
   const invClause = buildFilterClauses(db, scope, filters, {
@@ -193,44 +208,59 @@ export function computeExecutiveCockpit(
   const openOrders = db.one<{ count: number; totalHt: number }>(
     `SELECT count(*) count, coalesce(sum(po.total_ht), 0) totalHt
        FROM purchase_orders po
-      WHERE po.status IN ('draft', 'pending', 'approved', 'open') AND ${poClause.whereClause}`,
+      WHERE ${openPurchaseOrderSql("po.status")} AND ${poClause.whereClause}`,
     ...poClause.params,
   )
 
-  // 8. Commercial Objectives & Achievement
-  // Baseline target: previous period revenue + 8% target growth, or current revenue * 1.05 if no prev
-  const targetRevenue = prevRevenue && prevRevenue > 0 ? round3(prevRevenue * 1.08) : round3(curRevenue * 1.05)
-  const targetAchievementRate = safePct(curRevenue, targetRevenue)
+  // 8. Commercial objectives (BI-01): the model has no objective table. Nothing is derived from
+  // N-1 or from the current revenue: both cards are returned as null with a reason.
 
   // 9. 12-Month Monthly Trend (CA, Marge, Achats)
+  // The trend carries the same customer / category / product / representative / supplier filters as
+  // the cards (BI-11): only its window differs (12 rolling months).
   const trendStart = shiftMonth(asOf, -11).slice(0, 7) + "-01"
-  const monthlyTrend = db.all<{ month: string; revenue: number; cost: number; purchases: number }>(
+  const trendFilters: BiUniversalFilters = { ...filters, from: trendStart, to: asOf }
+  const trendSalesClause = buildFilterClauses(db, scope, trendFilters, {
+    agencyCol: "s.agency_id",
+    dateCol: "s.invoice_date",
+    customerCol: "s.customer_id",
+    categoryCol: "p.category_id",
+    productCol: "p.id",
+    repCol: "s.representative_id",
+  })
+  const trendPurchClause = buildFilterClauses(db, scope, trendFilters, {
+    agencyCol: "f.agency_id",
+    dateCol: "f.invoice_date",
+    supplierCol: "f.supplier_id",
+  })
+  const monthlyTrend = db.all<{ month: string; revenue: number; costedRevenue: number; cost: number; purchases: number }>(
     `SELECT substr(d.date, 1, 7) month,
             coalesce(sum(d.sales_ht), 0) revenue,
+            coalesce(sum(d.costed_ht), 0) costedRevenue,
             coalesce(sum(d.sales_cost), 0) cost,
             coalesce(sum(d.purch_ht), 0) purchases
        FROM (
          SELECT s.invoice_date date,
                 CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END sales_ht,
-                CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END sales_cost,
+                CASE WHEN ${COSTED_LINE_SQL} THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END ELSE 0 END costed_ht,
+                CASE WHEN ${COSTED_LINE_SQL} THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END ELSE 0 END sales_cost,
                 0 purch_ht
            FROM sales_invoices s
            JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
-          WHERE s.status = 'posted' AND s.invoice_date BETWEEN ? AND ? AND ${inScope("s.agency_id")}
+           JOIN products p ON p.id = l.product_id
+          WHERE s.status = 'posted' AND ${trendSalesClause.whereClause}
          UNION ALL
-         SELECT f.invoice_date date, 0, 0, f.total_ht
+         SELECT f.invoice_date date, 0, 0, 0, f.total_ht
            FROM supplier_invoices f
-          WHERE f.status != 'cancelled' AND f.invoice_date BETWEEN ? AND ? AND ${inScope("f.agency_id")}
+          WHERE f.status != 'cancelled' AND ${trendPurchClause.whereClause}
        ) d
       GROUP BY month ORDER BY month ASC`,
-    trendStart,
-    asOf,
-    trendStart,
-    asOf,
+    ...trendSalesClause.params,
+    ...trendPurchClause.params,
   ).map((m) => ({
     month: m.month,
     revenue: round3(m.revenue),
-    margin: round3(m.revenue - m.cost),
+    margin: marginFigures(m).margin,
     purchases: round3(m.purchases),
   }))
 
@@ -242,13 +272,15 @@ export function computeExecutiveCockpit(
   const agenciesPerformance = db.all<{
     agency: string
     revenue: number
+    costedRevenue: number
     cost: number
     prevRevenue: number
   }>(
     `SELECT a.name agency,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END END), 0) revenue,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_cost ELSE l.line_cost END END), 0) cost,
-            coalesce(sum(CASE WHEN s.invoice_date BETWEEN ? AND ? THEN CASE s.doc_type WHEN 'credit_note' THEN -l.line_ht ELSE l.line_ht END END), 0) prevRevenue
+            ${salesLineSum("revenue", "s.invoice_date BETWEEN ? AND ?")} revenue,
+            ${salesLineSum("costedRevenue", "s.invoice_date BETWEEN ? AND ?")} costedRevenue,
+            ${salesLineSum("cost", "s.invoice_date BETWEEN ? AND ?")} cost,
+            ${salesLineSum("revenue", "s.invoice_date BETWEEN ? AND ?")} prevRevenue
        FROM agencies a
        LEFT JOIN sales_invoices s ON s.agency_id = a.id AND s.status = 'posted'
        LEFT JOIN sales_invoice_lines l ON l.sales_invoice_id = s.id
@@ -258,17 +290,18 @@ export function computeExecutiveCockpit(
     range.to,
     range.from,
     range.to,
+    range.from,
+    range.to,
     previousRange?.from ?? "",
     previousRange?.to ?? "",
   ).map((a) => {
     const rev = round3(a.revenue)
-    const cost = round3(a.cost)
-    const m = round3(rev - cost)
+    const figures = marginFigures(a)
     return {
       agency: a.agency,
       revenue: rev,
-      margin: m,
-      markupRate: safePct(m, rev),
+      margin: figures.margin,
+      markupRate: figures.markupRate,
       sharePct: curRevenue > 0 ? round1((rev / curRevenue) * 100)! : 0,
       growthPct: a.prevRevenue > 0 ? calcPctChange(rev, a.prevRevenue) : null,
     }
@@ -281,7 +314,7 @@ export function computeExecutiveCockpit(
       id: "alert_margin_drop_global",
       severity: "critical",
       category: "margin",
-      title: "Chute globale du taux de marque",
+      title: `Chute globale du ${MARGIN_GLOSSARY.tauxDeMarque.label.toLowerCase()}`,
       subject: `Taux actuel : ${curMarkupRate}% (vs ${prevMarkupRate}% en N-1)`,
       detail: `Perte de ${round1(prevMarkupRate - curMarkupRate)} points de marque sur la période.`,
       threshold: "-3.0 pts",
@@ -325,7 +358,9 @@ export function computeExecutiveCockpit(
       previousValue: prevRevenue,
       deltaPct: calcPctChange(curRevenue, prevRevenue),
       unit: "DT",
-      subtitle: `${curSales.invoicesCount} facture(s) émise(s)`,
+      subtitle:
+        `${curSales.invoicesCount} facture(s)` +
+        (curSales.creditNotesCount > 0 ? ` · ${curSales.creditNotesCount} avoir(s) déduit(s)` : ""),
       tone: "blue",
       tooltip: "Ventes nettes facturées hors taxes, après déduction des avoirs",
       formula: "Somme(Lignes HT) - Somme(Avoirs HT)",
@@ -337,15 +372,16 @@ export function computeExecutiveCockpit(
       previousValue: prevMargin,
       deltaPct: calcPctChange(curMargin, prevMargin),
       unit: "DT",
-      subtitle: curMarkupRate !== null ? `${curMarkupRate} % du CA net` : "CA nul",
+      subtitle: (curMarkupRate !== null ? `${curMarkupRate} % du CA net` : "CA nul") + missingCostNote,
       tone: "green",
-      tooltip: "Gain brut réalisé sur les ventes par rapport au coût de revient d'achat",
-      formula: "CA Net HT - Coût des ventes HT",
+      tooltip: "Gain brut réalisé sur les ventes dont le coût de revient est connu",
+      formula: "CA net HT des lignes à coût connu - Coût des ventes HT",
     },
     markupRate: {
       id: "KPI_MARKUP_RATE",
-      label: "Taux de marque",
-      value: curMarkupRate ?? 0,
+      label: MARGIN_GLOSSARY.tauxDeMarque.label,
+      value: curMarkupRate,
+      unavailableReason: curMarkupRate === null ? "no_revenue" : null,
       previousValue: prevMarkupRate,
       deltaPct: null,
       deltaPts: prevMarkupRate !== null && curMarkupRate !== null ? round1(curMarkupRate - prevMarkupRate) : null,
@@ -353,12 +389,13 @@ export function computeExecutiveCockpit(
       subtitle: prevMarkupRate !== null ? `vs ${prevMarkupRate} % en N-1` : "N-1 non dispo",
       tone: "green",
       tooltip: "Marge brute exprimée en pourcentage du chiffre d'affaires",
-      formula: "(Marge Brute / CA HT) × 100",
+      formula: MARGIN_GLOSSARY.tauxDeMarque.formula,
     },
     marginRate: {
       id: "KPI_MARGIN_RATE",
-      label: "Taux de marge",
-      value: curMarginRate ?? 0,
+      label: MARGIN_GLOSSARY.tauxDeMarge.label,
+      value: curMarginRate,
+      unavailableReason: curMarginRate === null ? "no_cost_of_sales" : null,
       previousValue: prevMarginRate,
       deltaPct: null,
       deltaPts: prevMarginRate !== null && curMarginRate !== null ? round1(curMarginRate - prevMarginRate) : null,
@@ -366,7 +403,7 @@ export function computeExecutiveCockpit(
       subtitle: "sur coût de revient",
       tone: "purple",
       tooltip: "Marge brute rapportée au coût d'achat des marchandises",
-      formula: "(Marge Brute / Coût d'achat) × 100",
+      formula: MARGIN_GLOSSARY.tauxDeMarge.formula,
     },
     purchasesHt: {
       id: "KPI_PURCHASES_HT",
@@ -407,14 +444,28 @@ export function computeExecutiveCockpit(
     supplierPayables: {
       id: "KPI_SUPPLIER_PAYABLES",
       label: "Dettes fournisseurs",
-      value: round3(payables),
+      value: null,
+      unavailableReason: "supplier_payments_missing",
       previousValue: null,
       deltaPct: null,
       unit: "DT",
-      subtitle: "Factures achat à payer",
+      subtitle: `Non disponible — ${UNAVAILABLE_REASON_LABELS.supplier_payments_missing}`,
       tone: "amber",
-      tooltip: "Montant total TTC engagé auprès des fournisseurs",
-      formula: "Somme(Factures fournisseurs TTC non soldées)",
+      tooltip: "Solde restant dû aux fournisseurs : non calculable sans les règlements fournisseurs",
+      formula: "Factures fournisseurs TTC - Règlements fournisseurs (table absente)",
+    },
+    supplierInvoicedTtc: {
+      id: "KPI_SUPPLIER_INVOICED_TTC",
+      label: "Achats facturés cumulés (TTC)",
+      value: round3(supplierInvoicedTtc),
+      previousValue: null,
+      deltaPct: null,
+      unit: "DT",
+      subtitle: `Toutes périodes · dettes fournisseurs N/D (${UNAVAILABLE_REASON_LABELS.supplier_payments_missing})`,
+      tone: "amber",
+      tooltip:
+        "Cumul TTC des factures fournisseurs non annulées, toutes périodes confondues. Ce n'est pas un encours de dettes",
+      formula: "Somme(Factures fournisseurs TTC non annulées)",
     },
     inventoryValuation: {
       id: "KPI_INVENTORY_VALUATION",
@@ -461,32 +512,34 @@ export function computeExecutiveCockpit(
       unit: "u",
       subtitle: `${round3(openOrders.totalHt)} DT en commande`,
       tone: "blue",
-      tooltip: "Bons de commande fournisseurs non encore réceptionnés ou facturés",
-      formula: "Nombre de commandes achat à statut 'open'/'pending'",
+      tooltip: "Bons de commande fournisseurs ni facturés ni annulés",
+      formula: "Nombre de commandes d'achat dont le statut n'est ni « invoiced » ni « cancelled »",
     },
     salesTarget: {
       id: "KPI_SALES_TARGET",
       label: "Objectif commercial",
-      value: targetRevenue,
+      value: null,
+      unavailableReason: "no_target_table",
       previousValue: null,
       deltaPct: null,
       unit: "DT",
-      subtitle: "Budget fixé (+8 % vs N-1)",
+      subtitle: `Non disponible — ${UNAVAILABLE_REASON_LABELS.no_target_table}`,
       tone: "blue",
-      tooltip: "Objectif de chiffre d'affaires assigné sur la période",
-      formula: "Budget prévisionnel déterministe",
+      tooltip: "Objectif de chiffre d'affaires : aucune table d'objectifs n'est chargée dans le modèle",
+      formula: "Objectif saisi par la direction (aucune source disponible)",
     },
     targetAchievementRate: {
       id: "KPI_TARGET_ACHIEVEMENT",
       label: "Réalisation objectif",
-      value: targetAchievementRate ?? 0,
+      value: null,
+      unavailableReason: "no_target_table",
       previousValue: null,
       deltaPct: null,
       unit: "%",
-      subtitle: curRevenue >= targetRevenue ? "Objectif atteint" : `Écart : ${round3(curRevenue - targetRevenue)} DT`,
-      tone: (targetAchievementRate ?? 0) >= 100 ? "green" : "amber",
-      tooltip: "Pourcentage de réalisation du chiffre d'affaires par rapport à l'objectif",
-      formula: "(CA Réalisé / Objectif) × 100",
+      subtitle: `Non disponible — ${UNAVAILABLE_REASON_LABELS.no_target_table}`,
+      tone: "blue",
+      tooltip: "Réalisation du chiffre d'affaires par rapport à l'objectif : non calculable sans objectif chargé",
+      formula: "(CA réalisé / Objectif) × 100",
     },
   }
 
@@ -497,6 +550,7 @@ export function computeExecutiveCockpit(
     previousRange,
     filters,
     kpis,
+    costCoverage,
     monthlyTrend,
     agenciesPerformance,
     inventoryAgingSummary: {
