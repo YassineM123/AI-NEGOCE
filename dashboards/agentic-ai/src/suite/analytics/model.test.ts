@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import type {AnalyticsOverview} from "../../api"
-import {ANALYSES,METRICS,delta,ratio,validScope,previousScope,joinRows,sameRevision,scopeCoverage,alignedToCutoff,undocumentedStart} from "./model.ts"
+import {ANALYSES,METRICS,delta,ratio,validScope,previousScope,joinRows,sameRevision,scopeCoverage,alignedToCutoff,undocumentedStart,describeMetric,sourceMissing,referenceComparisons,serverPreviousScope,salesByRepresentative} from "./model.ts"
 import {BI_GROUPS,DS_GROUPS,isDsView} from "../navigation.ts"
 // The npm script runs this file and the Data Science one: the tests of the shared helpers
 // (formats, labels, default period, CSV, failures) are registered from here.
@@ -69,8 +69,43 @@ test("a scope running past the data cut-off is partly observed and can be aligne
 // what the server already computed, fails here.
 const PAYLOAD={
   snapshot,
-  bi:{data:{revenue:1200,cost:600,grossMargin:300,grossMarginPercent:24.5,marginCoverage:"partial",receivables:77,inventoryValue:999}},
+  bi:{data:{revenue:1200,cost:600,grossMargin:300,grossMarginPercent:24.5,marginCoverage:"partial",receivables:77,inventoryValue:999,
+    // Served amounts and labels of the two receivable measures; neither equals the module figures below.
+    receivablesPortfolioAsOf:{amount:910,overdue:365,label:"Encours clients à la date d’arrêté (31/12/2026)",overdueLabel:"Encours clients échu à la date d’arrêté (31/12/2026)",basis:"open_portfolio_as_of",asOf:"2026-12-31",reason:null},
+    receivablesBornInPeriod:{amount:215,overdue:86,label:"Créances nées dans la période (factures émises du 01/08/2026 au 30/09/2026), solde au 31/12/2026",overdueLabel:"dont échu au 31/12/2026",basis:"invoices_issued_in_period_balance_as_of",asOf:"2026-12-31",reason:null}}},
   insights:{
+    // Governed indicators (audit BI-26). No value is the quotient of the neighbouring fields:
+    // a reader that recomputes in the browser instead of reading the served value fails.
+    kpis:{
+      invoiceCount:{value:9,unit:"nb",label:"Nombre de factures",formula:"Factures distinctes.",reason:null},
+      creditNoteCount:{value:2,unit:"nb",label:"Nombre d'avoirs",formula:"Avoirs distincts.",reason:null},
+      creditNoteAmount:{value:61,unit:"TND",label:"Montant des avoirs HT",formula:"Σ avoirs HT.",reason:null},
+      invoicedRevenue:{value:1261,unit:"TND",label:"CA facturé HT avant avoirs",formula:"Σ factures HT.",reason:null},
+      creditNoteRatePercent:{value:4.8,unit:"%",label:"Part des avoirs dans le CA facturé",formula:"Avoirs / CA facturé.",reason:null},
+      averageBasket:{value:151,unit:"TND",label:"Panier moyen HT",formula:"CA HT net / factures.",reason:null},
+      averageRevenuePerCustomer:{value:202,unit:"TND",label:"CA moyen par client",formula:"CA HT net / clients.",reason:null},
+      averageRevenuePerProduct:{value:53,unit:"TND",label:"CA moyen par référence",formula:"CA HT net / références.",reason:null},
+      discountAmount:{value:null,unit:"TND",label:"Remises accordées",formula:"Brut − net.",reason:"line_gross_amount_not_in_dataset"},
+      discountRatePercent:{value:null,unit:"%",label:"Taux de remise",formula:"Remises / brut.",reason:"line_gross_amount_not_in_dataset"},
+      markupOnCostPercent:{value:51.5,unit:"%",label:"Taux de marge sur coûts connus",formula:"Marge / coût.",reason:null},
+      costCoveragePercent:{value:76,unit:"%",label:"Couverture des coûts",formula:"Lignes avec coût / lignes.",reason:null},
+      negativeMarginLineCount:{value:3,unit:"nb",label:"Lignes vendues à marge négative",formula:"Lignes dont la marge < 0.",reason:null},
+      negativeMarginLoss:{value:44.4,unit:"TND",label:"Perte sur lignes à marge négative",formula:"Σ marges négatives.",reason:null},
+      dsoDays:{value:57.9,unit:"j",label:"DSO (méthode par épuisement)",formula:"Épuisement de l'encours.",reason:null},
+      averageSettlementDays:{value:48.2,unit:"j",label:"Délai réel moyen de règlement",formula:"Règlement − facture.",reason:null},
+      averageCollection:{value:127,unit:"TND",label:"Encaissement moyen",formula:"Encaissements / règlements.",reason:null},
+      receivablesOver90SharePercent:{value:26.5,unit:"%",label:"Part de l'encours échu depuis plus de 90 jours",formula:"Encours > 90 j / encours.",reason:null},
+      stockOutCount:{value:14,unit:"nb",label:"Ruptures (stock nul ou négatif)",formula:"Positions ≤ 0.",reason:null},
+      dormantStockValue:{value:1700,unit:"TND",label:"Stock dormant",formula:"Valeur sans vente récente.",reason:null},
+      dormantStockSharePercent:{value:33.3,unit:"%",label:"Part du stock dormant",formula:"Dormant / stock.",reason:null},
+      neverSoldStockValue:{value:820,unit:"TND",label:"Stock jamais vendu",formula:"Valeur jamais vendue.",reason:null},
+    },
+    comparison:{rule:"previous_equal_length_adjacent_no_overlap__n1_same_dates_one_year_earlier",
+      current:{from:"2026-08-01",to:"2026-09-30",days:61,truncatedAtAsOf:false,label:"Période observée du 01/08/2026 au 30/09/2026 (61 jours)",revenue:1200},
+      previousPeriod:{from:"2026-06-01",to:"2026-07-31",days:61,label:"Période précédente de même durée (61 jours) : du 01/06/2026 au 31/07/2026",shortLabel:"vs période précédente (du 01/06/2026 au 31/07/2026)",revenue:1000,revenueChangePercent:20.5,revenueReason:null},
+      previousYear:null,reason:null,previousYearReason:"no_sales_in_reference_period"},
+    salesByRepresentative:{status:"observed",label:"Chiffre d'affaires HT par commercial",formula:"Σ lignes HT par représentant.",representativeCount:2,unassignedRevenue:12.5,
+      rows:[{representative:"Amel",revenue:800,invoices:5,sharePercent:66.7},{representative:"Karim",revenue:387.5,invoices:3,sharePercent:32.3}]},
     summary:{documentCount:8,salesRows:40,customerCount:6,topFiveSharePercent:62.5,monthlyChangePercent:-4.5},
     topCustomers:[
       {id:"c1",name:"Client 1",revenue:500,documents:3,sharePercent:41.7,daysSinceLastPurchase:12},
@@ -103,30 +138,37 @@ const PAYLOAD={
 
 const EXPECTED_METRICS:Record<string,number|null>={
   revenue:1200,documents:8,salesRows:40,customers:6,
-  basket:150,          // 1200 / 8 invoices
-  avgCustomer:200,     // 1200 / 6 customers
+  // Governed indicators: the served value, not the browser quotient written in the comment.
+  invoices:9,creditNotes:2,creditNoteAmount:61,invoicedRevenue:1261,creditNoteRate:4.8,
+  discount:null,discountRate:null,
+  basket:151,          // served; 1200 / 8 invoices would give 150
+  avgCustomer:202,     // served; 1200 / 6 customers would give 200
   top5:62.5,monthChange:-4.5,firstCustomer:41.7,months:2,
   ttc:null,stamp:null,ttcGap:null,series:null,
   margin:300,
   marginRate:24.5,     // taux de marque: the rate the server computed on revenue, not 300 / 1200
   cost:600,
-  markup:50,           // taux de marge: 300 / 600 of cost
+  markup:51.5,         // served taux de marge; 300 / 600 of cost would give 50
+  negativeMarginLines:3,negativeMarginLoss:44.4,
   knownCost:30,missingCost:10,
-  costCoverage:75,     // 30 / 40 lines
+  costCoverage:76,     // served; 30 / 40 lines would give 75
   families:2,products:24,
-  avgProduct:50,       // 1200 / 24 references
+  avgProduct:53,       // served; 1200 / 24 references would give 50
   quantity:null,articleLinks:null,quotes:null,orders:null,conversion:null,quotesOpen:null,toDeliver:null,
-  debt:900,debtLate:360,debtRate:41,debtNotDue:540,debtOld:225,
-  debtOldRate:25,      // 225 / 900
+  debt:910,debtLate:365, // served portfolio at the cut-off; the module holds 900 and 360
+  debtRate:41,debtNotDue:540,debtOld:225,
+  debtOldRate:26.5,    // served; 225 / 900 would give 25
   debtClients:7,debtDocs:11,debtDelay:33.5,
-  cohortDebt:210,cohortLate:84,dso:null,
+  cohortDebt:215,cohortLate:86, // served cohort; the module holds 210 and 84
+  dso:57.9,settlementDays:48.2,
   cash:1500,cashDocs:12,
-  cashAvg:125,         // 1500 / 12 payments
+  cashAvg:127,         // served; 1500 / 12 payments would give 125
   collectionRate:null,
   purchase:640,purchaseDocs:16,suppliers:5,purchaseOrders:9,purchaseAvg:43,purchaseLag:6.5,
   otif:null,receiptRate:null,lateDeliveries:null,
   inventory:5000,positions:130,belowReorder:17,
-  zeroStock:null,negativeStock:null,stockQty:null,pmpCoverage:null,rotation:null,
+  zeroStock:14,dormantStock:1700,dormantStockShare:33.3,neverSoldStock:820,
+  negativeStock:null,stockQty:null,pmpCoverage:null,rotation:null,
   movements:211,inflows:480,outflows:-455,reconciled:96,
   linkedOrders:21,linkedInvoices:18,incompleteLines:4,overInvoiced:2,
   warnings:3,recency:19,
@@ -149,6 +191,9 @@ const EXPECTED_ROWS:Record<string,[string,string,number|null][]>={
   "products.qty":[["p1","Article 1",15]],
   "products.margin":[["p1","Article 1",20]],
   "products.docs":[["p1","Article 1",4]],
+  "representatives.revenue":[["Amel","Amel",800],["Karim","Karim",387.5]],
+  "representatives.invoices":[["Amel","Amel",5],["Karim","Karim",3]],
+  "representatives.share":[["Amel","Amel",66.7],["Karim","Karim",32.3]],
   "family.margin":[["Bureaux","Bureaux",120],["Sièges","Sièges",80]],
   "family.revenue":[["Bureaux","Bureaux",480],["Sièges","Sièges",320]],
   "family.rate":[["Bureaux","Bureaux",26],["Sièges","Sièges",27]],
@@ -179,21 +224,27 @@ test("every breakdown reader returns the hand-written rows of the reference payl
     assert.deepEqual(readers.get(id)!(PAYLOAD).map(r=>[r.key,r.label,r.value]),expected,id)
 })
 test("a margin without any known cost is absent, never zero",()=>{
-  const none={...PAYLOAD,bi:{data:{...PAYLOAD.bi.data,marginCoverage:"none"}}} as unknown as AnalyticsOverview
+  // Without any known cost the server serves the rate as null, with its reason.
+  const kpis={...PAYLOAD.insights!.kpis!,markupOnCostPercent:{value:null,unit:"%",label:"Taux de marge sur coûts connus",formula:"Marge / coût.",reason:"no_known_cost"}}
+  const none={...PAYLOAD,bi:{data:{...PAYLOAD.bi.data,marginCoverage:"none"}},insights:{...PAYLOAD.insights,kpis}} as unknown as AnalyticsOverview
   for(const id of ["margin","marginRate","cost","markup"])assert.equal(METRICS[id].read(none),null,id)
+  assert.equal(describeMetric(METRICS.markup,none).reason,"no_known_cost")
   assert.equal(METRICS.revenue.read(none),1200)
 })
 test("a module the server did not observe yields no value and no row",()=>{
   const modules=Object.fromEntries(Object.keys((PAYLOAD.insights as unknown as {modules:object}).modules).map(key=>[key,{status:"not_available",reason:"hors périmètre"}]))
-  const absent={...PAYLOAD,insights:{...PAYLOAD.insights,modules}} as unknown as AnalyticsOverview
-  for(const id of ["products","families","debt","debtNotDue","debtOldRate","cohortDebt","cash","cashAvg","purchase","inventory","positions"])
+  // A payload of a server that does not yet publish the receivable blocks: the module is the only source.
+  const {receivablesPortfolioAsOf:_portfolio,receivablesBornInPeriod:_cohort,...legacyData}=PAYLOAD.bi.data
+  const absent={...PAYLOAD,bi:{data:legacyData},insights:{...PAYLOAD.insights,modules}} as unknown as AnalyticsOverview
+  for(const id of ["products","families","debt","debtLate","debtNotDue","cohortDebt","cohortLate","cash","purchase","inventory","positions"])
     assert.equal(METRICS[id].read(absent),null,id)
   for(const analysis of Object.values(ANALYSES))for(const dimension of analysis.dimensions)for(const measure of dimension.measures)
-    if(!["month","clients"].includes(dimension.id))assert.deepEqual(measure.read(absent),[],dimension.id+"."+measure.id)
+    if(!["month","clients","representatives"].includes(dimension.id))assert.deepEqual(measure.read(absent),[],dimension.id+"."+measure.id)
 })
 test("one label per margin formula: taux de marque on revenue, taux de marge on cost",()=>{
   assert.match(METRICS.marginRate.label,/^Taux de marque/);assert.match(METRICS.marginRate.formula,/CA HT/)
-  assert.match(METRICS.markup.label,/^Taux de marge/);assert.match(METRICS.markup.formula,/coût/)
+  // The formula of the taux de marge is the one the server publishes with the value.
+  assert.match(METRICS.markup.label,/^Taux de marge/);assert.match(describeMetric(METRICS.markup,PAYLOAD).formula,/coût/)
   const rateLabels=Object.values(ANALYSES).flatMap(a=>a.dimensions).flatMap(d=>d.measures).filter(m=>["margin","rate"].includes(m.id)&&m.unit==="%").map(m=>m.label)
   assert.ok(rateLabels.length>=3);for(const label of rateLabels)assert.equal(label,"Taux de marque")
   assert.equal(ANALYSES.receivables.label,"Créances")
@@ -208,4 +259,69 @@ test("a scope that starts before the first documented month is reported, a docum
   // A list of 36 months may have been truncated by the server: nothing is concluded from it.
   const long={...PAYLOAD,insights:{...PAYLOAD.insights,months:Array.from({length:36},(_,i)=>({month:"20"+String(24+Math.floor(i/12))+"-"+String(i%12+1).padStart(2,"0")}))}} as unknown as AnalyticsOverview
   assert.equal(undocumentedStart(long,{...scope,from:"2020-01-01"}),null)
+})
+test("a governed indicator shows the label, the formula and the absence reason the server wrote",()=>{
+  // Every governed metric reads its own entry: the label on screen is the served one.
+  const governed=Object.values(METRICS).filter(m=>m.kpi)
+  assert.equal(governed.length,22,"one metric per governed indicator of the contract")
+  assert.equal(new Set(governed.map(m=>m.kpi)).size,22)
+  for(const m of governed){
+    const served=PAYLOAD.insights!.kpis![m.kpi!]
+    assert.deepEqual(describeMetric(m,PAYLOAD),{label:served.label,formula:served.formula,reason:served.value===null?served.reason:null},m.id)
+    assert.equal(m.read(PAYLOAD),served.value,m.id)
+  }
+  assert.deepEqual(describeMetric(METRICS.dso,PAYLOAD),{label:"DSO (méthode par épuisement)",formula:"Épuisement de l'encours.",reason:null})
+  assert.equal(describeMetric(METRICS.discount,PAYLOAD).reason,"line_gross_amount_not_in_dataset")
+  // A server that does not publish the indicators yields no value and says so: nothing is recomputed.
+  const legacy={...PAYLOAD,insights:{...PAYLOAD.insights,kpis:undefined}} as unknown as AnalyticsOverview
+  for(const m of governed)assert.equal(m.read(legacy),null,m.id)
+  assert.deepEqual(describeMetric(METRICS.basket,legacy),{label:"Panier moyen HT",formula:"Indicateur non publié par le serveur.",reason:"kpi_not_published"})
+  // Before any response the static wording names the tile.
+  assert.equal(describeMetric(METRICS.basket,null).label,"Panier moyen HT")
+})
+test("an indicator without source is listed as unavailable; one absent for the period keeps its tile",()=>{
+  assert.equal(sourceMissing("line_gross_amount_not_in_dataset"),true)
+  assert.equal(sourceMissing("collections_not_provided"),true)
+  assert.equal(sourceMissing("source_not_linked"),true)
+  assert.equal(sourceMissing("kpi_not_published"),true)
+  assert.equal(sourceMissing("position_as_of_date_outside_period"),false)
+  assert.equal(sourceMissing("no_sales_in_reference_period"),false)
+  assert.equal(sourceMissing(null),false)
+})
+test("receivable amounts carry the server labels, and the reason when the position is outside the period",()=>{
+  assert.equal(describeMetric(METRICS.debt,PAYLOAD).label,"Encours clients à la date d’arrêté (31/12/2026)")
+  assert.equal(describeMetric(METRICS.debtLate,PAYLOAD).label,"Encours clients échu à la date d’arrêté (31/12/2026)")
+  assert.match(describeMetric(METRICS.cohortDebt,PAYLOAD).label,/^Créances nées dans la période \(factures émises du 01\/08\/2026 au 30\/09\/2026\)/)
+  assert.equal(describeMetric(METRICS.cohortLate,PAYLOAD).label,"dont échu au 31/12/2026")
+  const outside={...PAYLOAD,bi:{data:{...PAYLOAD.bi.data,inventoryValue:null,inventoryValueReason:"position_as_of_date_outside_period",
+    receivablesPortfolioAsOf:{...PAYLOAD.bi.data.receivablesPortfolioAsOf!,amount:null,overdue:null,reason:"position_as_of_date_outside_period"}}}} as unknown as AnalyticsOverview
+  // The served nulls are not replaced by the figures the modules still hold (900 and 5000): both are N/D for this period.
+  assert.equal(METRICS.debt.read(outside),null)
+  assert.equal(describeMetric(METRICS.debt,outside).reason,"position_as_of_date_outside_period")
+  assert.equal(METRICS.inventory.read(outside),null)
+  assert.equal(describeMetric(METRICS.inventory,outside).reason,"position_as_of_date_outside_period")
+  assert.equal(describeMetric(METRICS.inventory,PAYLOAD).reason,null)
+})
+test("reference comparisons and their labels are those of the server",()=>{
+  assert.deepEqual(referenceComparisons(PAYLOAD),[
+    {key:"previousPeriod",label:"Période précédente de même durée (61 jours) : du 01/06/2026 au 31/07/2026",shortLabel:"vs période précédente (du 01/06/2026 au 31/07/2026)",from:"2026-06-01",to:"2026-07-31",revenue:1000,changePercent:20.5,reason:null},
+    // (1200 − 1000) / 1000 would give 20 %: the served variation (20,5 %) is the one kept.
+    {key:"previousYear",label:"N-1, mêmes dates un an plus tôt",shortLabel:"vs N-1",from:null,to:null,revenue:null,changePercent:null,reason:"no_sales_in_reference_period"},
+  ])
+  assert.deepEqual(referenceComparisons({...PAYLOAD,insights:{...PAYLOAD.insights,comparison:undefined}} as unknown as AnalyticsOverview),[])
+  assert.deepEqual(referenceComparisons(null),[])
+  const scope={from:"2026-08-01",to:"2026-09-30",agency:"Sfax"}
+  assert.deepEqual(serverPreviousScope(PAYLOAD,scope),{from:"2026-06-01",to:"2026-07-31",agency:"Sfax"})
+  // The block describes another scope, or is absent: the caller falls back to its own rule.
+  assert.equal(serverPreviousScope(PAYLOAD,{...scope,from:"2026-08-02"}),null)
+  assert.equal(serverPreviousScope(null,scope),null)
+})
+test("sales by representative are served rows, or an explicit absence",()=>{
+  const table=salesByRepresentative(PAYLOAD)
+  assert.ok(table&&table.status==="observed")
+  assert.deepEqual([table.label,table.representativeCount,table.unassignedRevenue,table.rows.length,table.rows[0].representative,table.rows[0].sharePercent],
+    ["Chiffre d'affaires HT par commercial",2,12.5,2,"Amel",66.7])
+  const missing={...PAYLOAD,insights:{...PAYLOAD.insights,salesByRepresentative:{status:"not_available",reason:"Représentant absent des ventes.",reasonCode:"representative_not_provided"}}} as unknown as AnalyticsOverview
+  assert.deepEqual(salesByRepresentative(missing),{status:"not_available",reason:"Représentant absent des ventes.",reasonCode:"representative_not_provided"})
+  assert.equal(salesByRepresentative({...PAYLOAD,insights:{...PAYLOAD.insights,salesByRepresentative:undefined}} as unknown as AnalyticsOverview),null)
 })

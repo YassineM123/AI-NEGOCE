@@ -37,6 +37,7 @@ export const modelStatusLabel = lookup({
 /** Candidate models named by the server. The naive references are listed in NAIVE_MODELS. */
 export const modelLabel = lookup({
   ridge_trend: "Tendance linéaire",
+  linear_trend: "Tendance linéaire",
   last_observation: "Dernière observation",
   last_month: "Dernier mois",
   mean_3: "Moyenne des 3 derniers mois",
@@ -55,6 +56,83 @@ export const modelLabel = lookup({
 
 /** The reference each family of models is compared with; retaining it shows no skill. */
 export const NAIVE_MODELS: ReadonlySet<string> = new Set(["last_observation", "last_month", "global_prevalence", "historical_mean"])
+
+/** Outcome of the admission rule published with each forecast (audit DS-01). */
+export const admissionLabel = lookup({
+  model_admitted: "Modèle admis",
+  naive_reference_retained: "Référence naïve retenue",
+  rejected: "Rejeté",
+  insufficient_history: "Historique insuffisant",
+})
+
+/** Caption of a figure that comes from the naive reference: it is never presented as a model forecast. */
+export const NAIVE_REFERENCE_CAPTION = "Référence naïve — pas un modèle validé"
+
+/** Notice shown wherever a threshold of the versioned policy drives a result (audit DS-08). */
+export const policyValidationLabel = lookup({
+  parametres_non_valides_par_le_metier: "Paramètres non validés par le métier",
+})
+
+/**
+ * Why the server serves no value for a governed indicator, a comparison or a breakdown
+ * (audit BI-26). An unknown code stays visible, with spaces instead of underscores.
+ */
+export const reasonLabel = lookup({
+  line_gross_amount_not_in_dataset: "le montant brut avant remise des lignes n'est pas dans le jeu de données",
+  no_sales_in_reference_period: "aucune vente sur la période de référence",
+  no_sales_in_current_period: "aucune vente sur la période affichée",
+  reference_revenue_zero: "chiffre d'affaires de référence nul",
+  period_longer_than_one_year: "la période affichée dépasse un an",
+  period_bounds_required: "les deux bornes de la période sont nécessaires",
+  period_after_as_of: "la période commence après la date d'arrêté",
+  position_as_of_date_outside_period: "position à la date d'arrêté, hors de la période affichée",
+  source_not_linked: "source non reliée",
+  source_not_available: "source absente",
+  invoiced_ttc_not_provided: "montants facturés TTC non fournis",
+  invoiced_ttc_incomplete: "montants facturés TTC incomplets",
+  collections_not_provided: "encaissements non fournis",
+  stock_movements_not_provided: "mouvements de stock non fournis",
+  representative_not_provided: "représentant non renseigné dans les ventes",
+  receivables_exceed_invoiced_history: "l'encours dépasse l'historique facturé disponible",
+  no_sales_row: "aucune ligne de vente",
+  no_open_receivable: "aucune créance ouverte",
+  no_open_receivable_for_period_invoices: "aucune créance ouverte pour les factures de la période",
+  no_known_cost: "aucun coût connu",
+  known_cost_not_positive: "coût connu nul ou négatif",
+  no_settled_invoice_payment_in_period: "aucune facture soldée par un règlement sur la période",
+  no_collection_in_period: "aucun encaissement sur la période",
+  no_invoice_up_to_as_of: "aucune facture jusqu'à la date d'arrêté",
+  no_invoice_in_period: "aucune facture sur la période",
+  no_invoiced_revenue: "aucun chiffre d'affaires facturé",
+  no_active_customer: "aucun client actif",
+  no_product_sold: "aucun article vendu",
+  no_stock_position: "aucune position de stock",
+  no_stock_value: "aucune valeur de stock",
+  not_measured: "non mesuré",
+  kpi_not_published: "indicateur non publié par cette version du serveur",
+})
+
+/** What an amount at stake measures (audit AG-09); the server names the basis next to each amount. */
+export const amountBasisLabel = lookup({
+  overdue_receivable_balance: "solde échu des créances citées",
+  gap_to_erp_threshold_at_unit_cost: "écart au seuil ERP valorisé au coût unitaire",
+  customer_revenue_largest_comparison_window: "CA du client sur la plus forte des deux fenêtres comparées",
+  no_revenue_in_comparison_windows: "aucun CA sur les fenêtres comparées",
+  not_measured: "aucune mesure disponible",
+})
+
+/** State of a mission or of an approval dossier. */
+export const workflowStatusLabel = lookup({
+  pending: "En attente",
+  approved: "Approuvée",
+  rejected: "Refusée",
+  expired: "Expirée",
+  draft: "Brouillon",
+  in_progress: "En cours",
+  awaiting_approval: "À approuver",
+  reviewed: "Analysée / revue",
+  cancelled: "Annulée",
+})
 
 export const priorityLabel = lookup({ critical: "Critique", high: "Haute", medium: "Moyenne", low: "Basse" })
 

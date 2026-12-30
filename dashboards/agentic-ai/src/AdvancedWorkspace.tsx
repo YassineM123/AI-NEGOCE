@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import AgenticV2Panel from "./AgenticV2Panel"
+import { WorkspaceError, budgetLine, readWorkspaceFailure, type LlmBudget, type WorkspaceFailure } from "./llmErrors"
+import { formatDate, formatTnd } from "./suite/format"
+import { KNOWN_AGENCIES, amountBasisLabel, modelStatusLabel, workflowStatusLabel } from "./suite/labels"
 
 const ROOT=(import.meta.env.VITE_AGENTIC_API_BASE || "").replace(/\/$/, "")+"/api/v1/agentic/workspace"
 export const AGENT_DOMAIN={
@@ -24,11 +27,23 @@ type Mission={
   steps?:Array<{key:string;label:string;status:"completed"|"active"|"pending"|"blocked"}>;
   execution?:{status:"running"|"partial"|"completed"|"cancelled";attempts:number;updatedAt:string;
     steps:Array<{id:string;agent:string;tool:string;status:string;findings:number;
+      /** Proposal lines kept with the run; the amount at stake is shown only when the server sends it. */
+      facts?:ProposalLine[];
       warnings:string[];errorCode:string|null}>};
   lastRun:null|{asOf:string;source:string;summary:string;findings:number;evidence:string[];
     trace?:{version:string;durationMs:number;toolsInvoked:number;modelCalls:number;
       steps:Array<{id:string;agent:string;tool:string;status:string;findings:number;explanation:string}>};
     prediction?:{status:string;modelVersion:string;month:string|null;revenueTnd:number|null;wape:number|null}}
+}
+type ProposalLine={title:string;explanation:string;actionType:string;evidence:string[];
+  amountAtStakeTnd?:number|null;amountAtStakeBasis?:string}
+/** "du 01/07/2026 au 30/09/2026": the period a dossier was created on, whatever the header shows (audit AG-06). */
+export const ownPeriod=(from?:string,to?:string)=>from&&to?"du "+formatDate(from)+" au "+formatDate(to):from?"à partir du "+formatDate(from):to?"jusqu'au "+formatDate(to):"toutes dates"
+/** Amount at stake of a proposal line (audit AG-09): the amount, or "non mesuré" with what the server says about it. */
+export function StakeAmount({amount,basis}:{amount?:number|null;basis?:string}){
+  return <span className="aw-stake" data-amount-at-stake={amount??"none"}>Montant en jeu : {typeof amount==="number"
+    ?<><strong>{formatTnd(amount)}</strong>{basis?" · "+amountBasisLabel(basis):""}</>
+    :<>non mesuré{basis?" · "+amountBasisLabel(basis):amount===undefined?" · le serveur ne transmet pas ce montant":""}</>}</span>
 }
 type MissionPreview={planVersion:string;status:string;source:string;asOf:string;plannedTools:number;
   toolCallsBudget:number;estimatedLlmCalls:number;estimatedLlmTokens:number;erpWriteBudget:number;
@@ -61,8 +76,9 @@ async function api<T>(token:string,path:string,options?:{method?:string;body?:un
     body:options?.body?JSON.stringify(options.body):undefined,
     signal:options?.signal,
   })
-  const result=await response.json().catch(()=>({})) as {error?:{code?:string;message?:string}}
-  if(!response.ok)throw new Error(result.error?.message||result.error?.code||"API indisponible : "+response.status)
+  const result=await response.json().catch(()=>({})) as unknown
+  // The body of a refusal names its cause (LLM provider, quota, agency…): it is worded once, in llmErrors.
+  if(!response.ok)throw new WorkspaceError(readWorkspaceFailure(response.status,result))
   return result as T
 }
 const when=(iso:string)=>new Date(iso).toLocaleString("fr-FR",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"})
@@ -74,15 +90,18 @@ const status=(s:Mission["status"])=>({
 function Empty({children}:{children:string}){return <p className="aw-empty">{children}</p>}
 function Notice({children}:{children:string}){return <p className="aw-notice" role="status">{children}</p>}
 
-export function AdvancedMissions({token,agency,from,to}:{token:string;agency:string;from:string;to:string}){
+export function AdvancedMissions({token,agency,from,to,agencies,agents}:{token:string;agency:string;from:string;to:string;
+  /** Agencies and agents the signed-in profile may use; the server still checks both. */
+  agencies?:readonly string[];agents?:readonly AgentDomain[]}){
   const [missions,setMissions]=useState<Mission[]>([])
   const [previews,setPreviews]=useState<Record<string,MissionPreview>>({})
   const [error,setError]=useState("")
   const [busy,setBusy]=useState(false)
   const [title,setTitle]=useState("")
   const [objective,setObjective]=useState("")
-  const [agent,setAgent]=useState<AgentDomain>("revenue_growth")
-  const [targetAgency,setTargetAgency]=useState(agency==="all"?"Sfax":agency)
+  const offeredAgents=AGENTS.filter(x=>!agents||agents.includes(x.key))
+  const [agent,setAgent]=useState<AgentDomain>(offeredAgents[0]?.key??"revenue_growth")
+  const [targetAgency,setTargetAgency]=useState(agency==="all"?(agencies??KNOWN_AGENCIES)[0]??"":agency)
   const [dueAt,setDueAt]=useState("")
   const load=useCallback(async()=>{
     try{ const x=await api<{missions:Mission[]}>(token,"/missions");setMissions(x.missions);setError("")}
@@ -133,17 +152,19 @@ export function AdvancedMissions({token,agency,from,to}:{token:string;agency:str
     }catch(e){setError(e instanceof Error?e.message:"Analyse indisponible")}
     finally{setBusy(false)}
   }
-  const filteredMissions=missions.filter(m=>(agency==="all"||m.agency===agency)&&m.from===from&&m.to===to)
+  // A dossier is listed whatever the displayed period: it carries its own (audit AG-06).
+  const filteredMissions=missions.filter(m=>agency==="all"||m.agency===agency)
   return <div className="aw-grid">
     <section className="aw-panel">
       <header className="aw-heading"><div><h3>Centre des missions</h3><p>Enregistrement côté serveur · source et preuves conservées · aucune écriture ERP</p></div>
         <button className="aw-secondary" onClick={()=>{void load()}}>Actualiser</button></header>
       {error&&<Notice>{error}</Notice>}
-      <p className="aw-sub">Période active : {from} → {to}. Les dossiers créés avec d'autres périodes restent archivés et n'apparaissent pas ici.</p>
-      {!filteredMissions.length?<Empty>Aucune mission pour l'agence et la période sélectionnées. Les autres dossiers restent archivés.</Empty>:
+      <p className="aw-sub">Tous les dossiers de l'agence sélectionnée sont listés, quelle que soit la période affichée ; chacun indique sa propre période. Une nouvelle mission est créée sur la période affichée ({ownPeriod(from,to)}).</p>
+      {!filteredMissions.length?<Empty>Aucune mission pour l'agence sélectionnée.</Empty>:
         <div className="aw-list">{filteredMissions.map(m=>
           <article key={m.id} className="aw-mission">
-            <div className="aw-inline"><div><strong>{m.title}</strong><small>{label(m.agent)} · {m.agency} · {m.from??"Toutes dates"} → {m.to??"Toutes dates"} · {when(m.createdAt)}</small></div>
+            <div className="aw-inline"><div><strong>{m.title}</strong><small>{label(m.agent)} · {m.agency} · créée le {when(m.createdAt)}</small>
+              <span className="aw-period" data-mission-period={(m.from??"")+"/"+(m.to??"")}>Période du dossier : {ownPeriod(m.from,m.to)}{m.from===from&&m.to===to?"":" · autre que la période affichée"}</span></div>
               <span className={"aw-status aw-status-"+m.status}>{status(m.status)}</span>
             </div>
             {m.dataScienceOrigin&&<p className="muted"><strong>Data Science · recommandation vérifiée</strong> · {m.dataScienceOrigin.selection.agency} · {m.dataScienceOrigin.asOf} · snapshot {m.dataScienceOrigin.snapshotId}</p>}
@@ -151,7 +172,7 @@ export function AdvancedMissions({token,agency,from,to}:{token:string;agency:str
             {m.lastRun&&<div className="aw-result"><strong>{m.lastRun.summary}</strong>
               <span>Source : {m.lastRun.source} · arrêté au {m.lastRun.asOf}</span>
               {m.lastRun.evidence.length>0&&<small>Preuves : {m.lastRun.evidence.slice(0,7).join(", ")}</small>}
-              {m.lastRun.prediction&&<small>Prévision : {m.lastRun.prediction.status} · modèle {m.lastRun.prediction.modelVersion} · sans action autonome</small>}
+              {m.lastRun.prediction&&<small>Prévision : {modelStatusLabel(m.lastRun.prediction.status)} · modèle {m.lastRun.prediction.modelVersion} · sans action autonome</small>}
               {m.lastRun.trace&&<details className="aw-trace"><summary>Journal des outils : {m.lastRun.trace.toolsInvoked} analyse(s), {m.lastRun.trace.modelCalls} appel LLM, {m.lastRun.trace.durationMs} ms</summary>
                 {m.lastRun.trace.steps.map(s=><div key={s.id} className="aw-trace-line">
                   <b>{s.tool} · {s.status}</b><small>{s.agent} · {s.findings} résultat(s) · {s.explanation}</small>
@@ -194,9 +215,9 @@ export function AdvancedMissions({token,agency,from,to}:{token:string;agency:str
     <section className="aw-panel aw-compose"><h3>Nouvelle mission</h3><p className="aw-sub">Un dossier suivi par le backend, pas un brouillon local.</p>
       <form onSubmit={create}>
         <label>Agent responsable<select value={agent} onChange={e=>setAgent(e.target.value as AgentDomain)}>
-          {AGENTS.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
+          {offeredAgents.map(x=><option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
         <label>Agence<select value={targetAgency} onChange={e=>setTargetAgency(e.target.value)}>
-          {agency!=="all"?<option value={agency}>{agency}</option>:["Sfax","Tunis Centre","Sousse","Bizerte","Nabeul","Non ventilée (extraction)"].map(a=><option key={a}>{a}</option>)}
+          {agency!=="all"?<option value={agency}>{agency}</option>:(agencies??KNOWN_AGENCIES).map(a=><option key={a}>{a}</option>)}
         </select></label>
         <label>Titre<input required minLength={5} maxLength={160} value={title}
           onChange={e=>setTitle(e.target.value)} placeholder="Relancer les clients stratégiques"/></label>
@@ -213,12 +234,16 @@ export function AdvancedMissions({token,agency,from,to}:{token:string;agency:str
 
 export function AdvancedApprovals({token,agency,userId,from,to}:{token:string;agency:string;userId?:string;from:string;to:string}){
   const [approvals,setApprovals]=useState<Approval[]>([])
+  const [missions,setMissions]=useState<Mission[]|null>(null)
   const [comments,setComments]=useState<Record<string,string>>({})
   const [error,setError]=useState("")
   const [busy,setBusy]=useState("")
   const load=useCallback(async()=>{
     try{const r=await api<{approvals:Approval[]}>(token,"/approvals");setApprovals(r.approvals);setError("")}
     catch(e){setError(e instanceof Error?e.message:"Approbations indisponibles")}
+    // The proposal lines live on the mission: the reviewer reads the whole dossier before deciding (audit AG-07).
+    try{const m=await api<{missions:Mission[]}>(token,"/missions");setMissions(m.missions)}
+    catch{setMissions(null)}
   },[token])
   useEffect(()=>{void load()},[load])
   const review=async(a:Approval,decision:"approved"|"rejected")=>{
@@ -231,19 +256,38 @@ export function AdvancedApprovals({token,agency,userId,from,to}:{token:string;ag
     }catch(e){setError(e instanceof Error?e.message:"Validation refusée")}
     finally{setBusy("")}
   }
-  const visibleApprovals=approvals.filter(a=>(agency==="all"||a.agency===agency)&&a.from===from&&a.to===to)
+  // Every dossier of the agency is listed whatever the displayed period (audit AG-06).
+  const visibleApprovals=approvals.filter(a=>agency==="all"||a.agency===agency)
+  const dossier=(a:Approval)=>{
+    const mission=missions?.find(m=>m.id===a.missionId)
+    return {mission,lines:(mission?.execution?.steps??[]).flatMap(s=>s.facts??[])}
+  }
   return <section className="aw-panel">
     <header className="aw-heading"><div><h3>Décisions & approbations persistantes</h3><p>Double contrôle humain · historique des versions · aucune écriture ERP</p></div>
       <button className="aw-secondary" onClick={()=>{void load()}}>Actualiser</button></header>
     {error&&<Notice>{error}</Notice>}
-    {!visibleApprovals.length?<Empty>Aucune approbation pour l'agence et la période sélectionnées.</Empty>:
-      <div className="aw-approval-grid">{visibleApprovals.map(a=>
-        <article className="aw-mission" key={a.id}>
-          <div className="aw-inline"><strong>{a.summary}</strong><span className={"aw-status aw-status-"+a.status}>{a.status}</span></div>
-          <p>{label(a.agent)} · {a.agency} · période {a.from??"début"} → {a.to??"fin"} · {when(a.createdAt)}</p>
+    <p className="aw-sub">Tous les dossiers de l'agence sélectionnée sont listés, quelle que soit la période affichée ({ownPeriod(from,to)}) ; chacun indique sa propre période.</p>
+    {!visibleApprovals.length?<Empty>Aucune approbation pour l'agence sélectionnée.</Empty>:
+      <div className="aw-approval-grid">{visibleApprovals.map(a=>{const d=dossier(a);return (
+        <article className="aw-mission" key={a.id} data-approval={a.id}>
+          <div className="aw-inline"><strong>{a.summary}</strong><span className={"aw-status aw-status-"+a.status}>{workflowStatusLabel(a.status)}</span></div>
+          <p>{label(a.agent)} · {a.agency} · demandée le {when(a.createdAt)}</p>
+          <span className="aw-period" data-approval-period={(a.from??"")+"/"+(a.to??"")}>Période du dossier : {ownPeriod(a.from,a.to)}{a.from===from&&a.to===to?"":" · autre que la période affichée"}</span>
           {a.expiresAt&&<small>Validation valable jusqu'au {when(a.expiresAt)} · source à revalider au moment de l'accord</small>}
           <p className="aw-sub">Action proposée : <strong>{a.actionType}</strong> · demandeur : {a.requestedBy}</p>
-          {a.evidence.length>0&&<div className="aw-result">Références : {a.evidence.slice(0,8).join(", ")}</div>}
+          <section className="aw-dossier" aria-label={"Dossier soumis à validation : "+a.summary} data-approval-dossier={a.id}>
+            <h4>Dossier soumis à validation</h4>
+            {d.mission?<p className="aw-sub"><strong>{d.mission.title}</strong> — {d.mission.objective}{d.mission.lastRun?" · source : "+d.mission.lastRun.source+" · arrêté au "+formatDate(d.mission.lastRun.asOf):""}</p>
+              :<p className="aw-sub">{missions===null?"Missions illisibles pour ce profil":"Mission d'origine introuvable"} : seules les références de l'approbation sont affichées ci-dessous.</p>}
+            {d.lines.length>0?<ol className="aw-proposals">{d.lines.map((line,i)=><li key={i} data-proposal-line={i+1}>
+              <b>{line.title}</b><p>{line.explanation}</p>
+              <small>Action proposée : {line.actionType}</small>
+              <StakeAmount amount={line.amountAtStakeTnd} basis={line.amountAtStakeBasis}/>
+              <small>Sources : {line.evidence.length?line.evidence.join(", "):"aucune pièce citée"}</small>
+            </li>)}</ol>:d.mission&&<p className="aw-sub">Aucune ligne de proposition conservée avec cette mission.</p>}
+            {a.evidence.length>0&&<div className="aw-result">Références du dossier ({a.evidence.length}) : {a.evidence.join(", ")}</div>}
+            <p className="aw-hash" data-proposal-hash={a.proposalHash??"none"}>Empreinte de la proposition : <code>{a.proposalHash??"non transmise par le serveur"}</code></p>
+          </section>
           {a.status==="pending" && a.requestedBy===userId?<Notice>Double validation obligatoire : vous ne pouvez pas approuver votre propre demande.</Notice>:null}
           {a.status==="pending" && a.requestedBy!==userId?<div className="aw-decision-controls">
             <label>Commentaire de revue<textarea rows={2} value={comments[a.id]||""} maxLength={1500}
@@ -255,7 +299,7 @@ export function AdvancedApprovals({token,agency,userId,from,to}:{token:string;ag
           </div>:<p className="aw-sub">Revu par : {a.reviewedBy} · {a.comment||"Sans commentaire"}</p>}
           <small>Version {a.version} · interdiction d'auto-validation du demandeur</small>
         </article>
-      )}</div>}
+      )})}</div>}
   </section>
 }
 
@@ -294,10 +338,12 @@ export function AdvancedNotifications({token,agency,userId}:{token:string;agency
 export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;agency:string;agent:AgentDomain;from:string;to:string}){
   const [messages,setMessages]=useState<ChatMessage[]>([])
   const [brief,setBrief]=useState<AgentBrief|null>(null)
-  const [budget,setBudget]=useState<{callsToday:number;dailyLimit:number}|null>(null)
+  const [budget,setBudget]=useState<LlmBudget|null>(null)
   const [draft,setDraft]=useState("")
   const [busy,setBusy]=useState(false)
   const [error,setError]=useState("")
+  // The failed turn, kept so that "Réessayer" resends the same message under the same turn identifier.
+  const [failed,setFailed]=useState<{failure:WorkspaceFailure;text:string;turnId:string}|null>(null)
   const fetchHistory=useCallback(async()=>{
     try{
       const q=new URLSearchParams({agency,from,to})
@@ -306,7 +352,7 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
     }catch(e){setError(e instanceof Error?e.message:"Historique indisponible")}
   },[token,agency,agent,from,to])
   useEffect(()=>{void fetchHistory()},[fetchHistory])
-  useEffect(()=>{setBrief(null);setBudget(null);setMessages([])},[agent,agency,from,to,token])
+  useEffect(()=>{setBrief(null);setBudget(null);setMessages([]);setFailed(null)},[agent,agency,from,to,token])
   const getBrief=async()=>{
     setBusy(true);setError("")
     try{
@@ -315,20 +361,26 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
     }catch(e){setError(e instanceof Error?e.message:"Résumé non disponible")}
     finally{setBusy(false)}
   }
-  const send=async(e:FormEvent)=>{
-    e.preventDefault()
-    if(!draft.trim()||busy)return
-    setBusy(true);setError("")
-    const text=draft.trim()
+  const post=async(text:string,turnId:string)=>{
+    if(!text||busy)return
+    setBusy(true);setError("");setFailed(null)
     try{
-      const result=await api<{message:ChatMessage;budget?:{callsToday:number;dailyLimit:number}}>(token,"/chat/"+agent,{
-        method:"POST",body:{agency,from,to,turnId:crypto.randomUUID(),message:text},
+      const result=await api<{message:ChatMessage;budget?:{callsToday:number;dailyLimit:number;failedCallsToday?:number}}>(token,"/chat/"+agent,{
+        method:"POST",body:{agency,from,to,turnId,message:text},
       })
-      setDraft("");if(result.budget)setBudget(result.budget);await fetchHistory()
+      setDraft("");if(result.budget)setBudget({callsToday:result.budget.callsToday,dailyLimit:result.budget.dailyLimit,failedCallsToday:result.budget.failedCallsToday??null})
+      await fetchHistory()
       if(!result.message)throw new Error("Réponse vide")
-    }catch(err){setError(err instanceof Error?err.message:"Conversation indisponible")}
+    }catch(err){
+      if(err instanceof WorkspaceError){
+        // One sentence per cause; the retry is offered only when the server says it can help (audit AG-04).
+        setFailed({failure:err.failure,text,turnId});if(err.failure.budget)setBudget(err.failure.budget)
+      }
+      setError(err instanceof Error?err.message:"Conversation indisponible")
+    }
     finally{setBusy(false)}
   }
+  const send=(e:FormEvent)=>{e.preventDefault();void post(draft.trim(),crypto.randomUUID())}
   return <section className="aw-panel aw-chat-panel">
     <header className="aw-heading"><div><h3>Conversation — {label(agent)}</h3>
       <p>Résumé à 0 token · {agency==="all"?"Toutes agences":agency} · {from} → {to}</p></div>
@@ -377,7 +429,10 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
           <small>{when(m.createdAt)}{m.model?" · "+m.model:""}{m.usage?.totalTokens!=null?" · "+m.usage.totalTokens+" tokens mesurés":m.usage?" · consommation fournisseur non reportée":""}</small>
         </article>)}
     </div>
-    {error&&<Notice>{error}</Notice>}
+    {error&&<div className="aw-notice aw-chat-error" role="alert" data-llm-cause={failed?.failure.cause??failed?.failure.code??"other"}>
+      <span>{error}</span>
+      {failed?.failure.retryable&&<button type="button" className="aw-secondary" disabled={busy} onClick={()=>{void post(failed.text,failed.turnId)}}>Réessayer</button>}
+    </div>}
     <form className="aw-chat-entry" onSubmit={send}>
       <input required minLength={2} maxLength={1500} value={draft}
         onChange={e=>setDraft(e.target.value)}
@@ -385,7 +440,7 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
         placeholder="Posez une question basée sur les données et recommandations..."/>
       <button className="aw-primary" disabled={busy||draft.trim().length<2} type="submit">{busy?"Analyse...":"Envoyer"}</button>
     </form>
-    <p className="aw-sub">{budget?"Appels IA aujourd'hui : "+budget.callsToday+"/"+budget.dailyLimit+" · ":""}Le résumé est gratuit. Les conversations ont un contexte et une sortie plafonnés. Aucun email, achat, paiement ou autre action ERP n'est déclenché.</p>
+    <p className="aw-sub">{budget?<span data-llm-budget>{budgetLine(budget)} · </span>:null}Le résumé est gratuit. Les conversations ont un contexte et une sortie plafonnés. Aucun email, achat, paiement ou autre action ERP n'est déclenché.</p>
   </section>
 }
 
@@ -398,43 +453,44 @@ export function AdvancedOverview({token,agency,role,from,to,onNavigate}:{
   const [notifications,setNotifications]=useState<Notification[]>([])
   const [error,setError]=useState("")
   const [environment,setEnvironment]=useState<{persistence:"postgres"|"memory";llmConfigured:boolean;notifications:string}|null>(null)
+  // Approvals are served to administrators and managers only: the other profiles do not ask for them.
+  const reviewer=role==="admin"||role==="manager"
   const load=useCallback(async()=>{
     try{
       const [m,a,n,env]=await Promise.all([
         api<{missions:Mission[]}>(token,"/missions"),
-        api<{approvals:Approval[]}>(token,"/approvals"),
+        reviewer?api<{approvals:Approval[]}>(token,"/approvals"):Promise.resolve({approvals:[] as Approval[]}),
         api<{notifications:Notification[]}>(token,"/notifications"),
         api<{persistence:"postgres"|"memory";llmConfigured:boolean;notifications:string}>(token,"/status"),
       ])
       setEnvironment(env);setMissions(m.missions);setApprovals(a.approvals);setNotifications(n.notifications);setError("")
     }catch(e){setError(e instanceof Error?e.message:"Données Agentic indisponibles")}
-  },[token])
+  },[token,reviewer])
   useEffect(()=>{
     void load()
     const timer=setInterval(()=>{if(!document.hidden)void load()},20000)
     return ()=>clearInterval(timer)
   },[load])
-  const filteredMissions=missions.filter(m=>(agency==="all"||m.agency===agency)&&
-    m.from===from&&m.to===to)
-  const filteredApprovals=approvals.filter(a=>(agency==="all"||a.agency===agency)&&
-    a.from===from&&a.to===to)
+  // Dossiers are counted whatever the displayed period; each one carries its own (audit AG-06).
+  const filteredMissions=missions.filter(m=>agency==="all"||m.agency===agency)
+  const filteredApprovals=approvals.filter(a=>agency==="all"||a.agency===agency)
   const filteredAlerts=notifications.filter(n=>agency==="all"||n.agency===agency)
   return <div className="aw-overview">
     <header className="aw-heading"><div><h3>Supervision Agentic — données serveur</h3>
-      <p>Missions de la période {from??"début"} → {to??"fin"} · notifications globales non filtrées par période</p></div>
+      <p>Missions et approbations de toutes les périodes · période affichée : {ownPeriod(from,to)}</p></div>
       <button className="aw-secondary" onClick={()=>{void load()}}>Actualiser</button></header>
     {error&&<Notice>{error}</Notice>}
     {environment&&<p className="aw-env" role="status"><strong>Stockage : {environment.persistence==="postgres"?"PostgreSQL durable":"Mémoire temporaire — données perdues après redémarrage"}</strong><span> · Chat IA : {environment.llmConfigured?"Fournisseur configuré":"LLM non configuré"} · Notifications : in-app, rappels par worker</span></p>}
     <div className="aw-metrics">
       <button onClick={()=>onNavigate("missions")}><small>Missions</small><strong>{filteredMissions.length}</strong><span>Dossiers persistés</span></button>
       <button onClick={()=>onNavigate("missions")}><small>Analyses en revue</small><strong>{filteredMissions.filter(m=>m.status==="awaiting_approval").length}</strong><span>En attente humaine</span></button>
-      <button onClick={()=>onNavigate("decisions")}><small>Décisions ouvertes</small><strong>{filteredApprovals.filter(a=>a.status==="pending").length}</strong><span>Jamais exécutées en ERP</span></button>
+      {reviewer&&<button onClick={()=>onNavigate("decisions")}><small>Décisions ouvertes</small><strong>{filteredApprovals.filter(a=>a.status==="pending").length}</strong><span>Jamais exécutées en ERP</span></button>}
       <button onClick={()=>onNavigate("notifications")}><small>Notifications serveur</small><strong>{filteredAlerts.length}</strong><span>Événements en application</span></button>
     </div>
     <div className="aw-overview-row">
       <section className="aw-panel"><h3>Dernières missions</h3>{filteredMissions.length?
         filteredMissions.slice(0,5).map(m=><div className="aw-notification" key={m.id}>
-          <div><strong>{m.title}</strong><p>{label(m.agent)} · {m.agency}</p></div>
+          <div><strong>{m.title}</strong><p>{label(m.agent)} · {m.agency} · {ownPeriod(m.from,m.to)}</p></div>
           <span className={"aw-status aw-status-"+m.status}>{status(m.status)}</span>
         </div>):<Empty>Pas encore de mission enregistrée.</Empty>}
         <button className="aw-secondary" onClick={()=>onNavigate("missions")}>Gérer les missions</button>
@@ -442,7 +498,8 @@ export function AdvancedOverview({token,agency,role,from,to,onNavigate}:{
       <section className="aw-panel"><h3>Revue et gouvernance</h3>
         <p className="aw-sub">Les recommandations sont archivées avec preuves et soumises à séparation des rôles.</p>
         <p className="aw-hint">Un bouton « Approuver » valide le dossier uniquement : aucun bon de commande, paiement ou message externe n'est émis.</p>
-        <button className="aw-primary" onClick={()=>onNavigate("actions")}>Ouvrir le Centre d’actions</button> <button className="aw-secondary" onClick={()=>onNavigate("decisions")}>Approbations</button>
+        {reviewer?<><button className="aw-primary" onClick={()=>onNavigate("actions")}>Ouvrir le Centre d’actions</button> <button className="aw-secondary" onClick={()=>onNavigate("decisions")}>Approbations</button></>
+          :<p className="aw-sub">La revue des dossiers est réservée aux administrateurs et aux managers.</p>}
       </section>
     </div>
     <AgenticV2Panel token={token} agency={agency} role={role||"unknown"} from={from} to={to}/>

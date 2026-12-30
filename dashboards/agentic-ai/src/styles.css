@@ -542,6 +542,29 @@ td b { font-weight: 690; color: #173050; }
 .aw-v2-grid .aw-notification{gap:12px}
 .aw-v2-grid .aw-notification small{overflow-wrap:anywhere;display:block}
 @media(max-width:1300px){.aw-v2-grid{grid-template-columns:1fr}}
+/* Alert policy form of the administrator (audit AG-12): same fields as the mission form. */
+.aw-alert-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;align-items:end;margin:10px 0 12px;padding:11px;border:1px solid #e7edf4;border-radius:7px;background:#f7f9fc}
+.aw-alert-settings label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:11px;font-weight:700;color:#607894}
+.aw-alert-settings label:has(input[type=checkbox]){grid-column:1/-1;flex-direction:row;align-items:center;gap:7px}
+.aw-alert-settings input[type=number]{font:inherit;font-size:11px;border:1px solid #d4e0ee;border-radius:7px;background:#fbfdff;color:#1c3555;padding:8px 10px;min-width:0;width:100%;box-sizing:border-box;outline-color:#0d67e7}
+.aw-alert-settings button{grid-column:1/-1;justify-self:start}
+@media(max-width:650px){.aw-alert-settings{grid-template-columns:1fr}}
+/* A dossier carries its own period, its amount at stake and its proposal lines (audits AG-06, AG-07, AG-09). */
+.aw-period{display:inline-flex;align-self:flex-start;padding:4px 8px;border-radius:6px;background:#eaf0f8;color:#62738e;font-size:10px;font-weight:700}
+.aw-stake{display:block;color:#4b6282;font-size:11px;line-height:1.5}
+.aw-stake strong{display:inline;color:#163454;font-size:11px}
+.aw-dossier{display:flex;flex-direction:column;gap:8px;border:1px solid #d1e2fa;background:#f5f9ff;border-radius:7px;padding:11px}
+.aw-dossier h4{margin:0;color:#163354;font-size:12px;font-weight:780}
+.aw-dossier .aw-sub{margin:0}
+.aw-proposals{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px;color:#4b6282;font-size:11px}
+.aw-proposals li{padding-left:2px}
+.aw-proposals b{display:block;color:#163454;font-size:11px;line-height:1.5}
+.aw-proposals p{margin:3px 0;color:#4b6282;font-size:11px;line-height:1.55}
+.aw-proposals small{display:block;color:#7c8da4;font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.aw-hash{margin:0;color:#7486a2;font-size:10px;line-height:1.5}
+.aw-hash code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#31557b;overflow-wrap:anywhere}
+.aw-chat-error{display:flex;flex-direction:column;gap:7px;align-items:flex-start;margin-top:10px}
+.aw-chat-error small{color:#936c20;font-size:10px}
 
 .aw-brief{padding:14px;border:1px solid var(--border);background:#f5f9ff;border-radius:10px;margin:14px 0}
 .aw-brief .aw-inline{align-items:center;gap:14px;flex-wrap:wrap}

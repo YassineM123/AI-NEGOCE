@@ -33,8 +33,9 @@ const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[])
  * `detailed` is true only on the pages that display these lists. Elsewhere a single status
  * call is made: the local API allows 120 requests a minute, shared with every dashboard.
  */
-export function useWorkspaceLive(token: string | null, refresh: number, detailed: boolean): LiveWorkspace {
+export function useWorkspaceLive(token: string | null, refresh: number, detailed: boolean, access: { reviewer: boolean; globalAdmin: boolean } = { reviewer: true, globalAdmin: true }): LiveWorkspace {
   const [state, setState] = useState<LiveWorkspace>(EMPTY)
+  const { reviewer, globalAdmin } = access
   useEffect(() => {
     setState(EMPTY)
     if (!token) return
@@ -44,13 +45,16 @@ export function useWorkspaceLive(token: string | null, refresh: number, detailed
       return { status: response.status, body: response.ok ? ((await response.json()) as Record<string, unknown>) : null }
     }
     const skipped = Promise.resolve({ status: 0, body: null as Record<string, unknown> | null })
+    // Approvals and signals are served to administrators and managers, the audit trail to the
+    // administrator of the organisation: a profile that cannot read a list does not request it,
+    // and its absence is not reported as a failure of the workspace (audits AG-05 and UX-05).
     const lists = detailed
-      ? [get(WORKSPACE + "/missions"), get(WORKSPACE + "/approvals"), get(WORKSPACE + "/notifications"), get(WORKSPACE + "/signals"), get(API + "/api/v1/administration")]
+      ? [get(WORKSPACE + "/missions"), reviewer ? get(WORKSPACE + "/approvals") : skipped, get(WORKSPACE + "/notifications"), reviewer ? get(WORKSPACE + "/signals") : skipped, globalAdmin ? get(API + "/api/v1/administration") : skipped]
       : [skipped, skipped, skipped, skipped, skipped]
     Promise.all([get(WORKSPACE + "/status"), ...lists])
       .then(([status, missions, approvals, notifications, signals, administration]) => {
         if (controller.signal.aborted) return
-        const failed = detailed ? [missions, approvals, notifications, signals].find((r) => !r.body) : undefined
+        const failed = detailed ? [missions, ...(reviewer ? [approvals, signals] : []), notifications].find((r) => !r.body) : undefined
         setState({
           loaded: detailed,
           error: failed ? "Espace de travail Agentic indisponible (HTTP " + failed.status + ")" : "",
@@ -67,7 +71,7 @@ export function useWorkspaceLive(token: string | null, refresh: number, detailed
         if (!controller.signal.aborted) setState({ ...EMPTY, loaded: true, error: error instanceof Error ? error.message : "Espace de travail indisponible" })
       })
     return () => controller.abort()
-  }, [token, refresh, detailed])
+  }, [token, refresh, detailed, reviewer, globalAdmin])
   return state
 }
 

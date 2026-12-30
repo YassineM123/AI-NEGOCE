@@ -2,16 +2,16 @@
 // analytics contract: no React, no network, no figure that the server did not compute.
 import type { AnalyticsOverview } from "../../../../../shared/contracts/analytics-platform"
 import type { DsView } from "../navigation"
-import { NAIVE_MODELS, modelLabel } from "../labels.ts"
+import { NAIVE_MODELS, admissionLabel, modelLabel } from "../labels.ts"
 
 const whole = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 })
 
 /**
- * Legend of the band drawn around the revenue forecast. The server takes the largest of the
- * four absolute errors of the chronological test as half-width (80th percentile of four
- * values), so the band is a maximum observed error, not a mean and not a confidence interval.
+ * Legend of the band drawn around the forecast of an admitted model. The server builds it from
+ * two empirical quantiles of the rolling-origin errors (levels set by its versioned policy and
+ * not published in the contract): a description of past errors, not a calibrated interval.
  */
-export const FORECAST_BAND_LEGEND = "± erreur maximale observée sur le test"
+export const FORECAST_BAND_LEGEND = "quantiles empiriques des erreurs du test (descriptive, non calibrée)"
 
 export type Ds = NonNullable<AnalyticsOverview["dataScience"]["analysis"]>
 export type Insights = NonNullable<AnalyticsOverview["insights"]>
@@ -23,6 +23,10 @@ export const STATUS_LABEL: Record<string, string> = {
   insufficient_history: "Historique insuffisant",
   rejected_backtest: "Backtest rejeté",
   pilot_not_certified: "Pilote non certifié",
+  // Decisions of the admission rule (audit DS-01).
+  model_admitted: "Modèle admis",
+  naive_reference_retained: "Référence naïve retenue",
+  rejected: "Rejeté",
   critical: "Critique",
   high: "Haute",
   medium: "Modérée",
@@ -70,6 +74,9 @@ const STATUS_TONE: Record<string, Tone> = {
   rejected_backtest: "bad",
   insufficient_history: "neutral",
   pilot_not_certified: "neutral",
+  model_admitted: "good",
+  naive_reference_retained: "warn",
+  rejected: "bad",
   critical: "bad",
   high: "warn",
   medium: "neutral",
@@ -100,15 +107,103 @@ export type SeriesPoint = { month: string; value: number; closed: boolean }
 export type ForecastPoint = { month: string; value: number; lower: number; upper: number }
 export type RevenueSeries = { observed: SeriesPoint[]; forecast: ForecastPoint[] }
 
+export type Admission = NonNullable<Ds["forecast"]["admission"]>
+export type AdmissionDecision = Admission["decision"]
+
+/**
+ * What the server decided for one forecast, read from its `admission` block. Nothing is derived
+ * here: a payload without the block yields `documented: false` and every measure stays null, so a
+ * screen cannot claim a comparison the server did not publish (audit DS-01).
+ */
+export type AdmissionView = {
+  documented: boolean
+  decision: AdmissionDecision | null
+  /** Status chip: the decision when it is published, the legacy backtest status otherwise. */
+  label: string
+  tone: Tone
+  referenceName: string | null
+  referenceWape: number | null
+  modelName: string | null
+  modelWape: number | null
+  /** Share of the reference error removed by the model on the test window, as a ratio. */
+  relativeGain: number | null
+  requiredRelativeGain: number | null
+  origins: number | null
+  selectionOrigins: number | null
+  testOrigins: number | null
+  reason: string | null
+  policyVersion: string | null
+}
+
+export function admissionView(admission: Admission | null | undefined, legacyStatus: string): AdmissionView {
+  if (!admission)
+    return {
+      documented: false, decision: null, label: statusLabel(legacyStatus), tone: statusTone(legacyStatus),
+      referenceName: null, referenceWape: null, modelName: null, modelWape: null, relativeGain: null,
+      requiredRelativeGain: null, origins: null, selectionOrigins: null, testOrigins: null, reason: null, policyVersion: null,
+    }
+  return {
+    documented: true,
+    decision: admission.decision,
+    label: admissionLabel(admission.decision),
+    tone: statusTone(admission.decision),
+    referenceName: admission.referenceName,
+    referenceWape: admission.referenceWape,
+    modelName: admission.modelName,
+    modelWape: admission.modelWape,
+    relativeGain: admission.relativeGain,
+    requiredRelativeGain: admission.requiredRelativeGain,
+    origins: admission.origins,
+    selectionOrigins: admission.selectionOrigins,
+    testOrigins: admission.testOrigins,
+    reason: admission.reason,
+    policyVersion: admission.policyVersion,
+  }
+}
+
+const share = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const sharePercent = (ratio: number) => share.format(ratio * 100) + " %"
+
+/**
+ * The sentence that says a forecast was compared with a naive reference. It is written from the
+ * fields of the admission block and from nothing else: without the block, or without a reference,
+ * the screen states that the comparison is not documented instead of asserting it.
+ */
+export function comparisonSentence(view: AdmissionView): string {
+  if (!view.documented) return "Le serveur ne publie pas de comparaison à une référence naïve pour cette série."
+  if (view.decision === "insufficient_history" || view.referenceName === null)
+    return "Aucune comparaison à une référence naïve : " + (view.reason ?? "historique insuffisant")
+  const windows =
+    view.origins === null
+      ? ""
+      : ` sur ${view.origins} origine(s) glissante(s)` +
+        (view.selectionOrigins !== null && view.testOrigins !== null ? ` (${view.selectionOrigins} de sélection, ${view.testOrigins} de test)` : "")
+  const errors =
+    view.referenceWape === null || view.modelWape === null
+      ? ""
+      : ` : erreur de la référence ${sharePercent(view.referenceWape)}, erreur du candidat ${sharePercent(view.modelWape)}`
+  const gain =
+    view.relativeGain === null || view.requiredRelativeGain === null
+      ? ""
+      : ` Gain mesuré en test : ${sharePercent(view.relativeGain)} pour ${sharePercent(view.requiredRelativeGain)} exigés.`
+  return `Comparé à la référence naïve « ${modelLabel(view.referenceName)} »${windows}${errors}.${gain}`
+}
+
+/** True when a figure of the model may be shown: the server admitted a model, not merely a reference. */
+export function modelAdmitted(admission: Admission | null | undefined, legacyStatus: string): boolean {
+  return admission ? admission.decision === "model_admitted" : legacyStatus === "backtested_pilot"
+}
+
 /**
  * Observed monthly revenue followed by the pilot forecast. A forecast month that is
- * already observed is dropped: a prediction is never drawn over a closed fact.
+ * already observed is dropped: a prediction is never drawn over a closed fact. Nothing is
+ * drawn unless a model is admitted: the naive reference is never plotted as a forecast.
  */
 export function revenueSeries(ds: Ds): RevenueSeries {
   const observed = ds.trend.months.map((m) => ({ month: m.month, value: m.revenue, closed: m.closed }))
   const closedMonths = new Set(observed.filter((p) => p.closed).map((p) => p.month))
   const forecast =
-    ds.forecast.status === "backtested_pilot"
+    modelAdmitted(ds.forecast.admission, ds.forecast.status)
       ? ds.forecast.predictions
           .filter((p) => !closedMonths.has(p.month))
           .map((p) => ({ month: p.month, value: p.revenueTnd, lower: p.lowerTnd, upper: p.upperTnd }))
@@ -132,7 +227,24 @@ export type RegistryEntry = {
   gainPercent: number | null
   holdout: number | null
   version: string
+  /** Decision of the admission rule, null when the server publishes none for this line. */
+  decision: AdmissionDecision | null
+  /** Name of the naive reference the line was compared with, null when not published. */
+  referenceName: string | null
+  /** Gain the policy requires before a model is admitted, in percent; null when not published. */
+  requiredGainPercent: number | null
+  /** Rolling origins of the evaluation, null when not published. */
+  origins: number | null
 }
+
+const percentOf = (ratio: number | null | undefined) => (ratio === null || ratio === undefined ? null : Math.round(ratio * 1000) / 10)
+type AdmissionFields = Pick<RegistryEntry, "decision" | "referenceName" | "requiredGainPercent" | "origins">
+const NO_ADMISSION: AdmissionFields = { decision: null, referenceName: null, requiredGainPercent: null, origins: null }
+const admissionFields = (a: Admission | null | undefined): AdmissionFields =>
+  a ? { decision: a.decision, referenceName: a.referenceName, requiredGainPercent: percentOf(a.requiredRelativeGain), origins: a.origins } : NO_ADMISSION
+/** The gain the server measured when it publishes one; the browser quotient only for the lines without an admission block. */
+const publishedGain = (a: Admission | null | undefined, score: number | null, baseline: number | null) =>
+  a ? percentOf(a.relativeGain) : gainAgainstBaseline(score, baseline)
 
 /** Error metrics: lower is better, so the gain is the share of baseline error removed. */
 export function gainAgainstBaseline(score: number | null, baseline: number | null): number | null {
@@ -141,8 +253,13 @@ export function gainAgainstBaseline(score: number | null, baseline: number | nul
   return Math.round(((baseline - score) / baseline) * 1000) / 10
 }
 
+/** A line counts as admitted on the decision of the server when it publishes one, on the legacy status otherwise. */
+const admittedStatus = (e: { status: ModelStatus; decision: AdmissionDecision | null }) =>
+  e.decision ? e.decision === "model_admitted" : e.status === "backtested_pilot"
+
 /** Every evaluated model in the current scope, one line each, with its naive reference. */
 export function modelRegistry(ds: Ds): RegistryEntry[] {
+  const revenue = ds.forecast.admission
   const entries: Omit<RegistryEntry, "naive">[] = [
     {
       id: "revenue-total",
@@ -150,13 +267,15 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
       target: "CA HT mensuel",
       scope: "Périmètre sélectionné",
       status: ds.forecast.status,
-      model: ds.forecast.status === "insufficient_history" ? null : "ridge_trend",
+      // The name of the candidate is the one the server publishes; none is assumed (audit DS-01).
+      model: revenue?.modelName ?? ds.forecast.modelName ?? null,
       metric: "WAPE",
       score: ds.forecast.backtest.wape,
-      baseline: null,
-      gainPercent: null,
+      baseline: revenue?.referenceWape ?? ds.forecast.backtest.referenceWape ?? null,
+      gainPercent: percentOf(revenue?.relativeGain ?? ds.forecast.backtest.relativeGain),
       holdout: ds.forecast.backtest.holdoutMonths || null,
       version: ds.forecast.modelVersion,
+      ...admissionFields(revenue),
     },
   ]
   for (const row of ds.decisionForecasts?.rows ?? [])
@@ -175,9 +294,10 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
       metric: "WAPE",
       score: row.wape,
       baseline: row.baselineWape,
-      gainPercent: gainAgainstBaseline(row.wape, row.baselineWape),
+      gainPercent: publishedGain(row.admission, row.wape, row.baselineWape),
       holdout: row.holdoutMonths || null,
       version: ds.decisionForecasts?.version ?? "N/D",
+      ...admissionFields(row.admission),
     })
   for (const row of ds.skuDemand.results)
     entries.push({
@@ -190,9 +310,10 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
       metric: "WAPE",
       score: row.backtest.wape,
       baseline: row.backtest.baselineWape,
-      gainPercent: gainAgainstBaseline(row.backtest.wape, row.backtest.baselineWape),
+      gainPercent: publishedGain(row.admission, row.backtest.wape, row.backtest.baselineWape),
       holdout: row.backtest.holdoutMonths || null,
       version: row.modelVersion,
+      ...admissionFields(row.admission),
     })
   const advanced = ds.advancedModels
   if (advanced) {
@@ -209,6 +330,7 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
       gainPercent: gainAgainstBaseline(advanced.inactivity.selectedScore, advanced.inactivity.baselineScore),
       holdout: advanced.inactivity.holdoutSamples || null,
       version: advanced.inactivity.version,
+      ...NO_ADMISSION,
     })
     entries.push({
       id: "collections-total",
@@ -220,9 +342,12 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
       metric: "WAPE",
       score: advanced.collections.selectedScore,
       baseline: advanced.collections.baselineScore,
-      gainPercent: gainAgainstBaseline(advanced.collections.selectedScore, advanced.collections.baselineScore),
+      // The server applies its admission rule to this series and states the measured gain in `reason`
+      // only: a quotient of the two rounded scores would contradict that sentence, so none is shown.
+      gainPercent: null,
       holdout: advanced.collections.holdoutSamples || null,
       version: advanced.collections.version,
+      ...NO_ADMISSION,
     })
     for (const row of advanced.suppliers.results)
       entries.push({
@@ -238,9 +363,10 @@ export function modelRegistry(ds: Ds): RegistryEntry[] {
         gainPercent: gainAgainstBaseline(row.maeDays, row.baselineMaeDays),
         holdout: 4,
         version: advanced.inactivity.version,
+        ...NO_ADMISSION,
       })
   }
-  return entries.map((e) => ({ ...e, naive: e.status === "backtested_pilot" && e.model !== null && NAIVE_MODELS.has(e.model) }))
+  return entries.map((e) => ({ ...e, naive: admittedStatus(e) && e.model !== null && NAIVE_MODELS.has(e.model) }))
 }
 
 /** "Dernier mois (référence naïve)" for the registry; the technical name never reaches the screen. */
@@ -253,10 +379,13 @@ export const modelName = (model: string | null, naive = false) => (model === nul
  */
 export function registrySummary(entries: RegistryEntry[]) {
   const count = (status: ModelStatus) => entries.filter((e) => e.status === status).length
+  const admitted = entries.filter(admittedStatus).length
   return {
     evaluated: entries.length,
-    admitted: count("backtested_pilot"),
-    rejected: count("rejected_backtest"),
+    admitted,
+    /** Listed lines for which the naive reference is published in place of a model. */
+    referenceRetained: entries.filter((e) => e.decision === "naive_reference_retained").length,
+    rejected: count("rejected_backtest") - entries.filter((e) => e.decision === "naive_reference_retained").length,
     insufficient: count("insufficient_history"),
     /** Admitted lines whose retained model is the naive reference. */
     naive: entries.filter((e) => e.naive).length,
@@ -275,6 +404,31 @@ export type RegistryTotals = {
   listed: number
 }
 
+export type FamilyBreakdown = {
+  id: "forecasts" | "sku"
+  label: string
+  evaluated: number
+  admitted: number
+  naiveReferenceRetained: number
+  rejected: number
+  insufficientHistory: number
+  returned: number
+}
+
+/**
+ * The full breakdown the server publishes for each truncated family (audit DS-03): evaluated,
+ * admitted, naive reference retained, rejected, insufficient history, and the rows returned.
+ * A family whose totals are absent from the payload is left out rather than reconstructed.
+ */
+export function registryBreakdown(ds: Ds): FamilyBreakdown[] {
+  const rows: FamilyBreakdown[] = []
+  const forecasts = ds.decisionForecasts?.totals
+  if (forecasts) rows.push({ id: "forecasts", label: "Ventes et encaissements par agence et par famille", ...forecasts })
+  const sku = ds.skuDemand.totals
+  if (sku) rows.push({ id: "sku", label: "Demande par article et par agence", ...sku })
+  return rows
+}
+
 /**
  * Headline counts taken from the totals the server publishes next to each truncated list
  * (audit DS-03): the denominator is every evaluated series, not the returned rows. The single
@@ -283,12 +437,13 @@ export type RegistryTotals = {
 export function registryTotals(ds: Ds): RegistryTotals {
   const admitted = (status: ModelStatus) => (status === "backtested_pilot" ? 1 : 0)
   const advanced = ds.advancedModels
-  const sku = { evaluated: ds.skuDemand.evaluated, admitted: ds.skuDemand.backtested }
+  const sku = { evaluated: ds.skuDemand.totals?.evaluated ?? ds.skuDemand.evaluated, admitted: ds.skuDemand.totals?.admitted ?? ds.skuDemand.backtested }
+  const forecasts = ds.decisionForecasts
   return {
-    evaluated: 1 + (ds.decisionForecasts?.evaluated ?? 0) + sku.evaluated + (advanced ? 2 + advanced.suppliers.eligibleGroups : 0),
+    evaluated: 1 + (forecasts?.totals?.evaluated ?? forecasts?.evaluated ?? 0) + sku.evaluated + (advanced ? 2 + advanced.suppliers.eligibleGroups : 0),
     admitted:
-      admitted(ds.forecast.status) +
-      (ds.decisionForecasts?.admitted ?? 0) +
+      (modelAdmitted(ds.forecast.admission, ds.forecast.status) ? 1 : 0) +
+      (forecasts?.totals?.admitted ?? forecasts?.admitted ?? 0) +
       sku.admitted +
       (advanced ? admitted(advanced.inactivity.status) + admitted(advanced.collections.status) + advanced.suppliers.backtested : 0),
     sku,
@@ -352,21 +507,67 @@ export function homePriorities(ds: Ds): Priority[] {
       tone: "neutral",
       view: "affinity",
     })
-  if (ds.forecast.status !== "backtested_pilot")
+  if (!modelAdmitted(ds.forecast.admission, ds.forecast.status)) {
+    const retained = ds.forecast.admission?.decision === "naive_reference_retained"
     rows.push({
       domain: "Prévisions",
       finding:
         ds.forecast.status === "insufficient_history"
           ? "Historique trop court pour une prévision de CA sur cette période"
-          : "Prévision de CA rejetée par le test chronologique",
-      follow: "Élargir la période",
+          : retained
+            ? "Prévision de CA : aucun modèle admis, la référence naïve est retenue"
+            : "Prévision de CA rejetée par le test chronologique",
+      follow: ds.forecast.status === "insufficient_history" ? "Élargir la période" : "Voir le test",
       tone: "neutral",
       view: "forecast",
     })
+  }
   return rows
 }
 
 /** True when the selected window is too short for the monthly models to be evaluated. */
 export function historyTooShort(ds: Ds): boolean {
   return ds.forecast.status === "insufficient_history" && ds.trend.months.filter((m) => m.closed).length < 10
+}
+
+export type AnchoredWindow = { from: string; to: string; days: number; anchoredOn: string; independentOfDisplayPeriod: boolean }
+const frenchDate = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split("-").reverse().join("/") : iso)
+
+/**
+ * "Fenêtre fixe de 365 jours arrêtée au 20/10/2026, indépendante de la période affichée" (audits
+ * DS-04 and DS-06). Null when the server publishes no window: the screen then says nothing
+ * rather than describing a window it does not know.
+ */
+export function windowSentence(window: AnchoredWindow | null | undefined): string | null {
+  if (!window) return null
+  return (
+    `Fenêtre fixe de ${whole.format(window.days)} jours arrêtée au ${frenchDate(window.to)}` +
+    (window.independentOfDisplayPeriod ? ", indépendante de la période affichée" : "")
+  )
+}
+
+/** Labels of the five exclusive stock statuses; the rows carry the server label, the counters only the key. */
+export const STOCK_STATUS_LABEL: Readonly<Record<string, string>> = {
+  never_sold: "Jamais vendu",
+  dormant: "Dormant",
+  below_threshold: "Écart au seuil ERP",
+  surplus: "Surplus",
+  monitor: "À surveiller",
+}
+const STOCK_STATUS_TONE: Readonly<Record<string, Tone>> = { never_sold: "neutral", dormant: "warn", below_threshold: "warn", surplus: "neutral", monitor: "neutral" }
+export const stockStatusTone = (status: string | null | undefined): Tone => (status && STOCK_STATUS_TONE[status]) || "neutral"
+
+/** The published counters of the stock statuses, in a fixed reading order; empty when the server sends none. */
+export function stockStatusRows(counts: Readonly<Record<string, number>> | null | undefined): { key: string; label: string; value: number }[] {
+  if (!counts) return []
+  return ["below_threshold", "dormant", "never_sold", "surplus", "monitor"]
+    .filter((key) => typeof counts[key] === "number")
+    .map((key) => ({ key, label: STOCK_STATUS_LABEL[key], value: counts[key] }))
+}
+
+/** A p-value or q-value: four decimals, and "< 0,0001" below that instead of a misleading zero. */
+export function probabilityLabel(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "N/D"
+  if (value > 0 && value < 0.0001) return "< 0,0001"
+  return new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(value)
 }

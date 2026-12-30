@@ -1,5 +1,5 @@
 import { platformContextSchema, analyticsOverviewSchema, type PlatformContext, type AnalyticsOverview } from "../../../shared/contracts/analytics-platform"
-import { ApiError, contractFailure, httpFailure, toApiError } from "./apiErrors"
+import { ApiError, contractFailure, describedFailure, toApiError } from "./apiErrors"
 import { isIsoDate } from "./suite/period"
 
 export { ApiError }
@@ -15,7 +15,8 @@ async function request(subject: string, url: string, init: RequestInit): Promise
     if (error instanceof DOMException && error.name === "AbortError") throw error
     throw toApiError(error, subject)
   }
-  if (!response.ok) throw httpFailure(subject, response.status)
+  // The body of a refusal names its cause (unknown agency, invalid period): it is read, never shown raw.
+  if (!response.ok) throw describedFailure(subject, response.status, await response.json().catch(() => null))
   return response
 }
 
@@ -184,6 +185,9 @@ export type SpecialistReport = {
     explanation: string
     evidence: Array<{ type: string; id: string; agency: string }>
     action: { type: string; status: "draft_only"; requiresHumanApproval: true }
+    /** Amount the finding bears on, null when the server could not measure one; the basis names what it measures. */
+    amountAtStakeTnd?: number | null
+    amountAtStakeBasis?: string
   }>
   scenarios: Array<{ id: string; label: string; assumption: string; valueTnd: number | null }>
   decisionSupport?:Record<string,unknown>
@@ -221,6 +225,10 @@ export type DirectorReport = {
     status:string;dataAsOf:string;source:string;snapshotRevision:number|null
     domainCoverage:Array<{agent:string;status:string;findings:number;evidenceCount:number;limitations:string[]}>
     unresolvedDependencies:string[];nextStep:string
+    /** Proposal lines of the dossier, each with its amount at stake when the server measures one (audit AG-09). */
+    proposals?:Array<{agent:string;action:string;priority:string;title:string;
+      evidence:Array<{type:string;id:string;agency:string}>;requiresHumanApproval:boolean;
+      amountAtStakeTnd?:number|null;amountAtStakeBasis?:string}>
   }
   warnings: string[]
 }

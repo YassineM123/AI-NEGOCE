@@ -1,2435 +1,3225 @@
 {
- "insights": {
-  "currency": "TND",
-  "basis": "posted_sales_net_ht",
-  "referenceDate": "2026-10-20",
-  "months": [
-   {
-    "month": "2025-01",
-    "revenue": 2614620.421,
-    "documents": 449,
-    "customers": 309,
-    "closed": true
-   },
-   {
-    "month": "2025-02",
-    "revenue": 2224161.732,
-    "documents": 411,
-    "customers": 275,
-    "closed": true
-   },
-   {
-    "month": "2025-03",
-    "revenue": 2630931.967,
-    "documents": 462,
-    "customers": 300,
-    "closed": true
-   },
-   {
-    "month": "2025-04",
-    "revenue": 2317593.775,
-    "documents": 457,
-    "customers": 296,
-    "closed": true
-   },
-   {
-    "month": "2025-05",
-    "revenue": 2320826.262,
-    "documents": 422,
-    "customers": 286,
-    "closed": true
-   },
-   {
-    "month": "2025-06",
-    "revenue": 2485650.029,
-    "documents": 470,
-    "customers": 296,
-    "closed": true
-   },
-   {
-    "month": "2025-07",
-    "revenue": 2612550.036,
-    "documents": 477,
-    "customers": 316,
-    "closed": true
-   },
-   {
-    "month": "2025-08",
-    "revenue": 2663959.688,
-    "documents": 486,
-    "customers": 304,
-    "closed": true
-   },
-   {
-    "month": "2025-09",
-    "revenue": 2426787.846,
-    "documents": 423,
-    "customers": 272,
-    "closed": true
-   },
-   {
-    "month": "2025-10",
-    "revenue": 2407281.369,
-    "documents": 463,
-    "customers": 297,
-    "closed": true
-   },
-   {
-    "month": "2025-11",
-    "revenue": 2441663.585,
-    "documents": 445,
-    "customers": 291,
-    "closed": true
-   },
-   {
-    "month": "2025-12",
-    "revenue": 2319280.834,
-    "documents": 436,
-    "customers": 287,
-    "closed": true
-   },
-   {
-    "month": "2026-01",
-    "revenue": 2521252.629,
-    "documents": 474,
-    "customers": 295,
-    "closed": true
-   },
-   {
-    "month": "2026-02",
-    "revenue": 2299237.442,
-    "documents": 414,
-    "customers": 267,
-    "closed": true
-   },
-   {
-    "month": "2026-03",
-    "revenue": 2367092.056,
-    "documents": 468,
-    "customers": 301,
-    "closed": true
-   },
-   {
-    "month": "2026-04",
-    "revenue": 2456034.249,
-    "documents": 458,
-    "customers": 290,
-    "closed": true
-   },
-   {
-    "month": "2026-05",
-    "revenue": 2377447.914,
-    "documents": 453,
-    "customers": 292,
-    "closed": true
-   },
-   {
-    "month": "2026-06",
-    "revenue": 2446871.712,
-    "documents": 451,
-    "customers": 285,
-    "closed": true
-   },
-   {
-    "month": "2026-07",
-    "revenue": 2487773.121,
-    "documents": 456,
-    "customers": 298,
-    "closed": true
-   },
-   {
-    "month": "2026-08",
-    "revenue": 2363535.296,
-    "documents": 460,
-    "customers": 293,
-    "closed": true
-   },
-   {
-    "month": "2026-09",
-    "revenue": 2453910.151,
-    "documents": 454,
-    "customers": 300,
-    "closed": true
-   },
-   {
-    "month": "2026-10",
-    "revenue": 1463137.088,
-    "documents": 303,
-    "customers": 227,
-    "closed": false
-   }
-  ],
-  "topCustomers": [
-   {
-    "id": "CUS-0371",
-    "name": "GROUPE Diba SUARL [FICTIF]",
-    "revenue": 236582.541,
-    "documents": 27,
-    "lastPurchase": "2026-10-10",
-    "daysSinceLastPurchase": 10,
-    "sharePercent": 0.45
-   },
-   {
-    "id": "CUS-0178",
-    "name": "CABINET Mozo SUARL [FICTIF]",
-    "revenue": 217530.291,
-    "documents": 19,
-    "lastPurchase": "2026-08-11",
-    "daysSinceLastPurchase": 70,
-    "sharePercent": 0.41
-   },
-   {
-    "id": "CUS-0491",
-    "name": "CLINIQUE Timolu [FICTIF]",
-    "revenue": 213797.343,
-    "documents": 31,
-    "lastPurchase": "2026-10-20",
-    "daysSinceLastPurchase": 0,
-    "sharePercent": 0.41
-   }
-  ],
-  "summary": {
-   "revenue": 52701599.202,
-   "salesRows": 16745,
-   "documentCount": 9792,
-   "customerCount": 500,
-   "topFiveSharePercent": 2.06,
-   "monthlyChangePercent": 3.82,
-   "historyTruncated": false
+  "insights": {
+    "currency": "TND",
+    "basis": "posted_sales_net_ht",
+    "referenceDate": "2026-10-20",
+    "months": [
+      {
+        "month": "2025-01",
+        "revenue": 2614620.421,
+        "documents": 449,
+        "customers": 309,
+        "closed": true
+      },
+      {
+        "month": "2025-02",
+        "revenue": 2224161.732,
+        "documents": 411,
+        "customers": 275,
+        "closed": true
+      },
+      {
+        "month": "2025-03",
+        "revenue": 2630931.967,
+        "documents": 462,
+        "customers": 300,
+        "closed": true
+      },
+      {
+        "month": "2025-04",
+        "revenue": 2317593.775,
+        "documents": 457,
+        "customers": 296,
+        "closed": true
+      },
+      {
+        "month": "2025-05",
+        "revenue": 2320826.262,
+        "documents": 422,
+        "customers": 286,
+        "closed": true
+      },
+      {
+        "month": "2025-06",
+        "revenue": 2485650.029,
+        "documents": 470,
+        "customers": 296,
+        "closed": true
+      },
+      {
+        "month": "2025-07",
+        "revenue": 2612550.036,
+        "documents": 477,
+        "customers": 316,
+        "closed": true
+      },
+      {
+        "month": "2025-08",
+        "revenue": 2663959.688,
+        "documents": 486,
+        "customers": 304,
+        "closed": true
+      },
+      {
+        "month": "2025-09",
+        "revenue": 2426787.846,
+        "documents": 423,
+        "customers": 272,
+        "closed": true
+      },
+      {
+        "month": "2025-10",
+        "revenue": 2407281.369,
+        "documents": 463,
+        "customers": 297,
+        "closed": true
+      },
+      {
+        "month": "2025-11",
+        "revenue": 2441663.585,
+        "documents": 445,
+        "customers": 291,
+        "closed": true
+      },
+      {
+        "month": "2025-12",
+        "revenue": 2319280.834,
+        "documents": 436,
+        "customers": 287,
+        "closed": true
+      },
+      {
+        "month": "2026-01",
+        "revenue": 2521252.629,
+        "documents": 474,
+        "customers": 295,
+        "closed": true
+      },
+      {
+        "month": "2026-02",
+        "revenue": 2299237.442,
+        "documents": 414,
+        "customers": 267,
+        "closed": true
+      },
+      {
+        "month": "2026-03",
+        "revenue": 2367092.056,
+        "documents": 468,
+        "customers": 301,
+        "closed": true
+      },
+      {
+        "month": "2026-04",
+        "revenue": 2456034.249,
+        "documents": 458,
+        "customers": 290,
+        "closed": true
+      },
+      {
+        "month": "2026-05",
+        "revenue": 2377447.914,
+        "documents": 453,
+        "customers": 292,
+        "closed": true
+      },
+      {
+        "month": "2026-06",
+        "revenue": 2446871.712,
+        "documents": 451,
+        "customers": 285,
+        "closed": true
+      },
+      {
+        "month": "2026-07",
+        "revenue": 2487773.121,
+        "documents": 456,
+        "customers": 298,
+        "closed": true
+      },
+      {
+        "month": "2026-08",
+        "revenue": 2363535.296,
+        "documents": 460,
+        "customers": 293,
+        "closed": true
+      },
+      {
+        "month": "2026-09",
+        "revenue": 2453910.151,
+        "documents": 454,
+        "customers": 300,
+        "closed": true
+      },
+      {
+        "month": "2026-10",
+        "revenue": 1463137.088,
+        "documents": 303,
+        "customers": 227,
+        "closed": false
+      }
+    ],
+    "topCustomers": [
+      {
+        "id": "CUS-0371",
+        "name": "GROUPE Diba SUARL [FICTIF]",
+        "revenue": 236582.541,
+        "documents": 27,
+        "lastPurchase": "2026-10-10",
+        "daysSinceLastPurchase": 10,
+        "sharePercent": 0.45
+      },
+      {
+        "id": "CUS-0178",
+        "name": "CABINET Mozo SUARL [FICTIF]",
+        "revenue": 217530.291,
+        "documents": 19,
+        "lastPurchase": "2026-08-11",
+        "daysSinceLastPurchase": 70,
+        "sharePercent": 0.41
+      },
+      {
+        "id": "CUS-0491",
+        "name": "CLINIQUE Timolu [FICTIF]",
+        "revenue": 213797.343,
+        "documents": 31,
+        "lastPurchase": "2026-10-20",
+        "daysSinceLastPurchase": 0,
+        "sharePercent": 0.41
+      }
+    ],
+    "summary": {
+      "revenue": 52701599.202,
+      "salesRows": 16745,
+      "documentCount": 9792,
+      "customerCount": 500,
+      "topFiveSharePercent": 2.06,
+      "monthlyChangePercent": 3.82,
+      "historyTruncated": false
+    },
+    "coverage": {
+      "costKnownRows": 16745,
+      "costMissingRows": 0,
+      "receivablesAvailable": true,
+      "inventoryValuationAvailable": true,
+      "agencyAttributionAvailable": true,
+      "invoiceItemLinksAvailable": true,
+      "modelServingVerified": false
+    },
+    "modules": {
+      "articles": {
+        "status": "observed",
+        "productCount": 1984,
+        "topProducts": [
+          {
+            "id": "PRD-00944",
+            "label": "Poste de travail Noanra Max",
+            "family": "Bureaux",
+            "revenue": 805835.57,
+            "sharePercent": 1.53,
+            "quantity": 1361,
+            "marginPercent": 22.91,
+            "documents": 62
+          },
+          {
+            "id": "PRD-01559",
+            "label": "Guide Dian Lite",
+            "family": "Livres et manuels",
+            "revenue": 793681.923,
+            "sharePercent": 1.51,
+            "quantity": 9854,
+            "marginPercent": 19.56,
+            "documents": 492
+          },
+          {
+            "id": "PRD-00723",
+            "label": "Poste de travail Difa Plus",
+            "family": "Bureaux",
+            "revenue": 604929.9,
+            "sharePercent": 1.15,
+            "quantity": 1031,
+            "marginPercent": 18.7,
+            "documents": 52
+          }
+        ]
+      },
+      "margin": {
+        "status": "observed",
+        "missingCostRows": 0,
+        "byFamily": [
+          {
+            "family": "Tables",
+            "revenue": 8813432.401,
+            "margin": 1720273.433,
+            "marginPercent": 19.52,
+            "missingCostRows": 0
+          },
+          {
+            "family": "Bureaux",
+            "revenue": 8410948.149,
+            "margin": 1689414.566,
+            "marginPercent": 20.09,
+            "missingCostRows": 0
+          },
+          {
+            "family": "Informatique",
+            "revenue": 7966242.853,
+            "margin": 823108.814,
+            "marginPercent": 10.33,
+            "missingCostRows": 0
+          }
+        ],
+        "months": [
+          {
+            "month": "2025-01",
+            "revenue": 2614620.421,
+            "margin": 490866.493,
+            "marginPercent": 18.77
+          },
+          {
+            "month": "2025-02",
+            "revenue": 2224161.732,
+            "margin": 419117.986,
+            "marginPercent": 18.84
+          },
+          {
+            "month": "2025-03",
+            "revenue": 2630931.967,
+            "margin": 506321.753,
+            "marginPercent": 19.24
+          },
+          {
+            "month": "2025-04",
+            "revenue": 2317593.775,
+            "margin": 447491.301,
+            "marginPercent": 19.31
+          },
+          {
+            "month": "2025-05",
+            "revenue": 2320826.262,
+            "margin": 442947.8,
+            "marginPercent": 19.09
+          },
+          {
+            "month": "2025-06",
+            "revenue": 2485650.029,
+            "margin": 486919.408,
+            "marginPercent": 19.59
+          },
+          {
+            "month": "2025-07",
+            "revenue": 2612550.036,
+            "margin": 499224.05,
+            "marginPercent": 19.11
+          },
+          {
+            "month": "2025-08",
+            "revenue": 2663959.688,
+            "margin": 487367.645,
+            "marginPercent": 18.29
+          },
+          {
+            "month": "2025-09",
+            "revenue": 2426787.846,
+            "margin": 460686.095,
+            "marginPercent": 18.98
+          },
+          {
+            "month": "2025-10",
+            "revenue": 2407281.369,
+            "margin": 449600.176,
+            "marginPercent": 18.68
+          },
+          {
+            "month": "2025-11",
+            "revenue": 2441663.585,
+            "margin": 467480.821,
+            "marginPercent": 19.15
+          },
+          {
+            "month": "2025-12",
+            "revenue": 2319280.834,
+            "margin": 439668.79,
+            "marginPercent": 18.96
+          },
+          {
+            "month": "2026-01",
+            "revenue": 2521252.629,
+            "margin": 495299.228,
+            "marginPercent": 19.64
+          },
+          {
+            "month": "2026-02",
+            "revenue": 2299237.442,
+            "margin": 438042.23,
+            "marginPercent": 19.05
+          },
+          {
+            "month": "2026-03",
+            "revenue": 2367092.056,
+            "margin": 467269.368,
+            "marginPercent": 19.74
+          },
+          {
+            "month": "2026-04",
+            "revenue": 2456034.249,
+            "margin": 472038.352,
+            "marginPercent": 19.22
+          },
+          {
+            "month": "2026-05",
+            "revenue": 2377447.914,
+            "margin": 449029.685,
+            "marginPercent": 18.89
+          },
+          {
+            "month": "2026-06",
+            "revenue": 2446871.712,
+            "margin": 457570.214,
+            "marginPercent": 18.7
+          },
+          {
+            "month": "2026-07",
+            "revenue": 2487773.121,
+            "margin": 469343.521,
+            "marginPercent": 18.87
+          },
+          {
+            "month": "2026-08",
+            "revenue": 2363535.296,
+            "margin": 455772.672,
+            "marginPercent": 19.28
+          },
+          {
+            "month": "2026-09",
+            "revenue": 2453910.151,
+            "margin": 472599.66,
+            "marginPercent": 19.26
+          },
+          {
+            "month": "2026-10",
+            "revenue": 1463137.088,
+            "margin": 282780.625,
+            "marginPercent": 19.33
+          }
+        ]
+      },
+      "stock": {
+        "status": "observed_current_snapshot",
+        "asOf": "2026-10-20",
+        "positions": 7950,
+        "totalValue": 105129200.631,
+        "belowReorder": 5207,
+        "stockOutCount": 334,
+        "zeroQuantityCount": 334,
+        "negativeQuantityCount": 0,
+        "dormant": {
+          "status": "observed",
+          "asOf": "2026-10-20",
+          "thresholdDays": 90,
+          "policyVersion": "ds-policy-2026-12-30.1",
+          "formula": "Âge = date d'arrêté − max(dernière vente, dernière réception, date d'ouverture) ; dormant si âge ≥ seuil et au moins une vente ; jamais vendu compté à part.",
+          "positionsInStock": 7616,
+          "active": {
+            "positions": 2285,
+            "value": 54080415.479
+          },
+          "dormant": {
+            "positions": 4267,
+            "value": 31881678.357
+          },
+          "neverSold": {
+            "positions": 1064,
+            "value": 19167106.795
+          },
+          "undated": {
+            "positions": 0,
+            "value": 0
+          },
+          "neverSoldRecentPositions": 236,
+          "dormantValueSharePercent": 30.33,
+          "top": [
+            {
+              "reference": "06-00030",
+              "product": "Onduleur Nomosa Max",
+              "agency": "Sfax",
+              "quantity": 316,
+              "value": 675753.044,
+              "lastSale": "2025-12-27",
+              "lastReceipt": "2026-06-14",
+              "ageDays": 128
+            },
+            {
+              "reference": "04-00485",
+              "product": "Table modulaire Venoti Plus",
+              "agency": "Sousse",
+              "quantity": 294,
+              "value": 618568.944,
+              "lastSale": "2025-05-18",
+              "lastReceipt": "2026-07-11",
+              "ageDays": 101
+            },
+            {
+              "reference": "06-00018",
+              "product": "Portable Ansamo Max",
+              "agency": "Sfax",
+              "quantity": 235,
+              "value": 517153.925,
+              "lastSale": "2026-07-10",
+              "lastReceipt": "2025-12-28",
+              "ageDays": 102
+            },
+            {
+              "reference": "06-00136",
+              "product": "Écran Orri Max",
+              "agency": "Tunis Centre",
+              "quantity": 190,
+              "value": 473327.81,
+              "lastSale": "2025-02-27",
+              "lastReceipt": "2026-07-09",
+              "ageDays": 103
+            },
+            {
+              "reference": "06-00090",
+              "product": "Onduleur Zoka Max",
+              "agency": "Sousse",
+              "quantity": 177,
+              "value": 400704.459,
+              "lastSale": "2025-12-30",
+              "lastReceipt": "2026-02-01",
+              "ageDays": 261
+            },
+            {
+              "reference": "06-00078",
+              "product": "Onduleur Dino Max",
+              "agency": "Sousse",
+              "quantity": 156,
+              "value": 376304.76,
+              "lastSale": "2025-04-24",
+              "lastReceipt": "2026-06-03",
+              "ageDays": 139
+            },
+            {
+              "reference": "06-00112",
+              "product": "Portable Lutaan XL",
+              "agency": "Sousse",
+              "quantity": 193,
+              "value": 375393.878,
+              "lastSale": "2026-02-02",
+              "lastReceipt": "2026-05-02",
+              "ageDays": 171
+            },
+            {
+              "reference": "01-00073",
+              "product": "Bureau direction Kafaan Lite",
+              "agency": "Tunis Centre",
+              "quantity": 292,
+              "value": 322474.872,
+              "lastSale": "2026-01-27",
+              "lastReceipt": "2026-06-23",
+              "ageDays": 119
+            },
+            {
+              "reference": "06-00078",
+              "product": "Onduleur Dino Max",
+              "agency": "Nabeul",
+              "quantity": 127,
+              "value": 306350.67,
+              "lastSale": "2026-03-18",
+              "lastReceipt": "2026-03-31",
+              "ageDays": 203
+            },
+            {
+              "reference": "06-00030",
+              "product": "Onduleur Nomosa Max",
+              "agency": "Sousse",
+              "quantity": 115,
+              "value": 245922.785,
+              "lastSale": "2025-10-10",
+              "lastReceipt": "2026-01-29",
+              "ageDays": 264
+            },
+            {
+              "reference": "04-00088",
+              "product": "Table modulaire Tiel Max",
+              "agency": "Sfax",
+              "quantity": 165,
+              "value": 237182.385,
+              "lastSale": "2025-07-27",
+              "lastReceipt": "2026-07-09",
+              "ageDays": 103
+            },
+            {
+              "reference": "06-00054",
+              "product": "Portable Zozolu Max",
+              "agency": "Bizerte",
+              "quantity": 92,
+              "value": 236677.452,
+              "lastSale": "2026-05-07",
+              "lastReceipt": "2026-05-01",
+              "ageDays": 166
+            },
+            {
+              "reference": "06-00078",
+              "product": "Onduleur Dino Max",
+              "agency": "Sfax",
+              "quantity": 93,
+              "value": 224335.53,
+              "lastSale": "2026-02-22",
+              "lastReceipt": "2026-06-20",
+              "ageDays": 122
+            },
+            {
+              "reference": "04-00334",
+              "product": "Table haute Rime Eco",
+              "agency": "Bizerte",
+              "quantity": 110,
+              "value": 220860.64,
+              "lastSale": "2025-07-01",
+              "lastReceipt": "2026-05-15",
+              "ageDays": 158
+            },
+            {
+              "reference": "06-00006",
+              "product": "Clavier Moel Eco",
+              "agency": "Sfax",
+              "quantity": 150,
+              "value": 218794.35,
+              "lastSale": "2026-03-11",
+              "lastReceipt": "2026-06-29",
+              "ageDays": 113
+            }
+          ]
+        },
+        "topByValue": [
+          {
+            "reference": "06-00030",
+            "product": "Onduleur Nomosa Max",
+            "agency": "Tunis Centre",
+            "quantity": 460,
+            "reorderPoint": 10,
+            "unitCost": 2138.459,
+            "value": 983691.14,
+            "belowReorder": false
+          },
+          {
+            "reference": "04-00485",
+            "product": "Table modulaire Venoti Plus",
+            "agency": "Tunis Centre",
+            "quantity": 369,
+            "reorderPoint": 29,
+            "unitCost": 2103.976,
+            "value": 776367.144,
+            "belowReorder": false
+          },
+          {
+            "reference": "06-00018",
+            "product": "Portable Ansamo Max",
+            "agency": "Sousse",
+            "quantity": 329,
+            "reorderPoint": 24,
+            "unitCost": 2200.655,
+            "value": 724015.495,
+            "belowReorder": false
+          }
+        ],
+        "toReorder": [
+          {
+            "reference": "02-01133",
+            "product": "Fauteuil Orta Lite",
+            "agency": "Sfax",
+            "quantity": 0,
+            "reorderPoint": 40,
+            "unitCost": 783.981,
+            "value": 0,
+            "belowReorder": true
+          },
+          {
+            "reference": "04-01665",
+            "product": "Table réunion Dira Eco",
+            "agency": "Sfax",
+            "quantity": 0,
+            "reorderPoint": 40,
+            "unitCost": 1383.493,
+            "value": 0,
+            "belowReorder": true
+          },
+          {
+            "reference": "10-01181",
+            "product": "Serrure Veordi Lite",
+            "agency": "Bizerte",
+            "quantity": 0,
+            "reorderPoint": 40,
+            "unitCost": 7.016,
+            "value": 0,
+            "belowReorder": true
+          }
+        ]
+      },
+      "receivables": {
+        "status": "observed",
+        "asOf": "2026-10-20",
+        "outstanding": 14556797.669,
+        "overdue": 12493826.549,
+        "documents": 2607,
+        "buckets": [
+          {
+            "key": "not_due",
+            "label": "Non échues",
+            "amount": 2062971.12,
+            "documents": 343
+          },
+          {
+            "key": "late_1_30",
+            "label": "1–30 jours",
+            "amount": 1132842.089,
+            "documents": 201
+          },
+          {
+            "key": "late_31_60",
+            "label": "31–60 jours",
+            "amount": 1116441.855,
+            "documents": 194
+          },
+          {
+            "key": "late_61_90",
+            "label": "61–90 jours",
+            "amount": 1154968.631,
+            "documents": 228
+          },
+          {
+            "key": "late_91_plus",
+            "label": "Plus de 90 jours",
+            "amount": 9089573.974,
+            "documents": 1641
+          }
+        ],
+        "topDebtors": [
+          {
+            "id": "CUS-0178",
+            "name": "CABINET Mozo SUARL [FICTIF]",
+            "outstanding": 111467.433,
+            "overdue": 87048.722,
+            "documents": 7,
+            "daysOverdue": 438
+          },
+          {
+            "id": "CUS-0368",
+            "name": "CLINIQUE Tino SUARL [FICTIF]",
+            "outstanding": 108294.011,
+            "overdue": 79042.996,
+            "documents": 12,
+            "daysOverdue": 536
+          },
+          {
+            "id": "CUS-0192",
+            "name": "CABINET Kameel SUARL [FICTIF]",
+            "outstanding": 106532.471,
+            "overdue": 106532.471,
+            "documents": 11,
+            "daysOverdue": 524
+          }
+        ]
+      },
+      "cash": {
+        "status": "observed",
+        "total": 47504396.341,
+        "count": 8525,
+        "months": [
+          {
+            "month": "2025-01",
+            "amount": 505585.658,
+            "count": 77
+          },
+          {
+            "month": "2025-02",
+            "amount": 1196080.898,
+            "count": 206
+          },
+          {
+            "month": "2025-03",
+            "amount": 1884267.569,
+            "count": 303
+          },
+          {
+            "month": "2025-04",
+            "amount": 1982785.161,
+            "count": 367
+          },
+          {
+            "month": "2025-05",
+            "amount": 2439070.379,
+            "count": 427
+          },
+          {
+            "month": "2025-06",
+            "amount": 2288691.708,
+            "count": 409
+          },
+          {
+            "month": "2025-07",
+            "amount": 2328350.37,
+            "count": 433
+          },
+          {
+            "month": "2025-08",
+            "amount": 2650113.961,
+            "count": 456
+          },
+          {
+            "month": "2025-09",
+            "amount": 2655591.776,
+            "count": 445
+          },
+          {
+            "month": "2025-10",
+            "amount": 2323196.254,
+            "count": 428
+          },
+          {
+            "month": "2025-11",
+            "amount": 2315680.064,
+            "count": 449
+          },
+          {
+            "month": "2025-12",
+            "amount": 2593503.957,
+            "count": 427
+          },
+          {
+            "month": "2026-01",
+            "amount": 2331429.404,
+            "count": 433
+          },
+          {
+            "month": "2026-02",
+            "amount": 2201646.921,
+            "count": 378
+          },
+          {
+            "month": "2026-03",
+            "amount": 2304863.614,
+            "count": 421
+          },
+          {
+            "month": "2026-04",
+            "amount": 2372745.974,
+            "count": 411
+          },
+          {
+            "month": "2026-05",
+            "amount": 2501990.837,
+            "count": 429
+          },
+          {
+            "month": "2026-06",
+            "amount": 1986070.382,
+            "count": 355
+          },
+          {
+            "month": "2026-07",
+            "amount": 1952111.516,
+            "count": 379
+          },
+          {
+            "month": "2026-08",
+            "amount": 2003857.028,
+            "count": 366
+          },
+          {
+            "month": "2026-09",
+            "amount": 2006223.473,
+            "count": 398
+          },
+          {
+            "month": "2026-10",
+            "amount": 2680539.437,
+            "count": 528
+          }
+        ]
+      },
+      "debtPortfolio": {
+        "status": "observed_current_snapshot",
+        "asOf": "2026-10-20",
+        "outstanding": 14556797.669,
+        "overdue": 12493826.549,
+        "overduePercent": 85.83,
+        "weightedOverdueDays": 251.19,
+        "documents": 2607,
+        "customerCount": 495,
+        "buckets": [
+          {
+            "key": "not_due",
+            "label": "Non échues",
+            "amount": 2062971.12,
+            "documents": 343
+          },
+          {
+            "key": "late_1_30",
+            "label": "1–30 jours",
+            "amount": 1132842.089,
+            "documents": 201
+          },
+          {
+            "key": "late_31_60",
+            "label": "31–60 jours",
+            "amount": 1116441.855,
+            "documents": 194
+          },
+          {
+            "key": "late_61_90",
+            "label": "61–90 jours",
+            "amount": 1154968.631,
+            "documents": 228
+          },
+          {
+            "key": "late_91_plus",
+            "label": "Plus de 90 jours",
+            "amount": 9089573.974,
+            "documents": 1641
+          }
+        ],
+        "topDebtors": [
+          {
+            "id": "CUS-0192",
+            "agency": "Tunis Centre",
+            "name": "CABINET Kameel SUARL [FICTIF]",
+            "outstanding": 106532.471,
+            "overdue": 106532.471,
+            "documents": 11,
+            "daysOverdue": 524
+          },
+          {
+            "id": "CUS-0405",
+            "agency": "Nabeul",
+            "name": "STE Bave SARL [FICTIF]",
+            "outstanding": 94339.321,
+            "overdue": 94339.321,
+            "documents": 10,
+            "daysOverdue": 569
+          },
+          {
+            "id": "CUS-0469",
+            "agency": "Nabeul",
+            "name": "ETS Luvesa SARL [FICTIF]",
+            "outstanding": 89842.648,
+            "overdue": 88723.677,
+            "documents": 11,
+            "daysOverdue": 566
+          }
+        ]
+      },
+      "purchases": {
+        "status": "observed",
+        "invoiceAmount": 51752162.903,
+        "invoiceCount": 1677,
+        "supplierCount": 100,
+        "averageInvoice": 30859.966,
+        "averageOrderToInvoiceDays": 12.61,
+        "orderCount": 1457,
+        "months": [
+          {
+            "month": "2025-01",
+            "amount": 1357820.583,
+            "documents": 45
+          },
+          {
+            "month": "2025-02",
+            "amount": 1786684.173,
+            "documents": 79
+          },
+          {
+            "month": "2025-03",
+            "amount": 2808536.005,
+            "documents": 94
+          },
+          {
+            "month": "2025-04",
+            "amount": 2686132.682,
+            "documents": 80
+          },
+          {
+            "month": "2025-05",
+            "amount": 1574878.045,
+            "documents": 66
+          },
+          {
+            "month": "2025-06",
+            "amount": 1398118.952,
+            "documents": 63
+          },
+          {
+            "month": "2025-07",
+            "amount": 2219707.992,
+            "documents": 65
+          },
+          {
+            "month": "2025-08",
+            "amount": 2283530.421,
+            "documents": 67
+          },
+          {
+            "month": "2025-09",
+            "amount": 2309092.553,
+            "documents": 92
+          },
+          {
+            "month": "2025-10",
+            "amount": 2623795.488,
+            "documents": 74
+          },
+          {
+            "month": "2025-11",
+            "amount": 1854435.024,
+            "documents": 91
+          },
+          {
+            "month": "2025-12",
+            "amount": 2961218.074,
+            "documents": 77
+          },
+          {
+            "month": "2026-01",
+            "amount": 3097156.155,
+            "documents": 90
+          },
+          {
+            "month": "2026-02",
+            "amount": 2239160.235,
+            "documents": 70
+          },
+          {
+            "month": "2026-03",
+            "amount": 1763721.083,
+            "documents": 82
+          },
+          {
+            "month": "2026-04",
+            "amount": 3352200.532,
+            "documents": 86
+          },
+          {
+            "month": "2026-05",
+            "amount": 2625246.672,
+            "documents": 74
+          },
+          {
+            "month": "2026-06",
+            "amount": 3557812.883,
+            "documents": 79
+          },
+          {
+            "month": "2026-07",
+            "amount": 2677780.474,
+            "documents": 90
+          },
+          {
+            "month": "2026-08",
+            "amount": 2746769.653,
+            "documents": 84
+          },
+          {
+            "month": "2026-09",
+            "amount": 2982457.753,
+            "documents": 92
+          },
+          {
+            "month": "2026-10",
+            "amount": 845907.471,
+            "documents": 37
+          }
+        ],
+        "topSuppliers": [
+          {
+            "id": "SUP-030",
+            "label": "GROUPE Tibari SA [FICTIF]",
+            "amount": 3867844.871,
+            "documents": 27,
+            "sharePercent": 7.47,
+            "averageOrderToInvoiceDays": 11.07
+          },
+          {
+            "id": "SUP-018",
+            "label": "STE Nofa SUARL [FICTIF]",
+            "amount": 2966579.112,
+            "documents": 20,
+            "sharePercent": 5.73,
+            "averageOrderToInvoiceDays": 11.15
+          },
+          {
+            "id": "SUP-090",
+            "label": "SOCIETE Saraan SARL [FICTIF]",
+            "amount": 2846659.398,
+            "documents": 22,
+            "sharePercent": 5.5,
+            "averageOrderToInvoiceDays": 13.27
+          }
+        ]
+      }
+    },
+    "kpis": {
+      "invoiceCount": {
+        "value": 9492,
+        "unit": "nb",
+        "label": "Nombre de factures",
+        "formula": "Pièces de vente postées de type facture (avoirs exclus).",
+        "reason": null
+      },
+      "creditNoteCount": {
+        "value": 300,
+        "unit": "nb",
+        "label": "Nombre d'avoirs",
+        "formula": "Pièces de vente postées de type avoir.",
+        "reason": null
+      },
+      "creditNoteAmount": {
+        "value": 693319.653,
+        "unit": "TND",
+        "label": "Montant des avoirs HT",
+        "formula": "Σ HT des avoirs postés de la période.",
+        "reason": null
+      },
+      "invoicedRevenue": {
+        "value": 53394918.855,
+        "unit": "TND",
+        "label": "CA facturé HT avant avoirs",
+        "formula": "Σ HT des factures postées, avant déduction des avoirs.",
+        "reason": null
+      },
+      "creditNoteRatePercent": {
+        "value": 1.3,
+        "unit": "%",
+        "label": "Part des avoirs dans le CA facturé",
+        "formula": "Montant des avoirs HT / CA facturé HT avant avoirs × 100.",
+        "reason": null
+      },
+      "averageBasket": {
+        "value": 5625.255,
+        "unit": "TND",
+        "label": "Panier moyen HT",
+        "formula": "CA facturé HT des factures / nombre de factures (avoirs exclus des deux termes).",
+        "reason": null
+      },
+      "averageRevenuePerCustomer": {
+        "value": 105403.198,
+        "unit": "TND",
+        "label": "CA moyen par client",
+        "formula": "CA net HT / clients actifs.",
+        "reason": null
+      },
+      "averageRevenuePerProduct": {
+        "value": 26563.306,
+        "unit": "TND",
+        "label": "CA moyen par référence",
+        "formula": "CA net HT / références vendues.",
+        "reason": null
+      },
+      "discountAmount": {
+        "value": null,
+        "unit": "TND",
+        "label": "Remises accordées",
+        "formula": "Σ (montant brut − montant net) des lignes.",
+        "reason": "line_gross_amount_not_in_dataset"
+      },
+      "discountRatePercent": {
+        "value": null,
+        "unit": "%",
+        "label": "Taux de remise",
+        "formula": "Remises / montant brut × 100.",
+        "reason": "line_gross_amount_not_in_dataset"
+      },
+      "markupOnCostPercent": {
+        "value": 23.58,
+        "unit": "%",
+        "label": "Taux de marge sur coûts connus",
+        "formula": "Marge brute / coût × 100, sur les lignes dont le coût est connu.",
+        "reason": null
+      },
+      "costCoveragePercent": {
+        "value": 100,
+        "unit": "%",
+        "label": "Couverture des coûts",
+        "formula": "Lignes de vente à coût connu / lignes de vente × 100.",
+        "reason": null
+      },
+      "negativeMarginLineCount": {
+        "value": 34,
+        "unit": "nb",
+        "label": "Lignes vendues à marge négative",
+        "formula": "Lignes de facture dont le HT est inférieur au coût connu.",
+        "reason": null
+      },
+      "negativeMarginLoss": {
+        "value": 3756.773,
+        "unit": "TND",
+        "label": "Perte sur lignes à marge négative",
+        "formula": "Σ (coût − HT) des lignes de facture vendues sous leur coût connu.",
+        "reason": null
+      },
+      "dsoDays": {
+        "value": 157.9,
+        "unit": "j",
+        "label": "DSO (méthode par épuisement)",
+        "formula": "Jours de facturation TTC les plus récents nécessaires pour épuiser l'encours ouvert à la date d'arrêté.",
+        "reason": null
+      },
+      "averageSettlementDays": {
+        "value": 48.26,
+        "unit": "j",
+        "label": "Délai réel moyen de règlement",
+        "formula": "Σ (montant réglé × (date de règlement − date de facture)) / Σ montant réglé, factures soldées, règlements de la période.",
+        "reason": null
+      },
+      "averageCollection": {
+        "value": 5572.363,
+        "unit": "TND",
+        "label": "Encaissement moyen",
+        "formula": "Encaissements de la période / nombre de règlements.",
+        "reason": null
+      },
+      "receivablesOver90SharePercent": {
+        "value": 62.44,
+        "unit": "%",
+        "label": "Part de l'encours échu depuis plus de 90 jours",
+        "formula": "Tranche de plus de 90 jours de retard / encours à la date d'arrêté × 100.",
+        "reason": null
+      },
+      "stockOutCount": {
+        "value": 334,
+        "unit": "nb",
+        "label": "Ruptures (stock nul ou négatif)",
+        "formula": "Positions de stock dont la quantité est ≤ 0 à la date d'arrêté.",
+        "reason": null
+      },
+      "dormantStockValue": {
+        "value": 31881678.357,
+        "unit": "TND",
+        "label": "Stock dormant",
+        "formula": "Âge = date d'arrêté − max(dernière vente, dernière réception, date d'ouverture) ; dormant si âge ≥ seuil et au moins une vente ; jamais vendu compté à part.",
+        "reason": null
+      },
+      "dormantStockSharePercent": {
+        "value": 30.33,
+        "unit": "%",
+        "label": "Part du stock dormant",
+        "formula": "Valeur du stock dormant / valeur des positions en stock × 100.",
+        "reason": null
+      },
+      "neverSoldStockValue": {
+        "value": 19167106.795,
+        "unit": "TND",
+        "label": "Stock jamais vendu",
+        "formula": "Positions en stock sans aucune vente enregistrée et sans mouvement depuis le seuil ; hors stock dormant.",
+        "reason": null
+      }
+    },
+    "comparison": {
+      "rule": "previous_equal_length_adjacent_no_overlap__n1_same_dates_one_year_earlier",
+      "current": {
+        "from": "2025-01-01",
+        "to": "2026-10-20",
+        "days": 658,
+        "truncatedAtAsOf": false,
+        "label": "Période observée du 01/01/2025 au 20/10/2026 (658 jours)",
+        "revenue": 52701599.202
+      },
+      "previousPeriod": {
+        "from": "2023-03-15",
+        "to": "2024-12-31",
+        "days": 658,
+        "label": "Période précédente de même durée (658 jours) : du 15/03/2023 au 31/12/2024",
+        "shortLabel": "vs période précédente (du 15/03/2023 au 31/12/2024)",
+        "revenue": null,
+        "revenueChangePercent": null,
+        "revenueReason": "no_sales_in_reference_period"
+      },
+      "previousYear": null,
+      "reason": null,
+      "previousYearReason": "period_longer_than_one_year"
+    },
+    "salesByRepresentative": {
+      "status": "observed",
+      "label": "Chiffre d'affaires HT par commercial",
+      "formula": "Σ lignes HT postées de la période par représentant, avoirs déduits.",
+      "representativeCount": 22,
+      "unassignedRevenue": 0,
+      "rows": [
+        {
+          "representative": "Amel Hammami",
+          "revenue": 6055740.401,
+          "invoices": 1083,
+          "sharePercent": 11.49
+        },
+        {
+          "representative": "Karim Ayari",
+          "revenue": 3418797.064,
+          "invoices": 561,
+          "sharePercent": 6.49
+        },
+        {
+          "representative": "Zied Mejri",
+          "revenue": 2920270.179,
+          "invoices": 564,
+          "sharePercent": 5.54
+        },
+        {
+          "representative": "Amel Gharbi",
+          "revenue": 2916656.92,
+          "invoices": 500,
+          "sharePercent": 5.53
+        },
+        {
+          "representative": "Hela Khelifi",
+          "revenue": 2911976.119,
+          "invoices": 550,
+          "sharePercent": 5.53
+        }
+      ]
+    },
+    "warnings": [
+      "Analyse descriptive déterministe, pas de modèle ML ni de prédiction validée."
+    ]
   },
-  "coverage": {
-   "costKnownRows": 16745,
-   "costMissingRows": 0,
-   "receivablesAvailable": true,
-   "inventoryValuationAvailable": true,
-   "agencyAttributionAvailable": true,
-   "invoiceItemLinksAvailable": true,
-   "modelServingVerified": false
+  "contractVersion": "1.0",
+  "snapshotId": "cb7f1f2f3834cc76aa52dd59",
+  "generatedAt": "2026-12-30T17:26:17.241Z",
+  "scope": "*",
+  "snapshot": {
+    "asOf": "2026-10-20",
+    "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
+    "sourceKind": "sandbox",
+    "isSynthetic": true,
+    "storage": "local_fixture",
+    "revision": null
   },
-  "modules": {
-   "articles": {
-    "status": "observed",
-    "productCount": 1984,
-    "topProducts": [
-     {
-      "id": "PRD-00944",
-      "label": "Poste de travail Noanra Max",
-      "family": "Bureaux",
-      "revenue": 805835.57,
-      "sharePercent": 1.53,
-      "quantity": 1361,
-      "marginPercent": 22.91,
-      "documents": 62
-     },
-     {
-      "id": "PRD-01559",
-      "label": "Guide Dian Lite",
-      "family": "Livres et manuels",
-      "revenue": 793681.923,
-      "sharePercent": 1.51,
-      "quantity": 9854,
-      "marginPercent": 19.56,
-      "documents": 492
-     },
-     {
-      "id": "PRD-00723",
-      "label": "Poste de travail Difa Plus",
-      "family": "Bureaux",
-      "revenue": 604929.9,
-      "sharePercent": 1.15,
-      "quantity": 1031,
-      "marginPercent": 18.7,
-      "documents": 52
-     }
+  "bi": {
+    "status": "available",
+    "data": {
+      "revenue": 52701599.202,
+      "cost": 42644161.329,
+      "grossMargin": 10057437.873,
+      "grossMarginPercent": 19.08374323604648,
+      "receivables": 14556797.669,
+      "overdue": 12493826.549,
+      "receivablesBornInPeriod": {
+        "amount": 14556797.669,
+        "overdue": 12493826.549,
+        "label": "Créances nées dans la période (factures émises du 01/01/2025 au 20/10/2026), solde au 20/10/2026",
+        "overdueLabel": "dont échu au 20/10/2026 (factures émises du 01/01/2025 au 20/10/2026)",
+        "basis": "invoices_issued_in_period_balance_as_of",
+        "asOf": "2026-10-20",
+        "reason": null
+      },
+      "receivablesPortfolioAsOf": {
+        "amount": 14556797.669,
+        "overdue": 12493826.549,
+        "label": "Encours clients à la date d’arrêté (20/10/2026)",
+        "overdueLabel": "Encours clients échu à la date d’arrêté (20/10/2026)",
+        "basis": "open_portfolio_as_of",
+        "asOf": "2026-10-20",
+        "reason": null
+      },
+      "inventoryValue": 105129200.631,
+      "inventoryValueReason": null,
+      "recordCount": 9792,
+      "invoiceCount": 9492,
+      "creditNoteCount": 300,
+      "creditNoteAmount": 693319.653,
+      "invoicedRevenue": 53394918.855,
+      "averageBasket": 5625.255,
+      "missingCostRecords": 0,
+      "marginCoverage": "complete",
+      "filters": {
+        "agencies": "*",
+        "from": "2025-01-01",
+        "to": "2026-10-20"
+      },
+      "metadata": {
+        "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
+        "asOf": "2026-10-20",
+        "lastUpdated": "2026-12-30T17:26:16.471Z",
+        "currency": "TND",
+        "adapter": "test"
+      }
+    }
+  },
+  "dataScience": {
+    "status": "available",
+    "modelServingVerified": false,
+    "predictions": [],
+    "analysis": {
+      "decisionIntelligence": {
+        "version": "ds-decision-intelligence-v1",
+        "mode": "human_review_read_only",
+        "asOf": "2026-10-20",
+        "referenceDate": "2026-10-20",
+        "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
+        "policy": {
+          "version": "ds-policy-2026-12-30.1",
+          "validation": "parametres_non_valides_par_le_metier"
+        },
+        "stock": {
+          "status": "available",
+          "positions": 7950,
+          "evaluated": 7950,
+          "excluded": 0,
+          "belowThreshold": 1469,
+          "dormantCandidates": 4671,
+          "neverSold": 1300,
+          "dormantOrNeverSoldBelowThreshold": 3738,
+          "statusCounts": {
+            "below_threshold": 1469,
+            "dormant": 4671,
+            "never_sold": 1300,
+            "surplus": 436,
+            "monitor": 74
+          },
+          "policy": {
+            "version": "ds-policy-2026-12-30.1",
+            "validation": "parametres_non_valides_par_le_metier",
+            "salesRateWindowDays": 90,
+            "donorReserveDays": 30
+          },
+          "surplusValueTnd": 70318532.255,
+          "transferCount": 354,
+          "rows": [
+            {
+              "agency": "Sfax",
+              "reference": "02-01133",
+              "product": "Fauteuil Orta Lite",
+              "quantity": 0,
+              "threshold": 40,
+              "shortage": 40,
+              "surplus": 0,
+              "unitCostTnd": 783.981,
+              "observedDailySales": 0.056,
+              "coverageDays": 0,
+              "lastSale": "2026-09-09",
+              "dormantCandidate": false,
+              "stockStatus": "below_threshold",
+              "stockStatusLabel": "Écart au seuil ERP",
+              "proposedTransfer": 0,
+              "remainingGap": 40,
+              "surplusValueTnd": 0,
+              "action": "Écart au seuil ERP : vérifier le besoin"
+            },
+            {
+              "agency": "Sfax",
+              "reference": "04-01665",
+              "product": "Table réunion Dira Eco",
+              "quantity": 0,
+              "threshold": 40,
+              "shortage": 40,
+              "surplus": 0,
+              "unitCostTnd": 1383.493,
+              "observedDailySales": 0.056,
+              "coverageDays": 0,
+              "lastSale": "2026-08-18",
+              "dormantCandidate": false,
+              "stockStatus": "below_threshold",
+              "stockStatusLabel": "Écart au seuil ERP",
+              "proposedTransfer": 0,
+              "remainingGap": 40,
+              "surplusValueTnd": 0,
+              "action": "Écart au seuil ERP : vérifier le besoin"
+            },
+            {
+              "agency": "Bizerte",
+              "reference": "10-01181",
+              "product": "Serrure Veordi Lite",
+              "quantity": 0,
+              "threshold": 40,
+              "shortage": 40,
+              "surplus": 0,
+              "unitCostTnd": 7.016,
+              "observedDailySales": null,
+              "coverageDays": null,
+              "lastSale": null,
+              "dormantCandidate": false,
+              "stockStatus": "below_threshold",
+              "stockStatusLabel": "Écart au seuil ERP",
+              "proposedTransfer": 0,
+              "remainingGap": 40,
+              "surplusValueTnd": 0,
+              "action": "Écart au seuil ERP : vérifier le besoin"
+            }
+          ],
+          "transfers": [
+            {
+              "reference": "08-00461",
+              "product": "Essuie-mains Motaan XL",
+              "fromAgency": "Sousse",
+              "toAgency": "Sfax",
+              "quantity": 39,
+              "status": "review_required"
+            },
+            {
+              "reference": "01-00324",
+              "product": "Bureau Fano Plus",
+              "fromAgency": "Tunis Centre",
+              "toAgency": "Bizerte",
+              "quantity": 37,
+              "status": "review_required"
+            },
+            {
+              "reference": "11-00182",
+              "product": "Carton Dino XL",
+              "fromAgency": "Tunis Centre",
+              "toAgency": "Bizerte",
+              "quantity": 34,
+              "status": "review_required"
+            }
+          ],
+          "note": "Statuts exclusifs : jamais vendu, dormant, écart au seuil ERP, surplus, à surveiller. Écart au seuil ERP = seuil saisi dans l’ERP moins stock, non quantité optimale ; aucun point de commande, stock de sécurité ni quantité économique n’est calculé. Un article dormant ou jamais vendu ne reçoit aucune proposition de réapprovisionnement. Taux de ventes brut observé sur 90 jours avant la date d’arrêté, indépendant de la période affichée, pas demande latente. Réserve donneur de 30 jours : paramètre non validé par le métier. Transferts à valider (réservations, unités, transport, réceptions et délais non prouvés). Aucune écriture ERP."
+        },
+        "cash": {
+          "status": "available",
+          "documents": 2607,
+          "excluded": 0,
+          "overdueTnd": 12493826.549,
+          "outstandingTnd": 14556797.669,
+          "due": [
+            {
+              "label": "Échues",
+              "amountTnd": 12493826.549
+            },
+            {
+              "label": "0–30 jours",
+              "amountTnd": 1227946.849
+            },
+            {
+              "label": "31–60 jours",
+              "amountTnd": 596818.117
+            },
+            {
+              "label": "61–90 jours",
+              "amountTnd": 238206.154
+            },
+            {
+              "label": "Après 90 jours",
+              "amountTnd": 0
+            }
+          ],
+          "rows": [
+            {
+              "agency": "Sousse",
+              "invoiceId": "FV-2501-00004",
+              "customerId": "CUS-0264",
+              "customer": "LYCEE Tata SARL [FICTIF]",
+              "dueDate": "2025-01-01",
+              "outstandingTnd": 10780.619,
+              "daysOverdue": 657,
+              "daysUntilDue": 0,
+              "priority": "critical",
+              "action": "Vérifier règlement puis préparer relance"
+            },
+            {
+              "agency": "Nabeul",
+              "invoiceId": "FV-2501-00029",
+              "customerId": "CUS-0168",
+              "customer": "ETS Kaluzo SARL [FICTIF]",
+              "dueDate": "2025-01-02",
+              "outstandingTnd": 6058.395,
+              "daysOverdue": 656,
+              "daysUntilDue": 0,
+              "priority": "critical",
+              "action": "Vérifier règlement puis préparer relance"
+            },
+            {
+              "agency": "Tunis Centre",
+              "invoiceId": "FV-2501-00046",
+              "customerId": "CUS-0187",
+              "customer": "STE Ranosa SARL [FICTIF]",
+              "dueDate": "2025-01-04",
+              "outstandingTnd": 2915.42,
+              "daysOverdue": 654,
+              "daysUntilDue": 0,
+              "priority": "critical",
+              "action": "Vérifier règlement puis préparer relance"
+            }
+          ],
+          "note": "Portefeuille arrêté, limité aux factures émises dans la période. Échéancier contractuel, pas prédiction bancaire. Priorité descriptive par ancienneté puis montant."
+        },
+        "customers": {
+          "status": "available",
+          "customers": 500,
+          "missingIdentityRows": 0,
+          "window": {
+            "from": "2025-10-21",
+            "to": "2026-10-20",
+            "days": 365,
+            "anchoredOn": "dataset_as_of",
+            "independentOfDisplayPeriod": true
+          },
+          "policy": {
+            "version": "ds-policy-2026-12-30.1",
+            "validation": "parametres_non_valides_par_le_metier",
+            "windowDays": 365,
+            "watchRecencyDays": 30,
+            "inactiveRecencyDays": 90,
+            "highValueQuantile": 0.75,
+            "loyalMinInvoices": 2
+          },
+          "segments": [
+            {
+              "segment": "a_fideliser",
+              "clients": 35,
+              "revenueTnd": 3019646.657
+            },
+            {
+              "segment": "a_surveiller",
+              "clients": 138,
+              "revenueTnd": 6352442.295
+            },
+            {
+              "segment": "actif",
+              "clients": 202,
+              "revenueTnd": 9756985.297
+            },
+            {
+              "segment": "fideles_a_valeur",
+              "clients": 86,
+              "revenueTnd": 8202322.882
+            },
+            {
+              "segment": "inactif",
+              "clients": 33,
+              "revenueTnd": 1065165.439
+            },
+            {
+              "segment": "prioritaire_a_reactiver",
+              "clients": 6,
+              "revenueTnd": 480142.001
+            }
+          ],
+          "rows": [
+            {
+              "agency": "Sousse",
+              "customerId": "CUS-0463",
+              "customer": "GROUPE Metian [FICTIF]",
+              "lastPurchase": "2026-04-11",
+              "recencyDays": 192,
+              "frequency": 7,
+              "netRevenueTnd": 70126.809,
+              "segment": "prioritaire_a_reactiver",
+              "action": "Préparer réactivation"
+            },
+            {
+              "agency": "Sousse",
+              "customerId": "CUS-0141",
+              "customer": "LYCEE Titi SUARL [FICTIF]",
+              "lastPurchase": "2026-06-16",
+              "recencyDays": 126,
+              "frequency": 9,
+              "netRevenueTnd": 66187.492,
+              "segment": "prioritaire_a_reactiver",
+              "action": "Préparer réactivation"
+            },
+            {
+              "agency": "Tunis Centre",
+              "customerId": "CUS-0419",
+              "customer": "CABINET Rarior SUARL [FICTIF]",
+              "lastPurchase": "2026-07-01",
+              "recencyDays": 111,
+              "frequency": 14,
+              "netRevenueTnd": 88775.691,
+              "segment": "prioritaire_a_reactiver",
+              "action": "Préparer réactivation"
+            }
+          ],
+          "note": "RFM descriptif sur une fenêtre fixe de 365 jours se terminant à la date d’arrêté (2025-10-21 → 2026-10-20), indépendante de la période affichée : un client garde le même segment quel que soit le filtre. Récence à la date d’arrêté, fréquence = factures positives distinctes, montant net après avoirs ; valeur haute = quartile supérieur par agence. Un client sans achat dans la fenêtre n’apparaît pas. Pas une probabilité de churn ni une valeur vie client."
+        },
+        "affinity": {
+          "status": "not_available",
+          "baskets": 5245,
+          "excludedBaskets": 0,
+          "missingProductRows": 0,
+          "rules": 0,
+          "testedPairs": 0,
+          "hypotheses": 2517079,
+          "window": {
+            "from": "2025-10-21",
+            "to": "2026-10-20",
+            "days": 365,
+            "anchoredOn": "dataset_as_of",
+            "independentOfDisplayPeriod": true
+          },
+          "policy": {
+            "version": "ds-policy-2026-12-30.1",
+            "validation": "parametres_non_valides_par_le_metier",
+            "minBaskets": 20,
+            "minCooccurrences": 5,
+            "minSupport": 0.005,
+            "minLift": 1,
+            "falseDiscoveryRate": 0.05,
+            "test": "hypergeometric_upper_tail_benjamini_hochberg"
+          },
+          "rows": [],
+          "note": "Associations descriptives par facture et agence sur la fenêtre fixe 2025-10-21 → 2026-10-20 (≥20 paniers, ≥5 co-occurrences, support ≥0.5 %, lift >1). Chaque règle passe un test exact unilatéral avec contrôle du taux de fausses découvertes (Benjamini–Hochberg, 5 %) sur toutes les paires possibles de l’agence ; sans association mesurable, aucune règle n’est publiée. Ne prouvent ni causalité ni achat futur. Vérifier stock et marge avant proposition."
+        },
+        "profitability": {
+          "status": "available",
+          "groups": 7122,
+          "fullyCosted": 7122,
+          "excluded": 0,
+          "negativeMarginGroups": 9,
+          "clients": [
+            {
+              "agency": "Sfax",
+              "id": "CUS-0002",
+              "label": "CLINIQUE Tazofa SUARL [FICTIF]",
+              "dimension": "client",
+              "revenueTnd": 29349.131,
+              "coveragePercent": 100,
+              "grossMarginTnd": 4732.652,
+              "marginPercent": 16.125,
+              "marginAtPlus3PercentTnd": 5613.126
+            },
+            {
+              "agency": "Sfax",
+              "id": "CUS-0020",
+              "label": "ETS Tafazo SA [FICTIF]",
+              "dimension": "client",
+              "revenueTnd": 53835.314,
+              "coveragePercent": 100,
+              "grossMarginTnd": 5931.35,
+              "marginPercent": 11.018,
+              "marginAtPlus3PercentTnd": 7546.409
+            },
+            {
+              "agency": "Sousse",
+              "id": "CUS-0244",
+              "label": "LYCEE Tizo [FICTIF]",
+              "dimension": "client",
+              "revenueTnd": 44495.682,
+              "coveragePercent": 100,
+              "grossMarginTnd": 6104.396,
+              "marginPercent": 13.719,
+              "marginAtPlus3PercentTnd": 7439.266
+            }
+          ],
+          "products": [
+            {
+              "agency": "Tunis Centre",
+              "id": "PRD-00587",
+              "label": "Portable Kaorri Max",
+              "dimension": "product",
+              "revenueTnd": 9721.765,
+              "coveragePercent": 100,
+              "grossMarginTnd": -553.565,
+              "marginPercent": -5.694,
+              "marginAtPlus3PercentTnd": -261.912
+            },
+            {
+              "agency": "Bizerte",
+              "id": "PRD-00981",
+              "label": "Onduleur Tira Lite",
+              "dimension": "product",
+              "revenueTnd": 4715.696,
+              "coveragePercent": 100,
+              "grossMarginTnd": -181.924,
+              "marginPercent": -3.858,
+              "marginAtPlus3PercentTnd": -40.453
+            },
+            {
+              "agency": "Bizerte",
+              "id": "PRD-00587",
+              "label": "Portable Kaorri Max",
+              "dimension": "product",
+              "revenueTnd": 3352.333,
+              "coveragePercent": 100,
+              "grossMarginTnd": -72.777,
+              "marginPercent": -2.171,
+              "marginAtPlus3PercentTnd": 27.793
+            }
+          ],
+          "policy": {
+            "version": "ds-policy-2026-12-30.1",
+            "validation": "parametres_non_valides_par_le_metier",
+            "priceSensitivityShare": 0.03
+          },
+          "note": "Marge brute, uniquement groupes à coûts exhaustifs. Sensibilité +3 % (paramètre non validé par le métier) sur CA net à volume et coût constants : simulation arithmétique, pas optimisation prix ni prévision de comportement."
+        },
+        "suppliers": {
+          "status": "available",
+          "suppliers": 439,
+          "comparableArticles": 0,
+          "rows": [
+            {
+              "agency": "Sousse",
+              "supplierId": "SUP-018",
+              "supplier": "STE Nofa SUARL [FICTIF]",
+              "documentCount": 9,
+              "amountTnd": 1513956.294,
+              "meanDocumentLagDays": 12.111,
+              "duplicates": 0
+            },
+            {
+              "agency": "Sfax",
+              "supplierId": "SUP-030",
+              "supplier": "GROUPE Tibari SA [FICTIF]",
+              "documentCount": 9,
+              "amountTnd": 1310494.468,
+              "meanDocumentLagDays": 10.222,
+              "duplicates": 0
+            },
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-030",
+              "supplier": "GROUPE Tibari SA [FICTIF]",
+              "documentCount": 9,
+              "amountTnd": 1212884.895,
+              "meanDocumentLagDays": 11,
+              "duplicates": 0
+            }
+          ],
+          "prices": [],
+          "note": "Délais commande → facture fournisseur, pas livraison ni OTIF. Prix unitaires documentaires par SKU et agence, références à vérifier (unité, date, conditions, disponibilité) avant tout arbitrage."
+        },
+        "limitations": [
+          "Les listes sont limitées à 100 éléments par vue ; les compteurs portent sur toutes les données admissibles.",
+          "Aucun modèle homologué ni écriture ERP. Une décision est une proposition humaine à valider.",
+          "Segments clients et associations de produits : fenêtre fixe ancrée sur la date d’arrêté, indépendante de la période affichée.",
+          "Les seuils utilisés sont regroupés dans une politique versionnée et ne sont pas validés par le métier.",
+          "Production, impact causal, trésorerie bancaire, délais de livraison et prix optimaux exigent des données supplémentaires."
+        ]
+      },
+      "decisionForecasts": {
+        "version": "ds-decision-forecast-v1",
+        "verifiedProduction": false,
+        "policyVersion": "ds-policy-2026-12-30.1",
+        "totals": {
+          "evaluated": 72,
+          "admitted": 0,
+          "naiveReferenceRetained": 46,
+          "rejected": 23,
+          "insufficientHistory": 3,
+          "returned": 72
+        },
+        "evaluated": 72,
+        "admitted": 0,
+        "rows": [
+          {
+            "kind": "collections",
+            "dimension": "agency",
+            "label": "Bizerte",
+            "agency": "Bizerte",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.213,
+            "baselineWape": 0.238,
+            "bias": 0.052,
+            "status": "rejected_backtest",
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 10,8 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.238,
+              "modelName": "mean_6",
+              "modelWape": 0.213,
+              "relativeGain": 0.108,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "historical_mean",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 10,8 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "historical_mean",
+              "label": "Référence naïve : moyenne de l'historique",
+              "wape": 0.238,
+              "predictions": [
+                {
+                  "month": "2026-10",
+                  "amountTnd": 270398.605,
+                  "lowerTnd": 176692.99,
+                  "upperTnd": 401149.88,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-11",
+                  "amountTnd": 270398.605,
+                  "lowerTnd": 192312.096,
+                  "upperTnd": 400882.105,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-12",
+                  "amountTnd": 270398.605,
+                  "lowerTnd": 191697.418,
+                  "upperTnd": 400554.038,
+                  "bandReason": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "collections",
+            "dimension": "agency",
+            "label": "Nabeul",
+            "agency": "Nabeul",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.284,
+            "baselineWape": 0.261,
+            "bias": -0.04,
+            "status": "rejected_backtest",
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -9,1 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.261,
+              "modelName": "mean_6",
+              "modelWape": 0.284,
+              "relativeGain": -0.091,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "historical_mean",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -9,1 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "historical_mean",
+              "label": "Référence naïve : moyenne de l'historique",
+              "wape": 0.261,
+              "predictions": [
+                {
+                  "month": "2026-10",
+                  "amountTnd": 211468.956,
+                  "lowerTnd": 175261.84,
+                  "upperTnd": 339567.977,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-11",
+                  "amountTnd": 211468.956,
+                  "lowerTnd": 175893.363,
+                  "upperTnd": 340400.944,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-12",
+                  "amountTnd": 211468.956,
+                  "lowerTnd": 180910.733,
+                  "upperTnd": 342582.955,
+                  "bandReason": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sales",
+            "dimension": "family",
+            "label": "Bureaux",
+            "agency": "Sousse",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.653,
+            "baselineWape": 0.571,
+            "bias": 0.464,
+            "status": "rejected_backtest",
+            "reason": "Aucune prévision affichée : l'erreur de la meilleure méthode dépasse les plafonds (WAPE ≤ 35,0 %, biais absolu ≤ 30,0 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "rejected",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.571,
+              "modelName": "mean_6",
+              "modelWape": 0.653,
+              "relativeGain": -0.143,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": null,
+              "displayedRole": null,
+              "reason": "Aucune prévision affichée : l'erreur de la meilleure méthode dépasse les plafonds (WAPE ≤ 35,0 %, biais absolu ≤ 30,0 %)."
+            },
+            "referenceForecast": null
+          },
+          {
+            "kind": "sales",
+            "dimension": "family",
+            "label": "Bureaux",
+            "agency": "Nabeul",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.559,
+            "baselineWape": 0.499,
+            "bias": -0.106,
+            "status": "rejected_backtest",
+            "reason": "Aucune prévision affichée : l'erreur de la meilleure méthode dépasse les plafonds (WAPE ≤ 35,0 %, biais absolu ≤ 30,0 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "rejected",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.499,
+              "modelName": "mean_6",
+              "modelWape": 0.559,
+              "relativeGain": -0.12,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": null,
+              "displayedRole": null,
+              "reason": "Aucune prévision affichée : l'erreur de la meilleure méthode dépasse les plafonds (WAPE ≤ 35,0 %, biais absolu ≤ 30,0 %)."
+            },
+            "referenceForecast": null
+          },
+          {
+            "kind": "sales",
+            "dimension": "family",
+            "label": "Papeterie",
+            "agency": "Nabeul",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 0,
+            "model": null,
+            "wape": null,
+            "baselineWape": null,
+            "bias": null,
+            "status": "insufficient_history",
+            "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis.",
+            "predictions": [],
+            "admission": {
+              "decision": "insufficient_history",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 0,
+              "selectionOrigins": 0,
+              "testOrigins": 0,
+              "referenceName": null,
+              "referenceWape": null,
+              "modelName": null,
+              "modelWape": null,
+              "relativeGain": null,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 0 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": null,
+              "displayedRole": null,
+              "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis."
+            },
+            "referenceForecast": null
+          },
+          {
+            "kind": "sales",
+            "dimension": "family",
+            "label": "Quincaillerie",
+            "agency": "Nabeul",
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 0,
+            "model": null,
+            "wape": null,
+            "baselineWape": null,
+            "bias": null,
+            "status": "insufficient_history",
+            "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis.",
+            "predictions": [],
+            "admission": {
+              "decision": "insufficient_history",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 0,
+              "selectionOrigins": 0,
+              "testOrigins": 0,
+              "referenceName": null,
+              "referenceWape": null,
+              "modelName": null,
+              "modelWape": null,
+              "relativeGain": null,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 0 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": null,
+              "displayedRole": null,
+              "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis."
+            },
+            "referenceForecast": null
+          },
+          {
+            "kind": "collections",
+            "dimension": "total",
+            "label": "Toutes agences autorisées",
+            "agency": null,
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.102,
+            "baselineWape": 0.062,
+            "bias": 0.074,
+            "status": "rejected_backtest",
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_month) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -62,6 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "last_month",
+              "referenceWape": 0.062,
+              "modelName": "mean_6",
+              "modelWape": 0.102,
+              "relativeGain": -0.626,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "last_month",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_month) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -62,6 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "last_month",
+              "label": "Référence naïve : dernière valeur observée",
+              "wape": 0.062,
+              "predictions": [
+                {
+                  "month": "2026-10",
+                  "amountTnd": 2006223.473,
+                  "lowerTnd": 1591241.731,
+                  "upperTnd": 2202328.9,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-11",
+                  "amountTnd": 2006223.473,
+                  "lowerTnd": 1535355.295,
+                  "upperTnd": 2239940.936,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-12",
+                  "amountTnd": 2006223.473,
+                  "lowerTnd": 1542964.372,
+                  "upperTnd": 2190005.083,
+                  "bandReason": null
+                }
+              ]
+            }
+          },
+          {
+            "kind": "sales",
+            "dimension": "total",
+            "label": "Toutes agences autorisées",
+            "agency": null,
+            "trainingMonths": 21,
+            "observedMonths": 21,
+            "holdoutMonths": 6,
+            "model": "mean_6",
+            "wape": 0.021,
+            "baselineWape": 0.016,
+            "bias": -0.012,
+            "status": "rejected_backtest",
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -31,8 %).",
+            "predictions": [],
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.016,
+              "modelName": "mean_6",
+              "modelWape": 0.021,
+              "relativeGain": -0.318,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "historical_mean",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -31,8 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "historical_mean",
+              "label": "Référence naïve : moyenne de l'historique",
+              "wape": 0.016,
+              "predictions": [
+                {
+                  "month": "2026-10",
+                  "amountTnd": 2439926.767,
+                  "lowerTnd": 2285659.657,
+                  "upperTnd": 2495411.97,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-11",
+                  "amountTnd": 2439926.767,
+                  "lowerTnd": 2286246.601,
+                  "upperTnd": 2490341.93,
+                  "bandReason": null
+                },
+                {
+                  "month": "2026-12",
+                  "amountTnd": 2439926.767,
+                  "lowerTnd": 2276028.312,
+                  "upperTnd": 2487435.161,
+                  "bandReason": null
+                }
+              ]
+            }
+          }
+        ],
+        "note": "Ventes HT et paiements documentaires, fenêtres et agences autorisées, jusqu’à 3 mois ; pas de trésorerie bancaire ni de demande latente. Un modèle n’est admis que s’il bat la meilleure référence naïve sur une fenêtre de test distincte de la sélection ; sinon la référence naïve est fournie et libellée comme telle. Les modèles sont pilotes ; données complètes et validation métier indispensables."
+      },
+      "version": "ds-scoped-v1",
+      "mode": "governed_read_only",
+      "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
+      "asOf": "2026-10-20",
+      "referenceDate": "2026-10-20",
+      "portfolio": {
+        "status": "observed",
+        "customers": 500,
+        "inactive90": 39,
+        "watch30to89": 169,
+        "recent0to29": 292,
+        "scoring": "observed_recency_not_churn_probability",
+        "top": [
+          {
+            "customerId": "CUS-0371",
+            "name": "GROUPE Diba SUARL [FICTIF]",
+            "revenueTnd": 236582.541,
+            "documents": 27,
+            "daysSinceLastPurchase": 10,
+            "segment": "recent_0_29"
+          },
+          {
+            "customerId": "CUS-0178",
+            "name": "CABINET Mozo SUARL [FICTIF]",
+            "revenueTnd": 217530.291,
+            "documents": 19,
+            "daysSinceLastPurchase": 70,
+            "segment": "watch_30_89"
+          },
+          {
+            "customerId": "CUS-0491",
+            "name": "CLINIQUE Timolu [FICTIF]",
+            "revenueTnd": 213797.343,
+            "documents": 31,
+            "daysSinceLastPurchase": 0,
+            "segment": "recent_0_29"
+          }
+        ]
+      },
+      "trend": {
+        "months": [
+          {
+            "month": "2025-01",
+            "revenue": 2614620.421,
+            "documents": 449,
+            "customers": 309,
+            "closed": true
+          },
+          {
+            "month": "2025-02",
+            "revenue": 2224161.732,
+            "documents": 411,
+            "customers": 275,
+            "closed": true
+          },
+          {
+            "month": "2025-03",
+            "revenue": 2630931.967,
+            "documents": 462,
+            "customers": 300,
+            "closed": true
+          },
+          {
+            "month": "2025-04",
+            "revenue": 2317593.775,
+            "documents": 457,
+            "customers": 296,
+            "closed": true
+          },
+          {
+            "month": "2025-05",
+            "revenue": 2320826.262,
+            "documents": 422,
+            "customers": 286,
+            "closed": true
+          },
+          {
+            "month": "2025-06",
+            "revenue": 2485650.029,
+            "documents": 470,
+            "customers": 296,
+            "closed": true
+          },
+          {
+            "month": "2025-07",
+            "revenue": 2612550.036,
+            "documents": 477,
+            "customers": 316,
+            "closed": true
+          },
+          {
+            "month": "2025-08",
+            "revenue": 2663959.688,
+            "documents": 486,
+            "customers": 304,
+            "closed": true
+          },
+          {
+            "month": "2025-09",
+            "revenue": 2426787.846,
+            "documents": 423,
+            "customers": 272,
+            "closed": true
+          },
+          {
+            "month": "2025-10",
+            "revenue": 2407281.369,
+            "documents": 463,
+            "customers": 297,
+            "closed": true
+          },
+          {
+            "month": "2025-11",
+            "revenue": 2441663.585,
+            "documents": 445,
+            "customers": 291,
+            "closed": true
+          },
+          {
+            "month": "2025-12",
+            "revenue": 2319280.834,
+            "documents": 436,
+            "customers": 287,
+            "closed": true
+          },
+          {
+            "month": "2026-01",
+            "revenue": 2521252.629,
+            "documents": 474,
+            "customers": 295,
+            "closed": true
+          },
+          {
+            "month": "2026-02",
+            "revenue": 2299237.442,
+            "documents": 414,
+            "customers": 267,
+            "closed": true
+          },
+          {
+            "month": "2026-03",
+            "revenue": 2367092.056,
+            "documents": 468,
+            "customers": 301,
+            "closed": true
+          },
+          {
+            "month": "2026-04",
+            "revenue": 2456034.249,
+            "documents": 458,
+            "customers": 290,
+            "closed": true
+          },
+          {
+            "month": "2026-05",
+            "revenue": 2377447.914,
+            "documents": 453,
+            "customers": 292,
+            "closed": true
+          },
+          {
+            "month": "2026-06",
+            "revenue": 2446871.712,
+            "documents": 451,
+            "customers": 285,
+            "closed": true
+          },
+          {
+            "month": "2026-07",
+            "revenue": 2487773.121,
+            "documents": 456,
+            "customers": 298,
+            "closed": true
+          },
+          {
+            "month": "2026-08",
+            "revenue": 2363535.296,
+            "documents": 460,
+            "customers": 293,
+            "closed": true
+          },
+          {
+            "month": "2026-09",
+            "revenue": 2453910.151,
+            "documents": 454,
+            "customers": 300,
+            "closed": true
+          },
+          {
+            "month": "2026-10",
+            "revenue": 1463137.088,
+            "documents": 303,
+            "customers": 227,
+            "closed": false
+          }
+        ],
+        "changePercent": 3.82,
+        "classification": "stable",
+        "method": "consecutive_closed_months_only"
+      },
+      "forecast": {
+        "status": "rejected_backtest",
+        "modelVersion": "linear-trend-naive-gated-v2.0.0",
+        "trainedThrough": "2026-09",
+        "trainingMonths": 21,
+        "backtest": {
+          "holdoutMonths": 6,
+          "wape": 0.023,
+          "bias": -0.013,
+          "thresholdWape": 0.35,
+          "origins": 12,
+          "selectionOrigins": 6,
+          "testOrigins": 6,
+          "referenceName": "historical_mean",
+          "referenceWape": 0.016,
+          "relativeGain": -0.484,
+          "requiredRelativeGain": 0.1
+        },
+        "predictions": [],
+        "modelName": "linear_trend",
+        "modelLabel": "Tendance linéaire (moindres carrés ordinaires), admise seulement si elle bat la référence naïve",
+        "admission": {
+          "decision": "naive_reference_retained",
+          "policyVersion": "ds-policy-2026-12-30.1",
+          "origins": 12,
+          "selectionOrigins": 6,
+          "testOrigins": 6,
+          "referenceName": "historical_mean",
+          "referenceWape": 0.016,
+          "modelName": "linear_trend",
+          "modelWape": 0.023,
+          "relativeGain": -0.484,
+          "requiredRelativeGain": 0.1,
+          "seasonalEligible": false,
+          "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+          "displayedMethod": "historical_mean",
+          "displayedRole": "naive_reference",
+          "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -48,4 %)."
+        },
+        "referenceForecast": {
+          "method": "naive_reference",
+          "name": "historical_mean",
+          "label": "Référence naïve : moyenne de l'historique",
+          "month": "2026-10",
+          "revenueTnd": 2439926.767,
+          "lowerTnd": 2285659.657,
+          "upperTnd": 2495411.97,
+          "bandReason": null,
+          "wape": 0.016
+        },
+        "verifiedProduction": false,
+        "warnings": [
+          "Modèle expérimental, non certifié LAI. Aucun effet automatique ni écriture ERP.",
+          "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -48,4 %).",
+          "Le chiffre disponible est une RÉFÉRENCE NAÏVE, pas une prévision de modèle : aucun modèle n'a démontré de gain."
+        ]
+      },
+      "skuDemand": {
+        "status": "pilot_not_certified",
+        "eligibleForAutonomousActions": false,
+        "quantityCoverage": {
+          "salesRows": 16745,
+          "withQuantity": 16745
+        },
+        "evaluated": 6533,
+        "backtested": 0,
+        "totals": {
+          "evaluated": 6533,
+          "admitted": 0,
+          "naiveReferenceRetained": 6,
+          "rejected": 120,
+          "insufficientHistory": 6407,
+          "returned": 10
+        },
+        "policyVersion": "ds-policy-2026-12-30.1",
+        "results": [
+          {
+            "status": "rejected_backtest",
+            "agency": "Sfax",
+            "productId": "PRD-00167",
+            "product": "Charnière Ankael S",
+            "modelVersion": "sku-demand-rolling-origin-v2",
+            "model": "moving_average_3",
+            "trainedThrough": "2026-09",
+            "historyMonths": 20,
+            "backtest": {
+              "holdoutMonths": 6,
+              "wape": 0.434,
+              "baselineWape": 0.372,
+              "bias": -0.434
+            },
+            "forecast": null,
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "last_observation",
+              "referenceWape": 0.372,
+              "modelName": "moving_average_3",
+              "modelWape": 0.434,
+              "relativeGain": -0.167,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 14 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "last_observation",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_observation) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -16,7 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "last_observation",
+              "label": "Référence naïve : dernière valeur observée",
+              "month": "2026-10",
+              "quantity": 72,
+              "wape": 0.372
+            },
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_observation) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -16,7 %)."
+          },
+          {
+            "status": "rejected_backtest",
+            "agency": "Sfax",
+            "productId": "PRD-00758",
+            "product": "Dictionnaire Moan Pro",
+            "modelVersion": "sku-demand-rolling-origin-v2",
+            "model": "moving_average_3",
+            "trainedThrough": "2026-09",
+            "historyMonths": 18,
+            "backtest": {
+              "holdoutMonths": 6,
+              "wape": 0.271,
+              "baselineWape": 0.333,
+              "bias": 0.027
+            },
+            "forecast": null,
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "last_observation",
+              "referenceWape": 0.333,
+              "modelName": "moving_average_3",
+              "modelWape": 0.271,
+              "relativeGain": 0.186,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 12 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "last_observation",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_observation) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 18,6 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "last_observation",
+              "label": "Référence naïve : dernière valeur observée",
+              "month": "2026-10",
+              "quantity": 37,
+              "wape": 0.333
+            },
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_observation) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 18,6 %)."
+          },
+          {
+            "status": "rejected_backtest",
+            "agency": "Sousse",
+            "productId": "PRD-01559",
+            "product": "Guide Dian Lite",
+            "modelVersion": "sku-demand-rolling-origin-v2",
+            "model": "moving_average_3",
+            "trainedThrough": "2026-09",
+            "historyMonths": 21,
+            "backtest": {
+              "holdoutMonths": 6,
+              "wape": 0.312,
+              "baselineWape": 0.344,
+              "bias": 0.234
+            },
+            "forecast": null,
+            "admission": {
+              "decision": "naive_reference_retained",
+              "policyVersion": "ds-policy-2026-12-30.1",
+              "origins": 12,
+              "selectionOrigins": 6,
+              "testOrigins": 6,
+              "referenceName": "historical_mean",
+              "referenceWape": 0.344,
+              "modelName": "moving_average_3",
+              "modelWape": 0.312,
+              "relativeGain": 0.094,
+              "requiredRelativeGain": 0.1,
+              "seasonalEligible": false,
+              "seasonalityReason": "Historique de 15 mois : 24 mois requis pour toute méthode saisonnière.",
+              "displayedMethod": "historical_mean",
+              "displayedRole": "naive_reference",
+              "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 9,4 %)."
+            },
+            "referenceForecast": {
+              "method": "naive_reference",
+              "name": "historical_mean",
+              "label": "Référence naïve : moyenne de l'historique",
+              "month": "2026-10",
+              "quantity": 77.857,
+              "wape": 0.344
+            },
+            "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (historical_mean) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : 9,4 %)."
+          }
+        ],
+        "warnings": [
+          "Quantités issues des lignes de ventes postées et avoirs; aucun stock historique reconstitué.",
+          "Mois sans ligne traités comme zéro demande, seulement dans une série déjà commencée; vérifier la complétude des exports.",
+          "Évaluation à origine glissante : un modèle n'est admis que s'il bat la meilleure référence naïve sur une fenêtre de test distincte de la sélection ; sinon la référence naïve est fournie, libellée comme telle.",
+          "Modèle pilote, non homologué ERP et interdit d'écriture autonome ; aucune méthode pour la demande intermittente."
+        ]
+      },
+      "advancedModels": {
+        "inactivity": {
+          "status": "rejected_backtest",
+          "model": "frequency_buckets",
+          "version": "ds-temporal-evaluation-v1",
+          "verifiedProduction": false,
+          "eligibleForAutonomousActions": false,
+          "trainSamples": 2500,
+          "holdoutSamples": 1500,
+          "candidates": [
+            {
+              "name": "frequency_buckets",
+              "metric": "brier",
+              "score": 0.074
+            },
+            {
+              "name": "global_prevalence",
+              "metric": "brier",
+              "score": 0.074
+            },
+            {
+              "name": "recency_buckets",
+              "metric": "brier",
+              "score": 0.074
+            },
+            {
+              "name": "recency_frequency",
+              "metric": "brier",
+              "score": 0.074
+            }
+          ],
+          "baselineScore": 0.074,
+          "selectedScore": 0.074,
+          "forecast": null,
+          "reason": "Aucun modèle n'améliore suffisamment la prévalence historique en test temporel.",
+          "note": "Churn proxy = absence d'une facture positive dans les 90 jours suivants. Pas de résiliation contractuelle.",
+          "holdoutCutoffs": [
+            "2026-04-30",
+            "2026-05-31",
+            "2026-06-30"
+          ]
+        },
+        "collections": {
+          "status": "rejected_backtest",
+          "model": "mean_6",
+          "version": "ds-temporal-evaluation-v1",
+          "verifiedProduction": false,
+          "eligibleForAutonomousActions": false,
+          "trainSamples": 15,
+          "holdoutSamples": 6,
+          "candidates": [
+            {
+              "name": "last_month",
+              "metric": "wape",
+              "score": 0.062
+            },
+            {
+              "name": "mean_3",
+              "metric": "wape",
+              "score": 0.095
+            },
+            {
+              "name": "historical_mean",
+              "metric": "wape",
+              "score": 0.098
+            },
+            {
+              "name": "mean_6",
+              "metric": "wape",
+              "score": 0.102
+            },
+            {
+              "name": "linear_trend",
+              "metric": "wape",
+              "score": 0.257
+            }
+          ],
+          "baselineScore": 0.062,
+          "selectedScore": 0.102,
+          "forecast": null,
+          "forecastMonth": "2026-10",
+          "reason": "Référence naïve retenue : aucun candidat ne dépasse la référence (last_month) de 10,0 % sur les fenêtres de sélection et de test (gain mesuré en test : -62,6 %). Paiements clients documentés, pas de trésorerie bancaire."
+        },
+        "suppliers": {
+          "status": "pilot_not_certified",
+          "verifiedProduction": false,
+          "measure": "days_purchase_order_to_supplier_invoice_not_delivery",
+          "events": 1677,
+          "eligibleGroups": 5,
+          "backtested": 5,
+          "results": [
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-012",
+              "supplier": "GROUPE Satisa SA [FICTIF]",
+              "documents": 16,
+              "status": "backtested_pilot",
+              "model": "rolling_mean_6",
+              "maeDays": 9.583,
+              "baselineMaeDays": 9.92,
+              "predictedDocumentLagDays": 16.667,
+              "evidenceInvoiceIds": [
+                "SI-00312",
+                "SI-00595",
+                "SI-00163"
+              ],
+              "candidates": [
+                {
+                  "name": "rolling_mean_6",
+                  "metric": "mae_days",
+                  "score": 9.583
+                },
+                {
+                  "name": "rolling_median_6",
+                  "metric": "mae_days",
+                  "score": 9.75
+                },
+                {
+                  "name": "historical_mean",
+                  "metric": "mae_days",
+                  "score": 9.92
+                }
+              ]
+            },
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-047",
+              "supplier": "SOCIETE Tari SUARL [FICTIF]",
+              "documents": 12,
+              "status": "backtested_pilot",
+              "model": "rolling_mean_6",
+              "maeDays": 4.5,
+              "baselineMaeDays": 4.929,
+              "predictedDocumentLagDays": 11.167,
+              "evidenceInvoiceIds": [
+                "SI-00744",
+                "SI-00906",
+                "SI-00886"
+              ],
+              "candidates": [
+                {
+                  "name": "rolling_mean_6",
+                  "metric": "mae_days",
+                  "score": 4.5
+                },
+                {
+                  "name": "rolling_median_6",
+                  "metric": "mae_days",
+                  "score": 4.5
+                },
+                {
+                  "name": "historical_mean",
+                  "metric": "mae_days",
+                  "score": 4.929
+                }
+              ]
+            },
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-053",
+              "supplier": "GROUPE Dika SARL [FICTIF]",
+              "documents": 14,
+              "status": "backtested_pilot",
+              "model": "historical_mean",
+              "maeDays": 5.874,
+              "baselineMaeDays": 5.874,
+              "predictedDocumentLagDays": 12.071,
+              "evidenceInvoiceIds": [
+                "SI-01357",
+                "SI-00513",
+                "SI-00645"
+              ],
+              "candidates": [
+                {
+                  "name": "historical_mean",
+                  "metric": "mae_days",
+                  "score": 5.874
+                },
+                {
+                  "name": "rolling_median_6",
+                  "metric": "mae_days",
+                  "score": 6.125
+                },
+                {
+                  "name": "rolling_mean_6",
+                  "metric": "mae_days",
+                  "score": 6.167
+                }
+              ]
+            }
+          ],
+          "warnings": [
+            "Facture fournisseur ≠ réception physique : OTIF et délais réels non mesurés.",
+            "Calculs historiques limités à l'agence et la période; pas d'achat automatique."
+          ]
+        }
+      },
+      "linkedEvidence": {
+        "source": "synthetic_linked_erp_history",
+        "status": "not_certified",
+        "scope": {
+          "agencies": "*",
+          "from": "2025-01-01",
+          "to": "2026-10-20"
+        },
+        "stock": {
+          "status": "reconciled",
+          "sourceAsOf": "2026-10-20",
+          "evaluatedAt": "2026-10-20",
+          "positions": 7950,
+          "reconciledPositions": 7950,
+          "historicalEligible": 7950,
+          "movementRows": 30000,
+          "inflowUnits": 203623,
+          "outflowUnits": -267022,
+          "mismatches": [],
+          "historicalExamples": [
+            {
+              "agency": "Bizerte",
+              "sku": "01-00001",
+              "openingDate": "2025-01-01",
+              "movementCount": 5,
+              "stockNow": 145,
+              "stockLedgerNow": 145,
+              "historicalAtEnd": 145,
+              "reconciled": true
+            },
+            {
+              "agency": "Bizerte",
+              "sku": "01-00013",
+              "openingDate": "2025-01-01",
+              "movementCount": 9,
+              "stockNow": 137,
+              "stockLedgerNow": 137,
+              "historicalAtEnd": 137,
+              "reconciled": true
+            },
+            {
+              "agency": "Bizerte",
+              "sku": "01-00025",
+              "openingDate": "2025-01-01",
+              "movementCount": 8,
+              "stockNow": 211,
+              "stockLedgerNow": 211,
+              "historicalAtEnd": 211,
+              "reconciled": true
+            }
+          ]
+        },
+        "procurement": {
+          "status": "linked_invoices_not_receipts",
+          "orderLines": 3669,
+          "orders": 1457,
+          "invoiceDocuments": 1677,
+          "incompleteLines": 0,
+          "overInvoicedLines": 0,
+          "supplierExamples": [
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-012",
+              "supplier": "GROUPE Satisa SA [FICTIF]",
+              "documentedOrders": 13,
+              "orderedUnits": 1088,
+              "invoicedUnits": 1088,
+              "documentaryFillPercent": 100,
+              "invoiceIds": [
+                "SI-00024",
+                "SI-00049",
+                "SI-00163"
+              ]
+            },
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-047",
+              "supplier": "SOCIETE Tari SUARL [FICTIF]",
+              "documentedOrders": 12,
+              "orderedUnits": 1170,
+              "invoicedUnits": 1170,
+              "documentaryFillPercent": 100,
+              "invoiceIds": [
+                "SI-00025",
+                "SI-00527",
+                "SI-00744"
+              ]
+            },
+            {
+              "agency": "Tunis Centre",
+              "supplierId": "SUP-069",
+              "supplier": "ETS Diel SARL [FICTIF]",
+              "documentedOrders": 12,
+              "orderedUnits": 953,
+              "invoicedUnits": 953,
+              "documentaryFillPercent": 100,
+              "invoiceIds": [
+                "SI-00118",
+                "SI-00171",
+                "SI-00475"
+              ]
+            }
+          ],
+          "evidenceSample": [
+            {
+              "agency": "Bizerte",
+              "orderId": "PO-01367",
+              "orderLineId": "PO-01367-L1",
+              "sku": "06-00006",
+              "supplierId": "SUP-006",
+              "invoiceIds": [
+                "SI-01528"
+              ]
+            },
+            {
+              "agency": "Bizerte",
+              "orderId": "PO-01367",
+              "orderLineId": "PO-01367-L2",
+              "sku": "06-00225",
+              "supplierId": "SUP-006",
+              "invoiceIds": [
+                "SI-01528"
+              ]
+            },
+            {
+              "agency": "Sfax",
+              "orderId": "PO-00422",
+              "orderLineId": "PO-00422-L1",
+              "sku": "03-00051",
+              "supplierId": "SUP-051",
+              "invoiceIds": [
+                "SI-00474"
+              ]
+            }
+          ]
+        },
+        "customers": {
+          "status": "crm_master_data",
+          "masterProfiles": 500,
+          "profilesWithOpenReceivables": 495,
+          "segments": [
+            {
+              "agency": "Bizerte",
+              "segment": "Administration",
+              "clients": 12,
+              "creditLimitsTnd": 425000,
+              "outstandingTnd": 520535.886
+            },
+            {
+              "agency": "Bizerte",
+              "segment": "Entreprise",
+              "clients": 13,
+              "creditLimitsTnd": 580000,
+              "outstandingTnd": 299401.591
+            },
+            {
+              "agency": "Bizerte",
+              "segment": "PME",
+              "clients": 24,
+              "creditLimitsTnd": 810000,
+              "outstandingTnd": 519106.443
+            },
+            {
+              "agency": "Bizerte",
+              "segment": "Revendeur",
+              "clients": 14,
+              "creditLimitsTnd": 615000,
+              "outstandingTnd": 383800.282
+            },
+            {
+              "agency": "Nabeul",
+              "segment": "Administration",
+              "clients": 7,
+              "creditLimitsTnd": 250000,
+              "outstandingTnd": 350996.913
+            },
+            {
+              "agency": "Nabeul",
+              "segment": "Entreprise",
+              "clients": 10,
+              "creditLimitsTnd": 270000,
+              "outstandingTnd": 288323.586
+            },
+            {
+              "agency": "Nabeul",
+              "segment": "PME",
+              "clients": 14,
+              "creditLimitsTnd": 880000,
+              "outstandingTnd": 515563.422
+            },
+            {
+              "agency": "Nabeul",
+              "segment": "Revendeur",
+              "clients": 10,
+              "creditLimitsTnd": 495000,
+              "outstandingTnd": 373419.672
+            },
+            {
+              "agency": "Sfax",
+              "segment": "Administration",
+              "clients": 25,
+              "creditLimitsTnd": 915000,
+              "outstandingTnd": 654021
+            },
+            {
+              "agency": "Sfax",
+              "segment": "Entreprise",
+              "clients": 28,
+              "creditLimitsTnd": 1060000,
+              "outstandingTnd": 648544.861
+            },
+            {
+              "agency": "Sfax",
+              "segment": "PME",
+              "clients": 62,
+              "creditLimitsTnd": 2325000,
+              "outstandingTnd": 1543495.955
+            },
+            {
+              "agency": "Sfax",
+              "segment": "Revendeur",
+              "clients": 24,
+              "creditLimitsTnd": 840000,
+              "outstandingTnd": 623496.127
+            },
+            {
+              "agency": "Sousse",
+              "segment": "Administration",
+              "clients": 26,
+              "creditLimitsTnd": 700000,
+              "outstandingTnd": 728114.528
+            },
+            {
+              "agency": "Sousse",
+              "segment": "Entreprise",
+              "clients": 20,
+              "creditLimitsTnd": 890000,
+              "outstandingTnd": 528004.841
+            },
+            {
+              "agency": "Sousse",
+              "segment": "PME",
+              "clients": 45,
+              "creditLimitsTnd": 1175000,
+              "outstandingTnd": 1122071.678
+            },
+            {
+              "agency": "Sousse",
+              "segment": "Revendeur",
+              "clients": 11,
+              "creditLimitsTnd": 405000,
+              "outstandingTnd": 336152.412
+            },
+            {
+              "agency": "Tunis Centre",
+              "segment": "Administration",
+              "clients": 25,
+              "creditLimitsTnd": 600000,
+              "outstandingTnd": 878172.215
+            },
+            {
+              "agency": "Tunis Centre",
+              "segment": "Entreprise",
+              "clients": 31,
+              "creditLimitsTnd": 1030000,
+              "outstandingTnd": 1143411.278
+            },
+            {
+              "agency": "Tunis Centre",
+              "segment": "PME",
+              "clients": 73,
+              "creditLimitsTnd": 1745000,
+              "outstandingTnd": 2347065.545
+            },
+            {
+              "agency": "Tunis Centre",
+              "segment": "Revendeur",
+              "clients": 26,
+              "creditLimitsTnd": 755000,
+              "outstandingTnd": 753099.434
+            }
+          ],
+          "warning": "Plafonds de crédit fictifs, sans score bancaire ni preuve de risque contractuel."
+        },
+        "warnings": [
+          "Mouvements de stock du générateur synthétique, y compris réceptions fictives; ne prouvent pas une livraison ERP.",
+          "Stock historique disponible seulement si ouverture et mouvements réconcilient le stock actuel par SKU/agence.",
+          "Quantités facturées fournisseur ≠ quantités livrées; pas de mesure OTIF.",
+          "Plafonds de crédit et segmentation sont des attributs CRM fictifs."
+        ]
+      },
+      "inventory": {
+        "status": "observed_current_snapshot",
+        "periodApplicable": true,
+        "positions": 7950,
+        "positionsWithThreshold": 7950,
+        "belowReorder": 5207,
+        "topBelow": [
+          {
+            "reference": "12-00774",
+            "agency": "Bizerte",
+            "quantity": 0,
+            "reorderPoint": 40
+          },
+          {
+            "reference": "02-01133",
+            "agency": "Sfax",
+            "quantity": 0,
+            "reorderPoint": 40
+          },
+          {
+            "reference": "10-01181",
+            "agency": "Bizerte",
+            "quantity": 0,
+            "reorderPoint": 40
+          }
+        ]
+      },
+      "cash": {
+        "status": "observed_receivables",
+        "asOf": "2026-10-20",
+        "basis": "outstanding_for_invoices_issued_in_selected_period",
+        "outstandingTnd": 14556797.669,
+        "overdueTnd": 12493826.549,
+        "buckets": [
+          {
+            "key": "not_due",
+            "label": "Non échues",
+            "amountTnd": 2062971.12,
+            "documents": 343
+          },
+          {
+            "key": "late_1_30",
+            "label": "1–30 jours",
+            "amountTnd": 1132842.089,
+            "documents": 201
+          },
+          {
+            "key": "late_31_60",
+            "label": "31–60 jours",
+            "amountTnd": 1116441.855,
+            "documents": 194
+          },
+          {
+            "key": "late_61_90",
+            "label": "61–90 jours",
+            "amountTnd": 1154968.631,
+            "documents": 228
+          },
+          {
+            "key": "late_91_plus",
+            "label": "Plus de 90 jours",
+            "amountTnd": 9089573.974,
+            "documents": 1641
+          }
+        ]
+      },
+      "scenarios": {
+        "status": "hypotheses",
+        "basisRevenueTnd": 52701599.202,
+        "options": [
+          {
+            "id": "prudent",
+            "label": "Prudent",
+            "variationPercent": -10,
+            "revenueTnd": 47431439.282,
+            "cashImpactTnd": null,
+            "netMarginTnd": null,
+            "feasible": null
+          },
+          {
+            "id": "central",
+            "label": "Central",
+            "variationPercent": 0,
+            "revenueTnd": 52701599.202,
+            "cashImpactTnd": null,
+            "netMarginTnd": null,
+            "feasible": null
+          },
+          {
+            "id": "ambitious",
+            "label": "Ambitieux",
+            "variationPercent": 15,
+            "revenueTnd": 60606839.082,
+            "cashImpactTnd": null,
+            "netMarginTnd": null,
+            "feasible": null
+          }
+        ],
+        "method": "arithmetic_sensitivity_not_forecast"
+      },
+      "warnings": [
+        "La récence observée n'est pas une probabilité ML de churn.",
+        "Prévision SKU calculée uniquement si quantité et historique vérifiables; aucun chiffre de quantité déduit du CA.",
+        "Prévision CA : tendance linéaire expérimentale, admise seulement si elle bat la meilleure référence naïve ; sinon la référence naïve est affichée et libellée comme telle.",
+        "Stock = position actuelle, non reconstituée pour une période historique.",
+        "Créances = encours arrêté sur factures émises dans la période; pas prévision cash.",
+        "Scénarios = sensibilités arithmétiques, sans marge/CAPEX/cash certifiés."
+      ]
+    }
+  },
+  "agentic": {
+    "status": "available",
+    "executionMode": "read_only",
+    "availableAgents": [
+      "revenue_growth",
+      "financial_strategy",
+      "supply_chain_intelligence",
+      "business_strategy"
     ]
-   },
-   "margin": {
-    "status": "observed",
-    "missingCostRows": 0,
-    "byFamily": [
-     {
-      "family": "Tables",
-      "revenue": 8813432.401,
-      "margin": 1720273.433,
-      "marginPercent": 19.52,
-      "missingCostRows": 0
-     },
-     {
-      "family": "Bureaux",
-      "revenue": 8410948.149,
-      "margin": 1689414.566,
-      "marginPercent": 20.09,
-      "missingCostRows": 0
-     },
-     {
-      "family": "Informatique",
-      "revenue": 7966242.853,
-      "margin": 823108.814,
-      "marginPercent": 10.33,
-      "missingCostRows": 0
-     }
-    ],
-    "months": [
-     {
-      "month": "2025-01",
-      "revenue": 2614620.421,
-      "margin": 490866.493,
-      "marginPercent": 18.77
-     },
-     {
-      "month": "2025-02",
-      "revenue": 2224161.732,
-      "margin": 419117.986,
-      "marginPercent": 18.84
-     },
-     {
-      "month": "2025-03",
-      "revenue": 2630931.967,
-      "margin": 506321.753,
-      "marginPercent": 19.24
-     },
-     {
-      "month": "2025-04",
-      "revenue": 2317593.775,
-      "margin": 447491.301,
-      "marginPercent": 19.31
-     },
-     {
-      "month": "2025-05",
-      "revenue": 2320826.262,
-      "margin": 442947.8,
-      "marginPercent": 19.09
-     },
-     {
-      "month": "2025-06",
-      "revenue": 2485650.029,
-      "margin": 486919.408,
-      "marginPercent": 19.59
-     },
-     {
-      "month": "2025-07",
-      "revenue": 2612550.036,
-      "margin": 499224.05,
-      "marginPercent": 19.11
-     },
-     {
-      "month": "2025-08",
-      "revenue": 2663959.688,
-      "margin": 487367.645,
-      "marginPercent": 18.29
-     },
-     {
-      "month": "2025-09",
-      "revenue": 2426787.846,
-      "margin": 460686.095,
-      "marginPercent": 18.98
-     },
-     {
-      "month": "2025-10",
-      "revenue": 2407281.369,
-      "margin": 449600.176,
-      "marginPercent": 18.68
-     },
-     {
-      "month": "2025-11",
-      "revenue": 2441663.585,
-      "margin": 467480.821,
-      "marginPercent": 19.15
-     },
-     {
-      "month": "2025-12",
-      "revenue": 2319280.834,
-      "margin": 439668.79,
-      "marginPercent": 18.96
-     },
-     {
-      "month": "2026-01",
-      "revenue": 2521252.629,
-      "margin": 495299.228,
-      "marginPercent": 19.64
-     },
-     {
-      "month": "2026-02",
-      "revenue": 2299237.442,
-      "margin": 438042.23,
-      "marginPercent": 19.05
-     },
-     {
-      "month": "2026-03",
-      "revenue": 2367092.056,
-      "margin": 467269.368,
-      "marginPercent": 19.74
-     },
-     {
-      "month": "2026-04",
-      "revenue": 2456034.249,
-      "margin": 472038.352,
-      "marginPercent": 19.22
-     },
-     {
-      "month": "2026-05",
-      "revenue": 2377447.914,
-      "margin": 449029.685,
-      "marginPercent": 18.89
-     },
-     {
-      "month": "2026-06",
-      "revenue": 2446871.712,
-      "margin": 457570.214,
-      "marginPercent": 18.7
-     },
-     {
-      "month": "2026-07",
-      "revenue": 2487773.121,
-      "margin": 469343.521,
-      "marginPercent": 18.87
-     },
-     {
-      "month": "2026-08",
-      "revenue": 2363535.296,
-      "margin": 455772.672,
-      "marginPercent": 19.28
-     },
-     {
-      "month": "2026-09",
-      "revenue": 2453910.151,
-      "margin": 472599.66,
-      "marginPercent": 19.26
-     },
-     {
-      "month": "2026-10",
-      "revenue": 1463137.088,
-      "margin": 282780.625,
-      "marginPercent": 19.33
-     }
-    ]
-   },
-   "stock": {
-    "status": "observed_current_snapshot",
-    "asOf": "2026-10-20",
-    "positions": 7950,
-    "totalValue": 105129200.631,
-    "belowReorder": 5207,
-    "topByValue": [
-     {
-      "reference": "06-00030",
-      "product": "Onduleur Nomosa Max",
-      "agency": "Tunis Centre",
-      "quantity": 460,
-      "reorderPoint": 10,
-      "unitCost": 2138.459,
-      "value": 983691.14,
-      "belowReorder": false
-     },
-     {
-      "reference": "04-00485",
-      "product": "Table modulaire Venoti Plus",
-      "agency": "Tunis Centre",
-      "quantity": 369,
-      "reorderPoint": 29,
-      "unitCost": 2103.976,
-      "value": 776367.144,
-      "belowReorder": false
-     },
-     {
-      "reference": "06-00018",
-      "product": "Portable Ansamo Max",
-      "agency": "Sousse",
-      "quantity": 329,
-      "reorderPoint": 24,
-      "unitCost": 2200.655,
-      "value": 724015.495,
-      "belowReorder": false
-     }
-    ],
-    "toReorder": [
-     {
-      "reference": "02-01133",
-      "product": "Fauteuil Orta Lite",
-      "agency": "Sfax",
-      "quantity": 0,
-      "reorderPoint": 40,
-      "unitCost": 783.981,
-      "value": 0,
-      "belowReorder": true
-     },
-     {
-      "reference": "04-01665",
-      "product": "Table réunion Dira Eco",
-      "agency": "Sfax",
-      "quantity": 0,
-      "reorderPoint": 40,
-      "unitCost": 1383.493,
-      "value": 0,
-      "belowReorder": true
-     },
-     {
-      "reference": "10-01181",
-      "product": "Serrure Veordi Lite",
-      "agency": "Bizerte",
-      "quantity": 0,
-      "reorderPoint": 40,
-      "unitCost": 7.016,
-      "value": 0,
-      "belowReorder": true
-     }
-    ]
-   },
-   "receivables": {
-    "status": "observed",
-    "asOf": "2026-10-20",
-    "outstanding": 14556797.669,
-    "overdue": 12493826.549,
-    "documents": 2607,
-    "buckets": [
-     {
-      "key": "not_due",
-      "label": "Non échues",
-      "amount": 2062971.12,
-      "documents": 343
-     },
-     {
-      "key": "late_1_30",
-      "label": "1–30 jours",
-      "amount": 1132842.089,
-      "documents": 201
-     },
-     {
-      "key": "late_31_60",
-      "label": "31–60 jours",
-      "amount": 1116441.855,
-      "documents": 194
-     },
-     {
-      "key": "late_61_90",
-      "label": "61–90 jours",
-      "amount": 1154968.631,
-      "documents": 228
-     },
-     {
-      "key": "late_91_plus",
-      "label": "Plus de 90 jours",
-      "amount": 9089573.974,
-      "documents": 1641
-     }
-    ],
-    "topDebtors": [
-     {
-      "id": "CUS-0178",
-      "name": "CABINET Mozo SUARL [FICTIF]",
-      "outstanding": 111467.433,
-      "overdue": 87048.722,
-      "documents": 7,
-      "daysOverdue": 438
-     },
-     {
-      "id": "CUS-0368",
-      "name": "CLINIQUE Tino SUARL [FICTIF]",
-      "outstanding": 108294.011,
-      "overdue": 79042.996,
-      "documents": 12,
-      "daysOverdue": 536
-     },
-     {
-      "id": "CUS-0192",
-      "name": "CABINET Kameel SUARL [FICTIF]",
-      "outstanding": 106532.471,
-      "overdue": 106532.471,
-      "documents": 11,
-      "daysOverdue": 524
-     }
-    ]
-   },
-   "cash": {
-    "status": "observed",
-    "total": 47504396.341,
-    "count": 8525,
-    "months": [
-     {
-      "month": "2025-01",
-      "amount": 505585.658,
-      "count": 77
-     },
-     {
-      "month": "2025-02",
-      "amount": 1196080.898,
-      "count": 206
-     },
-     {
-      "month": "2025-03",
-      "amount": 1884267.569,
-      "count": 303
-     },
-     {
-      "month": "2025-04",
-      "amount": 1982785.161,
-      "count": 367
-     },
-     {
-      "month": "2025-05",
-      "amount": 2439070.379,
-      "count": 427
-     },
-     {
-      "month": "2025-06",
-      "amount": 2288691.708,
-      "count": 409
-     },
-     {
-      "month": "2025-07",
-      "amount": 2328350.37,
-      "count": 433
-     },
-     {
-      "month": "2025-08",
-      "amount": 2650113.961,
-      "count": 456
-     },
-     {
-      "month": "2025-09",
-      "amount": 2655591.776,
-      "count": 445
-     },
-     {
-      "month": "2025-10",
-      "amount": 2323196.254,
-      "count": 428
-     },
-     {
-      "month": "2025-11",
-      "amount": 2315680.064,
-      "count": 449
-     },
-     {
-      "month": "2025-12",
-      "amount": 2593503.957,
-      "count": 427
-     },
-     {
-      "month": "2026-01",
-      "amount": 2331429.404,
-      "count": 433
-     },
-     {
-      "month": "2026-02",
-      "amount": 2201646.921,
-      "count": 378
-     },
-     {
-      "month": "2026-03",
-      "amount": 2304863.614,
-      "count": 421
-     },
-     {
-      "month": "2026-04",
-      "amount": 2372745.974,
-      "count": 411
-     },
-     {
-      "month": "2026-05",
-      "amount": 2501990.837,
-      "count": 429
-     },
-     {
-      "month": "2026-06",
-      "amount": 1986070.382,
-      "count": 355
-     },
-     {
-      "month": "2026-07",
-      "amount": 1952111.516,
-      "count": 379
-     },
-     {
-      "month": "2026-08",
-      "amount": 2003857.028,
-      "count": 366
-     },
-     {
-      "month": "2026-09",
-      "amount": 2006223.473,
-      "count": 398
-     },
-     {
-      "month": "2026-10",
-      "amount": 2680539.437,
-      "count": 528
-     }
-    ]
-   },
-   "debtPortfolio": {
-    "status": "observed_current_snapshot",
-    "asOf": "2026-10-20",
-    "outstanding": 14556797.669,
-    "overdue": 12493826.549,
-    "overduePercent": 85.83,
-    "weightedOverdueDays": 251.19,
-    "documents": 2607,
-    "customerCount": 495,
-    "buckets": [
-     {
-      "key": "not_due",
-      "label": "Non échues",
-      "amount": 2062971.12,
-      "documents": 343
-     },
-     {
-      "key": "late_1_30",
-      "label": "1–30 jours",
-      "amount": 1132842.089,
-      "documents": 201
-     },
-     {
-      "key": "late_31_60",
-      "label": "31–60 jours",
-      "amount": 1116441.855,
-      "documents": 194
-     },
-     {
-      "key": "late_61_90",
-      "label": "61–90 jours",
-      "amount": 1154968.631,
-      "documents": 228
-     },
-     {
-      "key": "late_91_plus",
-      "label": "Plus de 90 jours",
-      "amount": 9089573.974,
-      "documents": 1641
-     }
-    ],
-    "topDebtors": [
-     {
-      "id": "CUS-0192",
-      "agency": "Tunis Centre",
-      "name": "CABINET Kameel SUARL [FICTIF]",
-      "outstanding": 106532.471,
-      "overdue": 106532.471,
-      "documents": 11,
-      "daysOverdue": 524
-     },
-     {
-      "id": "CUS-0405",
-      "agency": "Nabeul",
-      "name": "STE Bave SARL [FICTIF]",
-      "outstanding": 94339.321,
-      "overdue": 94339.321,
-      "documents": 10,
-      "daysOverdue": 569
-     },
-     {
-      "id": "CUS-0469",
-      "agency": "Nabeul",
-      "name": "ETS Luvesa SARL [FICTIF]",
-      "outstanding": 89842.648,
-      "overdue": 88723.677,
-      "documents": 11,
-      "daysOverdue": 566
-     }
-    ]
-   },
-   "purchases": {
-    "status": "observed",
-    "invoiceAmount": 51752162.903,
-    "invoiceCount": 1677,
-    "supplierCount": 100,
-    "averageInvoice": 30859.966,
-    "averageOrderToInvoiceDays": 12.61,
-    "orderCount": 1457,
-    "months": [
-     {
-      "month": "2025-01",
-      "amount": 1357820.583,
-      "documents": 45
-     },
-     {
-      "month": "2025-02",
-      "amount": 1786684.173,
-      "documents": 79
-     },
-     {
-      "month": "2025-03",
-      "amount": 2808536.005,
-      "documents": 94
-     },
-     {
-      "month": "2025-04",
-      "amount": 2686132.682,
-      "documents": 80
-     },
-     {
-      "month": "2025-05",
-      "amount": 1574878.045,
-      "documents": 66
-     },
-     {
-      "month": "2025-06",
-      "amount": 1398118.952,
-      "documents": 63
-     },
-     {
-      "month": "2025-07",
-      "amount": 2219707.992,
-      "documents": 65
-     },
-     {
-      "month": "2025-08",
-      "amount": 2283530.421,
-      "documents": 67
-     },
-     {
-      "month": "2025-09",
-      "amount": 2309092.553,
-      "documents": 92
-     },
-     {
-      "month": "2025-10",
-      "amount": 2623795.488,
-      "documents": 74
-     },
-     {
-      "month": "2025-11",
-      "amount": 1854435.024,
-      "documents": 91
-     },
-     {
-      "month": "2025-12",
-      "amount": 2961218.074,
-      "documents": 77
-     },
-     {
-      "month": "2026-01",
-      "amount": 3097156.155,
-      "documents": 90
-     },
-     {
-      "month": "2026-02",
-      "amount": 2239160.235,
-      "documents": 70
-     },
-     {
-      "month": "2026-03",
-      "amount": 1763721.083,
-      "documents": 82
-     },
-     {
-      "month": "2026-04",
-      "amount": 3352200.532,
-      "documents": 86
-     },
-     {
-      "month": "2026-05",
-      "amount": 2625246.672,
-      "documents": 74
-     },
-     {
-      "month": "2026-06",
-      "amount": 3557812.883,
-      "documents": 79
-     },
-     {
-      "month": "2026-07",
-      "amount": 2677780.474,
-      "documents": 90
-     },
-     {
-      "month": "2026-08",
-      "amount": 2746769.653,
-      "documents": 84
-     },
-     {
-      "month": "2026-09",
-      "amount": 2982457.753,
-      "documents": 92
-     },
-     {
-      "month": "2026-10",
-      "amount": 845907.471,
-      "documents": 37
-     }
-    ],
-    "topSuppliers": [
-     {
-      "id": "SUP-030",
-      "label": "GROUPE Tibari SA [FICTIF]",
-      "amount": 3867844.871,
-      "documents": 27,
-      "sharePercent": 7.47,
-      "averageOrderToInvoiceDays": 11.07
-     },
-     {
-      "id": "SUP-018",
-      "label": "STE Nofa SUARL [FICTIF]",
-      "amount": 2966579.112,
-      "documents": 20,
-      "sharePercent": 5.73,
-      "averageOrderToInvoiceDays": 11.15
-     },
-     {
-      "id": "SUP-090",
-      "label": "SOCIETE Saraan SARL [FICTIF]",
-      "amount": 2846659.398,
-      "documents": 22,
-      "sharePercent": 5.5,
-      "averageOrderToInvoiceDays": 13.27
-     }
-    ]
-   }
   },
   "warnings": [
-   "Analyse descriptive déterministe, pas de modèle ML ni de prédiction validée."
+    "DEMONSTRATION : donnees entierement fictives. Aucune connexion, lecture ou ecriture ERP.",
+    "Analyses Data Science sur dataset commun; modèle CA expérimental et non certifié."
   ]
- },
- "contractVersion": "1.0",
- "snapshotId": "6f519c7680e74b5cb3bc7380",
- "generatedAt": "2026-12-27T18:36:35.678Z",
- "scope": "*",
- "snapshot": {
-  "asOf": "2026-10-20",
-  "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
-  "sourceKind": "sandbox",
-  "isSynthetic": true,
-  "storage": "postgres",
-  "revision": 1
- },
- "bi": {
-  "status": "available",
-  "data": {
-   "revenue": 52701599.202,
-   "cost": 42644161.329,
-   "grossMargin": 10057437.873,
-   "grossMarginPercent": 19.08374323604648,
-   "receivables": 14556797.669,
-   "overdue": 12493826.549,
-   "inventoryValue": 105129200.631,
-   "recordCount": 9792,
-   "missingCostRecords": 0,
-   "marginCoverage": "complete",
-   "filters": {
-    "agencies": "*",
-    "from": "2025-01-01",
-    "to": "2026-10-20"
-   },
-   "metadata": {
-    "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
-    "asOf": "2026-10-20",
-    "lastUpdated": "2026-12-27T17:34:05.418Z",
-    "currency": "TND",
-    "adapter": "test",
-    "snapshotRevision": 1
-   }
-  }
- },
- "dataScience": {
-  "status": "available",
-  "modelServingVerified": false,
-  "predictions": [],
-  "analysis": {
-   "decisionIntelligence": {
-    "version": "ds-decision-intelligence-v1",
-    "mode": "human_review_read_only",
-    "asOf": "2026-10-20",
-    "referenceDate": "2026-10-20",
-    "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
-    "stock": {
-     "status": "available",
-     "positions": 7950,
-     "evaluated": 7950,
-     "excluded": 0,
-     "belowThreshold": 5207,
-     "dormantCandidates": 4671,
-     "surplusValueTnd": 70318532.255,
-     "transferCount": 841,
-     "rows": [
-      {
-       "agency": "Tunis Centre",
-       "reference": "08-01676",
-       "product": "Désinfectant Bazota Max",
-       "quantity": 1,
-       "threshold": 40,
-       "shortage": 39,
-       "surplus": 0,
-       "unitCostTnd": 40.404,
-       "observedDailySales": 0,
-       "coverageDays": null,
-       "lastSale": "2026-06-28",
-       "dormantCandidate": true,
-       "proposedTransfer": 0,
-       "remainingGap": 39,
-       "surplusValueTnd": 0,
-       "action": "Vérifier besoin au seuil"
-      },
-      {
-       "agency": "Bizerte",
-       "reference": "10-01326",
-       "product": "Visserie Katazo Eco",
-       "quantity": 1,
-       "threshold": 40,
-       "shortage": 39,
-       "surplus": 0,
-       "unitCostTnd": 64.544,
-       "observedDailySales": 0,
-       "coverageDays": null,
-       "lastSale": "2026-02-24",
-       "dormantCandidate": true,
-       "proposedTransfer": 0,
-       "remainingGap": 39,
-       "surplusValueTnd": 0,
-       "action": "Vérifier besoin au seuil"
-      },
-      {
-       "agency": "Sousse",
-       "reference": "11-00269",
-       "product": "Adhésif Orka S",
-       "quantity": 1,
-       "threshold": 40,
-       "shortage": 39,
-       "surplus": 0,
-       "unitCostTnd": 37.93,
-       "observedDailySales": 0,
-       "coverageDays": null,
-       "lastSale": "2025-06-14",
-       "dormantCandidate": true,
-       "proposedTransfer": 0,
-       "remainingGap": 39,
-       "surplusValueTnd": 0,
-       "action": "Vérifier besoin au seuil"
-      }
-     ],
-     "transfers": [
-      {
-       "reference": "12-00414",
-       "product": "Manuel Kakati XL",
-       "fromAgency": "Tunis Centre",
-       "toAgency": "Nabeul",
-       "quantity": 39,
-       "status": "review_required"
-      },
-      {
-       "reference": "08-00461",
-       "product": "Essuie-mains Motaan XL",
-       "fromAgency": "Sousse",
-       "toAgency": "Sfax",
-       "quantity": 39,
-       "status": "review_required"
-      },
-      {
-       "reference": "01-00324",
-       "product": "Bureau Fano Plus",
-       "fromAgency": "Tunis Centre",
-       "toAgency": "Bizerte",
-       "quantity": 37,
-       "status": "review_required"
-      }
-     ],
-     "note": "Besoin = écart au seuil, non quantité optimale. Taux de ventes brut observé sur 90 jours, pas demande latente. Transferts à valider (réservations, unités, transport, réceptions et délais non prouvés). Aucune écriture ERP."
-    },
-    "cash": {
-     "status": "available",
-     "documents": 2607,
-     "excluded": 0,
-     "overdueTnd": 12493826.549,
-     "outstandingTnd": 14556797.669,
-     "due": [
-      {
-       "label": "Échues",
-       "amountTnd": 12493826.549
-      },
-      {
-       "label": "0–30 jours",
-       "amountTnd": 1227946.849
-      },
-      {
-       "label": "31–60 jours",
-       "amountTnd": 596818.117
-      },
-      {
-       "label": "61–90 jours",
-       "amountTnd": 238206.154
-      },
-      {
-       "label": "Après 90 jours",
-       "amountTnd": 0
-      }
-     ],
-     "rows": [
-      {
-       "agency": "Sousse",
-       "invoiceId": "FV-2501-00004",
-       "customerId": "CUS-0264",
-       "customer": "LYCEE Tata SARL [FICTIF]",
-       "dueDate": "2025-01-01",
-       "outstandingTnd": 10780.619,
-       "daysOverdue": 657,
-       "daysUntilDue": 0,
-       "priority": "critical",
-       "action": "Vérifier règlement puis préparer relance"
-      },
-      {
-       "agency": "Nabeul",
-       "invoiceId": "FV-2501-00029",
-       "customerId": "CUS-0168",
-       "customer": "ETS Kaluzo SARL [FICTIF]",
-       "dueDate": "2025-01-02",
-       "outstandingTnd": 6058.395,
-       "daysOverdue": 656,
-       "daysUntilDue": 0,
-       "priority": "critical",
-       "action": "Vérifier règlement puis préparer relance"
-      },
-      {
-       "agency": "Tunis Centre",
-       "invoiceId": "FV-2501-00046",
-       "customerId": "CUS-0187",
-       "customer": "STE Ranosa SARL [FICTIF]",
-       "dueDate": "2025-01-04",
-       "outstandingTnd": 2915.42,
-       "daysOverdue": 654,
-       "daysUntilDue": 0,
-       "priority": "critical",
-       "action": "Vérifier règlement puis préparer relance"
-      }
-     ],
-     "note": "Portefeuille arrêté, limité aux factures émises dans la période. Échéancier contractuel, pas prédiction bancaire. Priorité descriptive par ancienneté puis montant."
-    },
-    "customers": {
-     "status": "available",
-     "customers": 500,
-     "missingIdentityRows": 0,
-     "segments": [
-      {
-       "segment": "a_fideliser",
-       "clients": 31,
-       "revenueTnd": 4524510.299
-      },
-      {
-       "segment": "a_surveiller",
-       "clients": 142,
-       "revenueTnd": 12589006.128
-      },
-      {
-       "segment": "actif",
-       "clients": 200,
-       "revenueTnd": 18701244.767
-      },
-      {
-       "segment": "fideles_a_valeur",
-       "clients": 88,
-       "revenueTnd": 13411578.431
-      },
-      {
-       "segment": "inactif",
-       "clients": 31,
-       "revenueTnd": 2298964.619
-      },
-      {
-       "segment": "prioritaire_a_reactiver",
-       "clients": 8,
-       "revenueTnd": 1176294.958
-      }
-     ],
-     "rows": [
-      {
-       "agency": "Sousse",
-       "customerId": "CUS-0463",
-       "customer": "GROUPE Metian [FICTIF]",
-       "lastPurchase": "2026-04-11",
-       "recencyDays": 192,
-       "frequency": 21,
-       "netRevenueTnd": 141396.06,
-       "segment": "prioritaire_a_reactiver",
-       "action": "Préparer réactivation"
-      },
-      {
-       "agency": "Sfax",
-       "customerId": "CUS-0391",
-       "customer": "CABINET Tizodi SUARL [FICTIF]",
-       "lastPurchase": "2026-06-05",
-       "recencyDays": 137,
-       "frequency": 19,
-       "netRevenueTnd": 153538.422,
-       "segment": "prioritaire_a_reactiver",
-       "action": "Préparer réactivation"
-      },
-      {
-       "agency": "Sfax",
-       "customerId": "CUS-0232",
-       "customer": "LYCEE Tave [FICTIF]",
-       "lastPurchase": "2026-06-30",
-       "recencyDays": 112,
-       "frequency": 19,
-       "netRevenueTnd": 136149.91,
-       "segment": "prioritaire_a_reactiver",
-       "action": "Préparer réactivation"
-      }
-     ],
-     "note": "RFM descriptif : récence à fin de période, fréquence = factures positives distinctes, montant net après avoirs ; valeur haute = quartile supérieur par agence. Pas une probabilité de churn ni une valeur vie client."
-    },
-    "affinity": {
-     "status": "available",
-     "baskets": 9492,
-     "excludedBaskets": 0,
-     "missingProductRows": 0,
-     "rules": 4,
-     "rows": [
-      {
-       "agency": "Tunis Centre",
-       "a": "PRD-00775",
-       "b": "PRD-01559",
-       "nameA": "Onduleur Noan Eco",
-       "nameB": "Guide Dian Lite",
-       "count": 3,
-       "baskets": 3323,
-       "support": 0.001,
-       "confidenceAB": 0.429,
-       "confidenceBA": 0.017,
-       "lift": 8.185
-      },
-      {
-       "agency": "Tunis Centre",
-       "a": "PRD-01320",
-       "b": "PRD-01559",
-       "nameA": "Toner Tanome Lite",
-       "nameB": "Guide Dian Lite",
-       "count": 3,
-       "baskets": 3323,
-       "support": 0.001,
-       "confidenceAB": 0.231,
-       "confidenceBA": 0.017,
-       "lift": 4.407
-      },
-      {
-       "agency": "Tunis Centre",
-       "a": "PRD-00927",
-       "b": "PRD-01559",
-       "nameA": "Table haute Mora Max",
-       "nameB": "Guide Dian Lite",
-       "count": 3,
-       "baskets": 3323,
-       "support": 0.001,
-       "confidenceAB": 0.136,
-       "confidenceBA": 0.017,
-       "lift": 2.604
-      },
-      {
-       "agency": "Tunis Centre",
-       "a": "PRD-00297",
-       "b": "PRD-01559",
-       "nameA": "Film étirable Tikaan Eco",
-       "nameB": "Guide Dian Lite",
-       "count": 3,
-       "baskets": 3323,
-       "support": 0.001,
-       "confidenceAB": 0.103,
-       "confidenceBA": 0.017,
-       "lift": 1.976
-      }
-     ],
-     "note": "Associations descriptives par facture et agence (≥10 paniers, ≥3 co-occurrences, lift >1). Ne prouvent ni causalité ni achat futur. Vérifier stock et marge avant proposition."
-    },
-    "profitability": {
-     "status": "available",
-     "groups": 7122,
-     "fullyCosted": 7122,
-     "excluded": 0,
-     "negativeMarginGroups": 9,
-     "clients": [
-      {
-       "agency": "Sfax",
-       "id": "CUS-0002",
-       "label": "CLINIQUE Tazofa SUARL [FICTIF]",
-       "dimension": "client",
-       "revenueTnd": 29349.131,
-       "coveragePercent": 100,
-       "grossMarginTnd": 4732.652,
-       "marginPercent": 16.125,
-       "marginAtPlus3PercentTnd": 5613.126
-      },
-      {
-       "agency": "Sfax",
-       "id": "CUS-0020",
-       "label": "ETS Tafazo SA [FICTIF]",
-       "dimension": "client",
-       "revenueTnd": 53835.314,
-       "coveragePercent": 100,
-       "grossMarginTnd": 5931.35,
-       "marginPercent": 11.018,
-       "marginAtPlus3PercentTnd": 7546.409
-      },
-      {
-       "agency": "Sousse",
-       "id": "CUS-0244",
-       "label": "LYCEE Tizo [FICTIF]",
-       "dimension": "client",
-       "revenueTnd": 44495.682,
-       "coveragePercent": 100,
-       "grossMarginTnd": 6104.396,
-       "marginPercent": 13.719,
-       "marginAtPlus3PercentTnd": 7439.266
-      }
-     ],
-     "products": [
-      {
-       "agency": "Tunis Centre",
-       "id": "PRD-00587",
-       "label": "Portable Kaorri Max",
-       "dimension": "product",
-       "revenueTnd": 9721.765,
-       "coveragePercent": 100,
-       "grossMarginTnd": -553.565,
-       "marginPercent": -5.694,
-       "marginAtPlus3PercentTnd": -261.912
-      },
-      {
-       "agency": "Bizerte",
-       "id": "PRD-00981",
-       "label": "Onduleur Tira Lite",
-       "dimension": "product",
-       "revenueTnd": 4715.696,
-       "coveragePercent": 100,
-       "grossMarginTnd": -181.924,
-       "marginPercent": -3.858,
-       "marginAtPlus3PercentTnd": -40.453
-      },
-      {
-       "agency": "Bizerte",
-       "id": "PRD-00587",
-       "label": "Portable Kaorri Max",
-       "dimension": "product",
-       "revenueTnd": 3352.333,
-       "coveragePercent": 100,
-       "grossMarginTnd": -72.777,
-       "marginPercent": -2.171,
-       "marginAtPlus3PercentTnd": 27.793
-      }
-     ],
-     "note": "Marge brute, uniquement groupes à coûts exhaustifs. Sensibilité +3 % sur CA net à volume et coût constants : simulation arithmétique, pas optimisation prix ni prévision de comportement."
-    },
-    "suppliers": {
-     "status": "available",
-     "suppliers": 439,
-     "comparableArticles": 0,
-     "rows": [
-      {
-       "agency": "Sousse",
-       "supplierId": "SUP-018",
-       "supplier": "STE Nofa SUARL [FICTIF]",
-       "documentCount": 9,
-       "amountTnd": 1513956.294,
-       "meanDocumentLagDays": 12.111,
-       "duplicates": 0
-      },
-      {
-       "agency": "Sfax",
-       "supplierId": "SUP-030",
-       "supplier": "GROUPE Tibari SA [FICTIF]",
-       "documentCount": 9,
-       "amountTnd": 1310494.468,
-       "meanDocumentLagDays": 10.222,
-       "duplicates": 0
-      },
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-030",
-       "supplier": "GROUPE Tibari SA [FICTIF]",
-       "documentCount": 9,
-       "amountTnd": 1212884.895,
-       "meanDocumentLagDays": 11,
-       "duplicates": 0
-      }
-     ],
-     "prices": [],
-     "note": "Délais commande → facture fournisseur, pas livraison ni OTIF. Prix unitaires documentaires par SKU et agence, références à vérifier (unité, date, conditions, disponibilité) avant tout arbitrage."
-    },
-    "limitations": [
-     "Les listes sont limitées à 100 éléments par vue ; les compteurs portent sur toutes les données admissibles.",
-     "Aucun modèle homologué ni écriture ERP. Une décision est une proposition humaine à valider.",
-     "Production, impact causal, trésorerie bancaire, délais de livraison et prix optimaux exigent des données supplémentaires."
-    ]
-   },
-   "decisionForecasts": {
-    "version": "ds-decision-forecast-v1",
-    "verifiedProduction": false,
-    "evaluated": 72,
-    "admitted": 52,
-    "rows": [
-     {
-      "kind": "collections",
-      "dimension": "agency",
-      "label": "Bizerte",
-      "agency": "Bizerte",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 4,
-      "model": "seasonal_12",
-      "wape": 0.195,
-      "baselineWape": 0.371,
-      "bias": 0.171,
-      "status": "backtested_pilot",
-      "reason": "Test chronologique walk-forward sur quatre mois clos ; la bande représente ± erreur moyenne absolue, non un intervalle probabiliste.",
-      "predictions": [
-       {
-        "month": "2026-10",
-        "amountTnd": 178027.146,
-        "lowerTnd": 125011.753,
-        "upperTnd": 231042.539
-       },
-       {
-        "month": "2026-11",
-        "amountTnd": 254995.754,
-        "lowerTnd": 201980.361,
-        "upperTnd": 308011.147
-       },
-       {
-        "month": "2026-12",
-        "amountTnd": 359058.614,
-        "lowerTnd": 306043.221,
-        "upperTnd": 412074.008
-       }
-      ]
-     },
-     {
-      "kind": "collections",
-      "dimension": "agency",
-      "label": "Nabeul",
-      "agency": "Nabeul",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 4,
-      "model": "seasonal_12",
-      "wape": 0.186,
-      "baselineWape": 0.426,
-      "bias": -0.059,
-      "status": "backtested_pilot",
-      "reason": "Test chronologique walk-forward sur quatre mois clos ; la bande représente ± erreur moyenne absolue, non un intervalle probabiliste.",
-      "predictions": [
-       {
-        "month": "2026-10",
-        "amountTnd": 179082.742,
-        "lowerTnd": 133500.512,
-        "upperTnd": 224664.972
-       },
-       {
-        "month": "2026-11",
-        "amountTnd": 170952.208,
-        "lowerTnd": 125369.978,
-        "upperTnd": 216534.438
-       },
-       {
-        "month": "2026-12",
-        "amountTnd": 287611.665,
-        "lowerTnd": 242029.435,
-        "upperTnd": 333193.895
-       }
-      ]
-     },
-     {
-      "kind": "sales",
-      "dimension": "family",
-      "label": "Bureaux",
-      "agency": "Sousse",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 4,
-      "model": "seasonal_12",
-      "wape": 0.573,
-      "baselineWape": 0.88,
-      "bias": 0.209,
-      "status": "rejected_backtest",
-      "reason": "Erreur WAPE >35 % ou biais absolu >30 % ; prédiction non publiée.",
-      "predictions": []
-     },
-     {
-      "kind": "sales",
-      "dimension": "family",
-      "label": "Bureaux",
-      "agency": "Nabeul",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 4,
-      "model": "seasonal_12",
-      "wape": 0.471,
-      "baselineWape": 0.958,
-      "bias": -0.253,
-      "status": "rejected_backtest",
-      "reason": "Erreur WAPE >35 % ou biais absolu >30 % ; prédiction non publiée.",
-      "predictions": []
-     },
-     {
-      "kind": "sales",
-      "dimension": "family",
-      "label": "Papeterie",
-      "agency": "Nabeul",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 0,
-      "model": null,
-      "wape": null,
-      "baselineWape": null,
-      "bias": null,
-      "status": "insufficient_history",
-      "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis.",
-      "predictions": []
-     },
-     {
-      "kind": "sales",
-      "dimension": "family",
-      "label": "Quincaillerie",
-      "agency": "Nabeul",
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 0,
-      "model": null,
-      "wape": null,
-      "baselineWape": null,
-      "bias": null,
-      "status": "insufficient_history",
-      "reason": "Minimum 10 mois clos et 80 % de mois observés ; historique net non négatif requis.",
-      "predictions": []
-     },
-     {
-      "kind": "collections",
-      "dimension": "total",
-      "label": "Toutes agences autorisées",
-      "agency": null,
-      "trainingMonths": 21,
-      "observedMonths": 21,
-      "holdoutMonths": 4,
-      "model": "last_month",
-      "wape": 0.076,
-      "baselineWape": 0.076,
-      "bias": 0.062,
-      "status": "backtested_pilot",
-      "reason": "Test chronologique walk-forward sur quatre mois clos ; la bande représente ± erreur moyenne absolue, non un intervalle probabiliste.",
-      "predictions": [
-       {
-        "month": "2026-10",
-        "amountTnd": 2006223.473,
-        "lowerTnd": 1855225.654,
-        "upperTnd": 2157221.293
-       },
-       {
-        "month": "2026-11",
-        "amountTnd": 2006223.473,
-        "lowerTnd": 1855225.654,
-        "upperTnd": 2157221.293
-       },
-       {
-        "month": "2026-12",
-        "amountTnd": 2006223.473,
-        "lowerTnd": 1855225.654,
-        "upperTnd": 2157221.293
-       }
-      ]
-     }
-    ],
-    "note": "Ventes HT et paiements documentaires, fenêtres et agences autorisées, jusqu’à 3 mois ; pas de trésorerie bancaire ni de demande latente. Les modèles sont pilotes ; données complètes et validation métier indispensables."
-   },
-   "version": "ds-scoped-v1",
-   "mode": "governed_read_only",
-   "source": "Bac à sable ERP synthétique (SQLite) — données fictives",
-   "asOf": "2026-10-20",
-   "referenceDate": "2026-10-20",
-   "portfolio": {
-    "status": "observed",
-    "customers": 500,
-    "inactive90": 39,
-    "watch30to89": 169,
-    "recent0to29": 292,
-    "scoring": "observed_recency_not_churn_probability",
-    "top": [
-     {
-      "customerId": "CUS-0371",
-      "name": "GROUPE Diba SUARL [FICTIF]",
-      "revenueTnd": 236582.541,
-      "documents": 27,
-      "daysSinceLastPurchase": 10,
-      "segment": "recent_0_29"
-     },
-     {
-      "customerId": "CUS-0178",
-      "name": "CABINET Mozo SUARL [FICTIF]",
-      "revenueTnd": 217530.291,
-      "documents": 19,
-      "daysSinceLastPurchase": 70,
-      "segment": "watch_30_89"
-     },
-     {
-      "customerId": "CUS-0491",
-      "name": "CLINIQUE Timolu [FICTIF]",
-      "revenueTnd": 213797.343,
-      "documents": 31,
-      "daysSinceLastPurchase": 0,
-      "segment": "recent_0_29"
-     }
-    ]
-   },
-   "trend": {
-    "months": [
-     {
-      "month": "2025-01",
-      "revenue": 2614620.421,
-      "documents": 449,
-      "customers": 309,
-      "closed": true
-     },
-     {
-      "month": "2025-02",
-      "revenue": 2224161.732,
-      "documents": 411,
-      "customers": 275,
-      "closed": true
-     },
-     {
-      "month": "2025-03",
-      "revenue": 2630931.967,
-      "documents": 462,
-      "customers": 300,
-      "closed": true
-     },
-     {
-      "month": "2025-04",
-      "revenue": 2317593.775,
-      "documents": 457,
-      "customers": 296,
-      "closed": true
-     },
-     {
-      "month": "2025-05",
-      "revenue": 2320826.262,
-      "documents": 422,
-      "customers": 286,
-      "closed": true
-     },
-     {
-      "month": "2025-06",
-      "revenue": 2485650.029,
-      "documents": 470,
-      "customers": 296,
-      "closed": true
-     },
-     {
-      "month": "2025-07",
-      "revenue": 2612550.036,
-      "documents": 477,
-      "customers": 316,
-      "closed": true
-     },
-     {
-      "month": "2025-08",
-      "revenue": 2663959.688,
-      "documents": 486,
-      "customers": 304,
-      "closed": true
-     },
-     {
-      "month": "2025-09",
-      "revenue": 2426787.846,
-      "documents": 423,
-      "customers": 272,
-      "closed": true
-     },
-     {
-      "month": "2025-10",
-      "revenue": 2407281.369,
-      "documents": 463,
-      "customers": 297,
-      "closed": true
-     },
-     {
-      "month": "2025-11",
-      "revenue": 2441663.585,
-      "documents": 445,
-      "customers": 291,
-      "closed": true
-     },
-     {
-      "month": "2025-12",
-      "revenue": 2319280.834,
-      "documents": 436,
-      "customers": 287,
-      "closed": true
-     },
-     {
-      "month": "2026-01",
-      "revenue": 2521252.629,
-      "documents": 474,
-      "customers": 295,
-      "closed": true
-     },
-     {
-      "month": "2026-02",
-      "revenue": 2299237.442,
-      "documents": 414,
-      "customers": 267,
-      "closed": true
-     },
-     {
-      "month": "2026-03",
-      "revenue": 2367092.056,
-      "documents": 468,
-      "customers": 301,
-      "closed": true
-     },
-     {
-      "month": "2026-04",
-      "revenue": 2456034.249,
-      "documents": 458,
-      "customers": 290,
-      "closed": true
-     },
-     {
-      "month": "2026-05",
-      "revenue": 2377447.914,
-      "documents": 453,
-      "customers": 292,
-      "closed": true
-     },
-     {
-      "month": "2026-06",
-      "revenue": 2446871.712,
-      "documents": 451,
-      "customers": 285,
-      "closed": true
-     },
-     {
-      "month": "2026-07",
-      "revenue": 2487773.121,
-      "documents": 456,
-      "customers": 298,
-      "closed": true
-     },
-     {
-      "month": "2026-08",
-      "revenue": 2363535.296,
-      "documents": 460,
-      "customers": 293,
-      "closed": true
-     },
-     {
-      "month": "2026-09",
-      "revenue": 2453910.151,
-      "documents": 454,
-      "customers": 300,
-      "closed": true
-     },
-     {
-      "month": "2026-10",
-      "revenue": 1463137.088,
-      "documents": 303,
-      "customers": 227,
-      "closed": false
-     }
-    ],
-    "changePercent": 3.82,
-    "classification": "stable",
-    "method": "consecutive_closed_months_only"
-   },
-   "forecast": {
-    "status": "backtested_pilot",
-    "modelVersion": "ridge-trend-v1.0.0",
-    "trainedThrough": "2026-09",
-    "trainingMonths": 21,
-    "backtest": {
-     "holdoutMonths": 4,
-     "wape": 0.025,
-     "bias": -0.015,
-     "thresholdWape": 0.35
-    },
-    "predictions": [
-     {
-      "month": "2026-10",
-      "revenueTnd": 2406108.748,
-      "lowerTnd": 2316399.849,
-      "upperTnd": 2495817.647
-     }
-    ],
-    "verifiedProduction": false,
-    "warnings": [
-     "Modèle expérimental, non certifié LAI. Aucun effet automatique ni écriture ERP.",
-     "Backtest 1 mois en walk-forward ; intervalle empirique descriptif, pas un intervalle de confiance calibré."
-    ]
-   },
-   "skuDemand": {
-    "status": "pilot_not_certified",
-    "eligibleForAutonomousActions": false,
-    "quantityCoverage": {
-     "salesRows": 16745,
-     "withQuantity": 16745
-    },
-    "evaluated": 6533,
-    "backtested": 10,
-    "results": [
-     {
-      "status": "backtested_pilot",
-      "agency": "Bizerte",
-      "productId": "PRD-01559",
-      "product": "Guide Dian Lite",
-      "modelVersion": "sku-demand-walkforward-v1",
-      "model": "seasonal_12",
-      "trainedThrough": "2026-09",
-      "historyMonths": 21,
-      "backtest": {
-       "holdoutMonths": 4,
-       "wape": 0.332,
-       "baselineWape": 0.579,
-       "bias": -0.173
-      },
-      "forecast": {
-       "month": "2026-10",
-       "quantity": 74
-      },
-      "reason": "Prévision pilote; WAPE et biais mesurés sur quatre mois chronologiques"
-     },
-     {
-      "status": "backtested_pilot",
-      "agency": "Sfax",
-      "productId": "PRD-00125",
-      "product": "Guide Elveve Plus",
-      "modelVersion": "sku-demand-walkforward-v1",
-      "model": "seasonal_12",
-      "trainedThrough": "2026-09",
-      "historyMonths": 21,
-      "backtest": {
-       "holdoutMonths": 4,
-       "wape": 0.195,
-       "baselineWape": 1.171,
-       "bias": -0.195
-      },
-      "forecast": {
-       "month": "2026-10",
-       "quantity": 16
-      },
-      "reason": "Prévision pilote; WAPE et biais mesurés sur quatre mois chronologiques"
-     },
-     {
-      "status": "backtested_pilot",
-      "agency": "Sfax",
-      "productId": "PRD-00167",
-      "product": "Charnière Ankael S",
-      "modelVersion": "sku-demand-walkforward-v1",
-      "model": "seasonal_12",
-      "trainedThrough": "2026-09",
-      "historyMonths": 20,
-      "backtest": {
-       "holdoutMonths": 4,
-       "wape": 0.31,
-       "baselineWape": 0.345,
-       "bias": 0.142
-      },
-      "forecast": {
-       "month": "2026-10",
-       "quantity": 28
-      },
-      "reason": "Prévision pilote; WAPE et biais mesurés sur quatre mois chronologiques"
-     }
-    ],
-    "warnings": [
-     "Quantités issues des lignes de ventes postées et avoirs; aucun stock historique reconstitué.",
-     "Mois sans ligne traités comme zéro demande, seulement dans une série déjà commencée; vérifier la complétude des exports.",
-     "Comparaison walk-forward de 4 mois; modèle pilote, non homologué ERP et interdit d'écriture autonome."
-    ]
-   },
-   "advancedModels": {
-    "inactivity": {
-     "status": "rejected_backtest",
-     "model": "frequency_buckets",
-     "version": "ds-temporal-evaluation-v1",
-     "verifiedProduction": false,
-     "eligibleForAutonomousActions": false,
-     "trainSamples": 2500,
-     "holdoutSamples": 1500,
-     "candidates": [
-      {
-       "name": "frequency_buckets",
-       "metric": "brier",
-       "score": 0.074
-      },
-      {
-       "name": "global_prevalence",
-       "metric": "brier",
-       "score": 0.074
-      },
-      {
-       "name": "recency_buckets",
-       "metric": "brier",
-       "score": 0.074
-      },
-      {
-       "name": "recency_frequency",
-       "metric": "brier",
-       "score": 0.074
-      }
-     ],
-     "baselineScore": 0.074,
-     "selectedScore": 0.074,
-     "forecast": null,
-     "reason": "Aucun modèle n'améliore suffisamment la prévalence historique en test temporel.",
-     "note": "Churn proxy = absence d'une facture positive dans les 90 jours suivants. Pas de résiliation contractuelle.",
-     "holdoutCutoffs": [
-      "2026-04-30",
-      "2026-05-31",
-      "2026-06-30"
-     ]
-    },
-    "collections": {
-     "status": "backtested_pilot",
-     "model": "last_month",
-     "version": "ds-temporal-evaluation-v1",
-     "verifiedProduction": false,
-     "eligibleForAutonomousActions": false,
-     "trainSamples": 17,
-     "holdoutSamples": 4,
-     "candidates": [
-      {
-       "name": "last_month",
-       "metric": "wape",
-       "score": 0.076
-      },
-      {
-       "name": "moving_average_3",
-       "metric": "wape",
-       "score": 0.115
-      },
-      {
-       "name": "moving_average_6",
-       "metric": "wape",
-       "score": 0.142
-      }
-     ],
-     "baselineScore": 0.076,
-     "selectedScore": 0.076,
-     "forecast": 2006223.473,
-     "forecastMonth": "2026-10",
-     "reason": "Prévision de paiements clients documentés, pas de trésorerie bancaire."
-    },
-    "suppliers": {
-     "status": "pilot_not_certified",
-     "verifiedProduction": false,
-     "measure": "days_purchase_order_to_supplier_invoice_not_delivery",
-     "events": 1677,
-     "eligibleGroups": 5,
-     "backtested": 5,
-     "results": [
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-012",
-       "supplier": "GROUPE Satisa SA [FICTIF]",
-       "documents": 16,
-       "status": "backtested_pilot",
-       "model": "rolling_mean_6",
-       "maeDays": 9.583,
-       "baselineMaeDays": 9.92,
-       "predictedDocumentLagDays": 16.667,
-       "evidenceInvoiceIds": [
-        "SI-00312",
-        "SI-00595",
-        "SI-00163"
-       ],
-       "candidates": [
-        {
-         "name": "rolling_mean_6",
-         "metric": "mae_days",
-         "score": 9.583
-        },
-        {
-         "name": "rolling_median_6",
-         "metric": "mae_days",
-         "score": 9.75
-        },
-        {
-         "name": "historical_mean",
-         "metric": "mae_days",
-         "score": 9.92
-        }
-       ]
-      },
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-047",
-       "supplier": "SOCIETE Tari SUARL [FICTIF]",
-       "documents": 12,
-       "status": "backtested_pilot",
-       "model": "rolling_mean_6",
-       "maeDays": 4.5,
-       "baselineMaeDays": 4.929,
-       "predictedDocumentLagDays": 11.167,
-       "evidenceInvoiceIds": [
-        "SI-00744",
-        "SI-00906",
-        "SI-00886"
-       ],
-       "candidates": [
-        {
-         "name": "rolling_mean_6",
-         "metric": "mae_days",
-         "score": 4.5
-        },
-        {
-         "name": "rolling_median_6",
-         "metric": "mae_days",
-         "score": 4.5
-        },
-        {
-         "name": "historical_mean",
-         "metric": "mae_days",
-         "score": 4.929
-        }
-       ]
-      },
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-053",
-       "supplier": "GROUPE Dika SARL [FICTIF]",
-       "documents": 14,
-       "status": "backtested_pilot",
-       "model": "historical_mean",
-       "maeDays": 5.874,
-       "baselineMaeDays": 5.874,
-       "predictedDocumentLagDays": 12.071,
-       "evidenceInvoiceIds": [
-        "SI-01357",
-        "SI-00513",
-        "SI-00645"
-       ],
-       "candidates": [
-        {
-         "name": "historical_mean",
-         "metric": "mae_days",
-         "score": 5.874
-        },
-        {
-         "name": "rolling_median_6",
-         "metric": "mae_days",
-         "score": 6.125
-        },
-        {
-         "name": "rolling_mean_6",
-         "metric": "mae_days",
-         "score": 6.167
-        }
-       ]
-      }
-     ],
-     "warnings": [
-      "Facture fournisseur ≠ réception physique : OTIF et délais réels non mesurés.",
-      "Calculs historiques limités à l'agence et la période; pas d'achat automatique."
-     ]
-    }
-   },
-   "linkedEvidence": {
-    "source": "synthetic_linked_erp_history",
-    "status": "not_certified",
-    "scope": {
-     "agencies": "*",
-     "from": "2025-01-01",
-     "to": "2026-10-20"
-    },
-    "stock": {
-     "status": "reconciled",
-     "sourceAsOf": "2026-10-20",
-     "evaluatedAt": "2026-10-20",
-     "positions": 7950,
-     "reconciledPositions": 7950,
-     "historicalEligible": 7950,
-     "movementRows": 30000,
-     "inflowUnits": 203623,
-     "outflowUnits": -267022,
-     "mismatches": [],
-     "historicalExamples": [
-      {
-       "agency": "Bizerte",
-       "sku": "01-00001",
-       "openingDate": "2025-01-01",
-       "movementCount": 5,
-       "stockNow": 145,
-       "stockLedgerNow": 145,
-       "historicalAtEnd": 145,
-       "reconciled": true
-      },
-      {
-       "agency": "Bizerte",
-       "sku": "01-00013",
-       "openingDate": "2025-01-01",
-       "movementCount": 9,
-       "stockNow": 137,
-       "stockLedgerNow": 137,
-       "historicalAtEnd": 137,
-       "reconciled": true
-      },
-      {
-       "agency": "Bizerte",
-       "sku": "01-00025",
-       "openingDate": "2025-01-01",
-       "movementCount": 8,
-       "stockNow": 211,
-       "stockLedgerNow": 211,
-       "historicalAtEnd": 211,
-       "reconciled": true
-      }
-     ]
-    },
-    "procurement": {
-     "status": "linked_invoices_not_receipts",
-     "orderLines": 3669,
-     "orders": 1457,
-     "invoiceDocuments": 1677,
-     "incompleteLines": 0,
-     "overInvoicedLines": 0,
-     "supplierExamples": [
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-012",
-       "supplier": "GROUPE Satisa SA [FICTIF]",
-       "documentedOrders": 13,
-       "orderedUnits": 1088,
-       "invoicedUnits": 1088,
-       "documentaryFillPercent": 100,
-       "invoiceIds": [
-        "SI-00024",
-        "SI-00049",
-        "SI-00163"
-       ]
-      },
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-047",
-       "supplier": "SOCIETE Tari SUARL [FICTIF]",
-       "documentedOrders": 12,
-       "orderedUnits": 1170,
-       "invoicedUnits": 1170,
-       "documentaryFillPercent": 100,
-       "invoiceIds": [
-        "SI-00025",
-        "SI-00527",
-        "SI-00744"
-       ]
-      },
-      {
-       "agency": "Tunis Centre",
-       "supplierId": "SUP-069",
-       "supplier": "ETS Diel SARL [FICTIF]",
-       "documentedOrders": 12,
-       "orderedUnits": 953,
-       "invoicedUnits": 953,
-       "documentaryFillPercent": 100,
-       "invoiceIds": [
-        "SI-00118",
-        "SI-00171",
-        "SI-00475"
-       ]
-      }
-     ],
-     "evidenceSample": [
-      {
-       "agency": "Bizerte",
-       "orderId": "PO-01367",
-       "orderLineId": "PO-01367-L1",
-       "sku": "06-00006",
-       "supplierId": "SUP-006",
-       "invoiceIds": [
-        "SI-01528"
-       ]
-      },
-      {
-       "agency": "Bizerte",
-       "orderId": "PO-01367",
-       "orderLineId": "PO-01367-L2",
-       "sku": "06-00225",
-       "supplierId": "SUP-006",
-       "invoiceIds": [
-        "SI-01528"
-       ]
-      },
-      {
-       "agency": "Sfax",
-       "orderId": "PO-00422",
-       "orderLineId": "PO-00422-L1",
-       "sku": "03-00051",
-       "supplierId": "SUP-051",
-       "invoiceIds": [
-        "SI-00474"
-       ]
-      }
-     ]
-    },
-    "customers": {
-     "status": "crm_master_data",
-     "masterProfiles": 500,
-     "profilesWithOpenReceivables": 495,
-     "segments": [
-      {
-       "agency": "Bizerte",
-       "segment": "Administration",
-       "clients": 12,
-       "creditLimitsTnd": 425000,
-       "outstandingTnd": 520535.886
-      },
-      {
-       "agency": "Bizerte",
-       "segment": "Entreprise",
-       "clients": 13,
-       "creditLimitsTnd": 580000,
-       "outstandingTnd": 299401.591
-      },
-      {
-       "agency": "Bizerte",
-       "segment": "PME",
-       "clients": 24,
-       "creditLimitsTnd": 810000,
-       "outstandingTnd": 519106.443
-      },
-      {
-       "agency": "Bizerte",
-       "segment": "Revendeur",
-       "clients": 14,
-       "creditLimitsTnd": 615000,
-       "outstandingTnd": 383800.282
-      },
-      {
-       "agency": "Nabeul",
-       "segment": "Administration",
-       "clients": 7,
-       "creditLimitsTnd": 250000,
-       "outstandingTnd": 350996.913
-      },
-      {
-       "agency": "Nabeul",
-       "segment": "Entreprise",
-       "clients": 10,
-       "creditLimitsTnd": 270000,
-       "outstandingTnd": 288323.586
-      },
-      {
-       "agency": "Nabeul",
-       "segment": "PME",
-       "clients": 14,
-       "creditLimitsTnd": 880000,
-       "outstandingTnd": 515563.422
-      },
-      {
-       "agency": "Nabeul",
-       "segment": "Revendeur",
-       "clients": 10,
-       "creditLimitsTnd": 495000,
-       "outstandingTnd": 373419.672
-      },
-      {
-       "agency": "Sfax",
-       "segment": "Administration",
-       "clients": 25,
-       "creditLimitsTnd": 915000,
-       "outstandingTnd": 654021
-      },
-      {
-       "agency": "Sfax",
-       "segment": "Entreprise",
-       "clients": 28,
-       "creditLimitsTnd": 1060000,
-       "outstandingTnd": 648544.861
-      },
-      {
-       "agency": "Sfax",
-       "segment": "PME",
-       "clients": 62,
-       "creditLimitsTnd": 2325000,
-       "outstandingTnd": 1543495.955
-      },
-      {
-       "agency": "Sfax",
-       "segment": "Revendeur",
-       "clients": 24,
-       "creditLimitsTnd": 840000,
-       "outstandingTnd": 623496.127
-      },
-      {
-       "agency": "Sousse",
-       "segment": "Administration",
-       "clients": 26,
-       "creditLimitsTnd": 700000,
-       "outstandingTnd": 728114.528
-      },
-      {
-       "agency": "Sousse",
-       "segment": "Entreprise",
-       "clients": 20,
-       "creditLimitsTnd": 890000,
-       "outstandingTnd": 528004.841
-      },
-      {
-       "agency": "Sousse",
-       "segment": "PME",
-       "clients": 45,
-       "creditLimitsTnd": 1175000,
-       "outstandingTnd": 1122071.678
-      },
-      {
-       "agency": "Sousse",
-       "segment": "Revendeur",
-       "clients": 11,
-       "creditLimitsTnd": 405000,
-       "outstandingTnd": 336152.412
-      },
-      {
-       "agency": "Tunis Centre",
-       "segment": "Administration",
-       "clients": 25,
-       "creditLimitsTnd": 600000,
-       "outstandingTnd": 878172.215
-      },
-      {
-       "agency": "Tunis Centre",
-       "segment": "Entreprise",
-       "clients": 31,
-       "creditLimitsTnd": 1030000,
-       "outstandingTnd": 1143411.278
-      },
-      {
-       "agency": "Tunis Centre",
-       "segment": "PME",
-       "clients": 73,
-       "creditLimitsTnd": 1745000,
-       "outstandingTnd": 2347065.545
-      },
-      {
-       "agency": "Tunis Centre",
-       "segment": "Revendeur",
-       "clients": 26,
-       "creditLimitsTnd": 755000,
-       "outstandingTnd": 753099.434
-      }
-     ],
-     "warning": "Plafonds de crédit fictifs, sans score bancaire ni preuve de risque contractuel."
-    },
-    "warnings": [
-     "Mouvements de stock du générateur synthétique, y compris réceptions fictives; ne prouvent pas une livraison ERP.",
-     "Stock historique disponible seulement si ouverture et mouvements réconcilient le stock actuel par SKU/agence.",
-     "Quantités facturées fournisseur ≠ quantités livrées; pas de mesure OTIF.",
-     "Plafonds de crédit et segmentation sont des attributs CRM fictifs."
-    ]
-   },
-   "inventory": {
-    "status": "observed_current_snapshot",
-    "periodApplicable": true,
-    "positions": 7950,
-    "positionsWithThreshold": 7950,
-    "belowReorder": 5207,
-    "topBelow": [
-     {
-      "reference": "12-00774",
-      "agency": "Bizerte",
-      "quantity": 0,
-      "reorderPoint": 40
-     },
-     {
-      "reference": "02-01133",
-      "agency": "Sfax",
-      "quantity": 0,
-      "reorderPoint": 40
-     },
-     {
-      "reference": "10-01181",
-      "agency": "Bizerte",
-      "quantity": 0,
-      "reorderPoint": 40
-     }
-    ]
-   },
-   "cash": {
-    "status": "observed_receivables",
-    "asOf": "2026-10-20",
-    "basis": "outstanding_for_invoices_issued_in_selected_period",
-    "outstandingTnd": 14556797.669,
-    "overdueTnd": 12493826.549,
-    "buckets": [
-     {
-      "key": "not_due",
-      "label": "Non échues",
-      "amountTnd": 2062971.12,
-      "documents": 343
-     },
-     {
-      "key": "late_1_30",
-      "label": "1–30 jours",
-      "amountTnd": 1132842.089,
-      "documents": 201
-     },
-     {
-      "key": "late_31_60",
-      "label": "31–60 jours",
-      "amountTnd": 1116441.855,
-      "documents": 194
-     },
-     {
-      "key": "late_61_90",
-      "label": "61–90 jours",
-      "amountTnd": 1154968.631,
-      "documents": 228
-     },
-     {
-      "key": "late_91_plus",
-      "label": "Plus de 90 jours",
-      "amountTnd": 9089573.974,
-      "documents": 1641
-     }
-    ]
-   },
-   "scenarios": {
-    "status": "hypotheses",
-    "basisRevenueTnd": 52701599.202,
-    "options": [
-     {
-      "id": "prudent",
-      "label": "Prudent",
-      "variationPercent": -10,
-      "revenueTnd": 47431439.282,
-      "cashImpactTnd": null,
-      "netMarginTnd": null,
-      "feasible": null
-     },
-     {
-      "id": "central",
-      "label": "Central",
-      "variationPercent": 0,
-      "revenueTnd": 52701599.202,
-      "cashImpactTnd": null,
-      "netMarginTnd": null,
-      "feasible": null
-     },
-     {
-      "id": "ambitious",
-      "label": "Ambitieux",
-      "variationPercent": 15,
-      "revenueTnd": 60606839.082,
-      "cashImpactTnd": null,
-      "netMarginTnd": null,
-      "feasible": null
-     }
-    ],
-    "method": "arithmetic_sensitivity_not_forecast"
-   },
-   "warnings": [
-    "La récence observée n'est pas une probabilité ML de churn.",
-    "Prévision SKU calculée uniquement si quantité et historique vérifiables; aucun chiffre de quantité déduit du CA.",
-    "Prévision CA ridge expérimentale; sans backtest admissible, aucun chiffre prédit.",
-    "Stock = position actuelle, non reconstituée pour une période historique.",
-    "Créances = encours arrêté sur factures émises dans la période; pas prévision cash.",
-    "Scénarios = sensibilités arithmétiques, sans marge/CAPEX/cash certifiés."
-   ]
-  }
- },
- "agentic": {
-  "status": "available",
-  "executionMode": "read_only",
-  "availableAgents": [
-   "revenue_growth",
-   "financial_strategy",
-   "supply_chain_intelligence",
-   "business_strategy"
-  ]
- },
- "warnings": [
-  "DEMONSTRATION : donnees entierement fictives. Aucune connexion, lecture ou ecriture ERP.",
-  "Analyses Data Science sur dataset commun; modèle CA expérimental et non certifié."
- ]
 }

@@ -5,7 +5,14 @@ import {MARGIN_GLOSSARY} from "../labels.ts"
 export type Scope = SharedFilters
 export type Unit = "TND" | "%" | "nb" | "j" | "u"
 type RecordValue = Record<string, unknown>
-type Metric = {id:string;label:string;unit:Unit;formula:string;read:(x:AnalyticsOverview)=>number|null}
+/** Label, formula and absence reason as the server publishes them for one response. */
+export type Described = {label:string;formula:string;reason:string|null}
+export type Metric = {id:string;label:string;unit:Unit;formula:string;read:(x:AnalyticsOverview)=>number|null;
+  /** Name of the governed indicator of `insights.kpis` this metric reads, when it is one. */
+  kpi?:KpiName;
+  /** Server wording for this response; null when the payload carries none (the static label is then used). */
+  describe?:(x:AnalyticsOverview)=>Described|null}
+export type KpiName = keyof NonNullable<NonNullable<AnalyticsOverview["insights"]>["kpis"]>
 type Row = {key:string;label:string;value:number|null}
 type Dimension = {id:string;label:string;measures:readonly {id:string;label:string;unit:Unit;read:(x:AnalyticsOverview)=>Row[]}[];monthly?:boolean;note?:string}
 export type AnalysisConfig = {label:string;metrics:readonly string[];dimensions:readonly Dimension[];note?:string}
@@ -30,13 +37,35 @@ const sumKnown=(x:AnalyticsOverview,key:string,array:string,column:string,where?
 }
 const defined=(id:string,label:string,unit:Unit,formula:string,read:Metric["read"]):Metric=>({id,label,unit,formula,read})
 const unavailable=(id:string,label:string,unit:Unit,reason:string)=>defined(id,label,unit,"N/D — "+reason,()=>null)
+/**
+ * A governed indicator (audit BI-26): the value, its label, its formula and the reason of its
+ * absence are read from `insights.kpis`. Nothing is recomputed here: a server that does not
+ * publish the indicator yields no value, and the static label only names the tile until then.
+ */
+const governed=(id:string,kpi:KpiName,label:string,unit:Unit):Metric=>({id,label,unit,kpi,
+  formula:"Indicateur calculé par le serveur ; formule publiée avec la réponse.",
+  read:x=>x.insights?.kpis?.[kpi]?.value??null,
+  describe:x=>{const k=x.insights?.kpis?.[kpi]
+    return k?{label:k.label,formula:k.formula,reason:k.value===null?k.reason:null}:{label,formula:"Indicateur non publié par le serveur.",reason:"kpi_not_published"}}})
+type ReceivableBlock="receivablesPortfolioAsOf"|"receivablesBornInPeriod"
+/** A receivable amount with the label the server wrote for it (portfolio at the cut-off, or cohort of the period). */
+const receivable=(id:string,block:ReceivableBlock,part:"amount"|"overdue",label:string,formula:string,fallback:Metric["read"]):Metric=>({id,label,unit:"TND",formula,
+  read:x=>{const r=x.bi.data[block];return r?r[part]:fallback(x)},
+  describe:x=>{const r=x.bi.data[block];return r?{label:part==="amount"?r.label:r.overdueLabel,formula,reason:r[part]===null?r.reason:null}:null}})
 const metrics=[
   defined("revenue","Chiffre d’affaires HT","TND","Ventes postées nettes HT.",x=>x.bi.data.revenue),
   defined("documents","Factures distinctes","nb","Identifiants de pièces de vente distincts.",x=>x.insights?.summary.documentCount??null),
   defined("salesRows","Lignes de vente","nb","Lignes de ventes du périmètre.",x=>x.insights?.summary.salesRows??null),
   defined("customers","Clients distincts","nb","Identifiants clients uniques.",x=>x.insights?.summary.customerCount??null),
-  defined("basket","Panier moyen HT","TND","CA HT / factures distinctes.",x=>{const n=x.insights?.summary.documentCount;return n?x.bi.data.revenue/n:null}),
-  defined("avgCustomer","CA moyen par client","TND","CA HT / clients distincts.",x=>{const n=x.insights?.summary.customerCount;return n?x.bi.data.revenue/n:null}),
+  governed("invoices","invoiceCount","Nombre de factures","nb"),
+  governed("creditNotes","creditNoteCount","Nombre d'avoirs","nb"),
+  governed("creditNoteAmount","creditNoteAmount","Montant des avoirs HT","TND"),
+  governed("invoicedRevenue","invoicedRevenue","CA facturé HT avant avoirs","TND"),
+  governed("creditNoteRate","creditNoteRatePercent","Part des avoirs dans le CA facturé","%"),
+  governed("discount","discountAmount","Remises accordées","TND"),
+  governed("discountRate","discountRatePercent","Taux de remise","%"),
+  governed("basket","averageBasket","Panier moyen HT","TND"),
+  governed("avgCustomer","averageRevenuePerCustomer","CA moyen par client","TND"),
   defined("top5","Concentration Top 5","%","CA des cinq premiers clients / CA total.",x=>x.insights?.summary.topFiveSharePercent??null),
   defined("monthChange","Évolution mensuelle","%","Deux derniers mois consécutifs clôturés.",x=>x.insights?.summary.monthlyChangePercent??null),
   defined("firstCustomer","Part du premier client","%","Part de CA du premier client retourné.",x=>x.insights?.topCustomers[0]?.sharePercent??null),
@@ -48,13 +77,15 @@ const metrics=[
   defined("margin","Marge brute sur coûts connus","TND","CA HT des lignes à coût connu − coût des mêmes lignes.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.grossMargin),
   defined("marginRate",MARGIN_GLOSSARY.markRate.label+" sur coûts connus","%",MARGIN_GLOSSARY.markRate.formula+", sur les lignes dont le coût est connu.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.grossMarginPercent),
   defined("cost","Coûts renseignés","TND","Somme des coûts connus.",x=>x.bi.data.marginCoverage==="none"?null:x.bi.data.cost),
-  defined("markup",MARGIN_GLOSSARY.markupRate.label+" sur coûts connus","%",MARGIN_GLOSSARY.markupRate.formula+", sur les lignes dont le coût est connu.",x=>x.bi.data.marginCoverage==="none"?null:ratio(x.bi.data.grossMargin,x.bi.data.cost)),
+  governed("markup","markupOnCostPercent",MARGIN_GLOSSARY.markupRate.label+" sur coûts connus","%"),
+  governed("negativeMarginLines","negativeMarginLineCount","Lignes vendues à marge négative","nb"),
+  governed("negativeMarginLoss","negativeMarginLoss","Perte sur lignes à marge négative","TND"),
   defined("knownCost","Lignes avec coût","nb","Nombre de lignes dont le coût est renseigné.",x=>x.insights?.coverage.costKnownRows??null),
   defined("missingCost","Lignes sans coût","nb","Nombre de lignes à coût manquant.",x=>x.insights?.coverage.costMissingRows??null),
-  defined("costCoverage","Couverture des coûts","%","Lignes avec coût / lignes de vente.",x=>ratio(x.insights?.coverage.costKnownRows??null,x.insights?.summary.salesRows??null)),
+  governed("costCoverage","costCoveragePercent","Couverture des coûts","%"),
   defined("families","Familles analysées","nb","Nombre de familles présentes dans le calcul des marges.",x=>{const a=moduleData(x,"margin")?.byFamily;return Array.isArray(a)?a.length:null}),
   defined("products","Références vendues","nb","Identifiants articles distincts.",field("articles","productCount")),
-  defined("avgProduct","CA moyen par référence","TND","CA HT / références distinctes.",x=>{const n=field("articles","productCount")(x);return n?x.bi.data.revenue/n:null}),
+  governed("avgProduct","averageRevenuePerProduct","CA moyen par référence","TND"),
   unavailable("quantity","Quantité totale vendue","u","Les quantités ne sont disponibles que par article couvert dans le classement."),
   unavailable("articleLinks","Occurrences document–article","nb","Le classement top articles ne représente pas la totalité des lignes."),
   unavailable("quotes","Devis","nb","Source devis non exposée par le snapshot partagé."),
@@ -62,21 +93,22 @@ const metrics=[
   unavailable("conversion","Conversion devis → commande","%","Lien devis/commande nécessaire."),
   unavailable("quotesOpen","Devis à relancer","nb","Statut des devis absent."),
   unavailable("toDeliver","Commandes à livrer","nb","Historique des livraisons clients absent."),
-  defined("debt","Encours au jour d’arrêté","TND","Portefeuille ouvert au jour d’arrêté de la source, période incluant cette date.",field("debtPortfolio","outstanding")),
-  defined("debtLate","Solde échu","TND","Portefeuille échu au jour d’arrêté.",field("debtPortfolio","overdue")),
+  receivable("debt","receivablesPortfolioAsOf","amount","Encours au jour d’arrêté","Portefeuille ouvert au jour d’arrêté de la source, période incluant cette date.",field("debtPortfolio","outstanding")),
+  receivable("debtLate","receivablesPortfolioAsOf","overdue","Solde échu","Portefeuille échu au jour d’arrêté.",field("debtPortfolio","overdue")),
   defined("debtRate","Part échue","%","Solde échu / encours ouvert.",field("debtPortfolio","overduePercent")),
   defined("debtNotDue","Solde non échu","TND","Tranche non échue du portefeuille.",x=>sumKnown(x,"debtPortfolio","buckets","amount",r=>r.key==="not_due")),
   defined("debtOld","Solde > 90 jours","TND","Tranche 91+ du portefeuille.",x=>sumKnown(x,"debtPortfolio","buckets","amount",r=>r.key==="late_91_plus")),
-  defined("debtOldRate","Part > 90 jours","%","Encours âgé de plus de 90 jours / total.",x=>ratio(sumKnown(x,"debtPortfolio","buckets","amount",r=>r.key==="late_91_plus"),field("debtPortfolio","outstanding")(x))),
+  governed("debtOldRate","receivablesOver90SharePercent","Part de l'encours échu depuis plus de 90 jours","%"),
   defined("debtClients","Clients débiteurs","nb","Clients porteurs de créances ouvertes.",field("debtPortfolio","customerCount")),
   defined("debtDocs","Pièces de créance","nb","Pièces ouvertes documentées.",field("debtPortfolio","documents")),
   defined("debtDelay","Retard moyen pondéré","j","Jours de retard pondérés par les montants échus.",field("debtPortfolio","weightedOverdueDays")),
-  defined("cohortDebt","Créances de la cohorte de factures","TND","Factures émises pendant la période, solde au jour d’arrêté (pas un solde historique).",field("receivables","outstanding")),
-  defined("cohortLate","Échu de la cohorte","TND","Créances échues des factures émises pendant la période.",field("receivables","overdue")),
-  unavailable("dso","DSO","j","Ventes à crédit et soldes historiques rapprochés nécessaires."),
+  receivable("cohortDebt","receivablesBornInPeriod","amount","Créances de la cohorte de factures","Factures émises pendant la période, solde au jour d’arrêté (pas un solde historique).",field("receivables","outstanding")),
+  receivable("cohortLate","receivablesBornInPeriod","overdue","Échu de la cohorte","Créances échues des factures émises pendant la période.",field("receivables","overdue")),
+  governed("dso","dsoDays","DSO (méthode par épuisement)","j"),
+  governed("settlementDays","averageSettlementDays","Délai réel moyen de règlement","j"),
   defined("cash","Encaissements enregistrés","TND","Règlements enregistrés, sans rapprochement bancaire.",field("cash","total")),
   defined("cashDocs","Règlements documentés","nb","Nombre de règlements.",field("cash","count")),
-  defined("cashAvg","Encaissement moyen","TND","Montant / nombre de règlements.",x=>{const n=field("cash","count")(x),v=field("cash","total")(x);return n&&v!==null?v/n:null}),
+  governed("cashAvg","averageCollection","Encaissement moyen","TND"),
   unavailable("collectionRate","Taux de recouvrement","%","Rapprochement règlement/facture nécessaire."),
   defined("purchase","Achats fournisseurs HT","TND","Montants de factures fournisseurs liées.",field("purchases","invoiceAmount")),
   defined("purchaseDocs","Factures fournisseurs","nb","Pièces fournisseurs distinctes.",field("purchases","invoiceCount")),
@@ -87,10 +119,16 @@ const metrics=[
   unavailable("otif","OTIF réel","%","Dates et quantités de réceptions physiques absentes."),
   unavailable("receiptRate","Taux de réception physique","%","Quantités physiques réceptionnées non fournies."),
   unavailable("lateDeliveries","Livraisons fournisseurs en retard","nb","Réceptions physiques absentes."),
-  defined("inventory","Valeur du stock","TND","Photo de stock valorisée au jour d’arrêté.",field("stock","totalValue")),
+  // The value is the one of the observed stock module; a null served in `bi.data.inventoryValue` is never
+  // replaced by it, and the server says why the value is absent.
+  {...defined("inventory","Valeur du stock","TND","Photo de stock valorisée au jour d’arrêté.",x=>x.bi.data.inventoryValue===null?null:field("stock","totalValue")(x)),
+    describe:(x:AnalyticsOverview)=>x.bi.data.inventoryValue===null&&x.bi.data.inventoryValueReason?{label:"Valeur du stock",formula:"Photo de stock valorisée au jour d’arrêté.",reason:x.bi.data.inventoryValueReason}:null},
   defined("positions","Positions de stock","nb","Positions article × agence au jour d’arrêté.",field("stock","positions")),
   defined("belowReorder","Sous seuil de réassort","nb","Positions dont la quantité est sous le seuil.",field("stock","belowReorder")),
-  unavailable("zeroStock","Positions stock nul","nb","Comptage total non exposé; le top stock n’est pas exhaustif."),
+  governed("zeroStock","stockOutCount","Ruptures (stock nul ou négatif)","nb"),
+  governed("dormantStock","dormantStockValue","Stock dormant","TND"),
+  governed("dormantStockShare","dormantStockSharePercent","Part du stock dormant","%"),
+  governed("neverSoldStock","neverSoldStockValue","Stock jamais vendu","TND"),
   unavailable("negativeStock","Positions stock négatif","nb","Comptage total non exposé."),
   unavailable("stockQty","Quantité totale disponible","u","Classement partiel; ne pas en déduire le total."),
   unavailable("pmpCoverage","Couverture PMP","%","Couverture PMP détaillée absente."),
@@ -107,6 +145,52 @@ const metrics=[
   defined("recency","Clients sans achat ≥ 90 j","nb","Récence observée du portefeuille; pas un score de churn.",x=>x.dataScience.analysis?.portfolio.inactive90??null),
 ] as const
 export const METRICS:Readonly<Record<string,Metric>>=Object.fromEntries(metrics.map(m=>[m.id,m]))
+/** Wording of a metric for one response: the server's when it publishes one, the static one otherwise. */
+export function describeMetric(m:Metric,x:AnalyticsOverview|null):Described {
+  return (x&&m.describe?m.describe(x):null)??{label:m.label,formula:m.formula,reason:null}
+}
+/**
+ * True when an indicator is absent because its source is not in the dataset at all (discounts,
+ * for instance): it is then listed on a "Non disponible" line instead of an empty tile. An
+ * absence that depends on the chosen period keeps its tile, with "N/D" and the reason.
+ */
+export const sourceMissing=(reason:string|null):boolean=>reason!==null&&/(_not_in_dataset|_not_provided|_incomplete)$|^source_not_|^kpi_not_published$/.test(reason)
+
+export type ReferenceComparison={key:"previousPeriod"|"previousYear";label:string;shortLabel:string;from:string|null;to:string|null;
+  revenue:number|null;changePercent:number|null;reason:string|null}
+/**
+ * The two reference comparisons the server computes for the displayed period (previous period of
+ * equal length, same dates one year earlier), with its own labels. A comparison the server
+ * declines keeps a line with its reason; a payload without the block yields no line.
+ */
+export function referenceComparisons(x:AnalyticsOverview|null):ReferenceComparison[] {
+  const c=x?.insights?.comparison
+  if(!c)return []
+  const line=(key:ReferenceComparison["key"],fallbackLabel:string,fallbackShort:string,fallbackReason:string|null):ReferenceComparison=>{
+    const p=c[key]
+    return p?{key,label:p.label,shortLabel:p.shortLabel,from:p.from,to:p.to,revenue:p.revenue,changePercent:p.revenueChangePercent,reason:p.revenueReason}
+      :{key,label:fallbackLabel,shortLabel:fallbackShort,from:null,to:null,revenue:null,changePercent:null,reason:fallbackReason}
+  }
+  return [line("previousPeriod","Période précédente de même durée","vs période précédente",c.reason),line("previousYear","N-1, mêmes dates un an plus tôt","vs N-1",c.previousYearReason??c.reason)]
+}
+/**
+ * The previous period as the server defines it for the response of scope `s`; null when the
+ * payload does not carry it for exactly that scope (the browser rule is then the fallback).
+ */
+export function serverPreviousScope(x:AnalyticsOverview|null,s:Scope):Scope|null {
+  const c=x?.insights?.comparison
+  if(!c?.current||!c.previousPeriod||c.current.from!==s.from)return null
+  return {...s,from:c.previousPeriod.from,to:c.previousPeriod.to}
+}
+export type RepresentativeTable={status:"observed";label:string;formula:string;representativeCount:number;unassignedRevenue:number;
+  rows:{representative:string;revenue:number;invoices:number;sharePercent:number|null}[]}|{status:"not_available";reason:string;reasonCode:string|null}
+/** Sales by representative as served; null when the payload does not carry the block at all. */
+export function salesByRepresentative(x:AnalyticsOverview|null):RepresentativeTable|null {
+  const s=x?.insights?.salesByRepresentative
+  if(!s)return null
+  return s.status==="observed"?{status:"observed",label:s.label,formula:s.formula,representativeCount:s.representativeCount,unassignedRevenue:s.unassignedRevenue,rows:s.rows}
+    :{status:"not_available",reason:s.reason,reasonCode:s.reasonCode??null}
+}
 
 function rows(value:unknown,key:string,label:string,measure:string):Row[] {
   if(!Array.isArray(value))return []
@@ -132,6 +216,12 @@ const products:Dimension={id:"products",label:"Articles (Top 15)",note:topNote,m
   moduleMeasure("articles","topProducts","id","label","qty","Quantité","u","quantity"),
   moduleMeasure("articles","topProducts","id","label","margin",MARGIN_GLOSSARY.markRate.label,"%","marginPercent"),
   moduleMeasure("articles","topProducts","id","label","docs","Documents","nb","documents"),
+]}
+const representativeRows=(x:AnalyticsOverview)=>{const s=x.insights?.salesByRepresentative;return s&&s.status==="observed"?s.rows:undefined}
+const representatives:Dimension={id:"representatives",label:"Commerciaux",measures:[
+  measure("revenue","CA HT","TND",x=>rows(representativeRows(x),"representative","representative","revenue")),
+  measure("invoices","Factures","nb",x=>rows(representativeRows(x),"representative","representative","invoices")),
+  measure("share","Part du CA","%",x=>rows(representativeRows(x),"representative","representative","sharePercent")),
 ]}
 const family:Dimension={id:"family",label:"Familles",measures:[
   moduleMeasure("margin","byFamily","family","family","margin","Marge brute","TND","margin"),
@@ -171,14 +261,14 @@ const stock:Dimension={id:"stock",label:"Positions (Top 15)",note:topNote+" Phot
 ]}
 export const ANALYSES:Record<BiView,AnalysisConfig>={
  summary:{label:"Synthèse générale",metrics:["revenue","margin","debt","inventory","cash","purchase","customers","documents","marginRate","basket","debtLate","belowReorder"],dimensions:[months,customers,family,suppliers]},
- sales:{label:"Ventes & CA",metrics:["revenue","documents","basket","customers","ttc","stamp","ttcGap","series","monthChange","months","salesRows"],dimensions:[months,customers,products]},
+ sales:{label:"Ventes & CA",metrics:["revenue","invoices","basket","creditNoteRate","creditNotes","creditNoteAmount","invoicedRevenue","discount","discountRate","documents","customers","ttc","stamp","ttcGap","series","monthChange","months","salesRows"],dimensions:[months,customers,products,representatives]},
  clients:{label:"Clients",metrics:["revenue","customers","avgCustomer","top5","firstCustomer","basket","documents","recency"],dimensions:[customers,months]},
  articles:{label:"Articles & familles",metrics:["products","revenue","avgProduct","families","quantity","articleLinks","margin"],dimensions:[products,family]},
- margin:{label:"Rentabilité",metrics:["margin","marginRate","cost","costCoverage","markup","knownCost","missingCost","families"],dimensions:[family,marginMonths],note:"Marge calculée uniquement sur les lignes à coûts connus. Les couvertures A/B sont affichées séparément."},
+ margin:{label:"Rentabilité",metrics:["margin","marginRate","cost","costCoverage","markup","negativeMarginLines","negativeMarginLoss","knownCost","missingCost","families"],dimensions:[family,marginMonths],note:"Marge calculée uniquement sur les lignes à coûts connus. Les couvertures A/B sont affichées séparément."},
  orders:{label:"Commandes & devis",metrics:["quotes","orders","conversion","quotesOpen","toDeliver"],dimensions:[],note:"La source commune ne fournit pas encore les commandes et devis clients. Les KPI restent N/D."},
- receivables:{label:"Créances",metrics:["debt","debtLate","debtRate","debtOld","debtNotDue","debtOldRate","debtClients","debtDocs","debtDelay","cohortDebt","cohortLate","dso"],dimensions:[debtAging,debtors],note:"Encours = portefeuille à l’arrêté. Les créances de cohorte ne sont pas des soldes historiques. Une période sans arrêté reste N/D."},
+ receivables:{label:"Créances",metrics:["debt","debtLate","debtRate","debtOld","dso","settlementDays","debtOldRate","debtNotDue","debtClients","debtDocs","debtDelay","cohortDebt","cohortLate"],dimensions:[debtAging,debtors],note:"Encours = portefeuille à l’arrêté. Les créances de cohorte ne sont pas des soldes historiques. Une période sans arrêté reste N/D."},
  cash:{label:"Encaissements",metrics:["cash","cashDocs","cashAvg","collectionRate"],dimensions:[cashMonths]},
- stock:{label:"Stocks & dépôts",metrics:["inventory","positions","belowReorder","zeroStock","negativeStock","stockQty","pmpCoverage","rotation","reconciled"],dimensions:[stock],note:"Position actuelle seulement. Pour comparer deux agences, utilisez deux périodes contenant l’arrêté. Pas de valorisation historique inventée."},
+ stock:{label:"Stocks & dépôts",metrics:["inventory","positions","belowReorder","zeroStock","dormantStock","dormantStockShare","neverSoldStock","negativeStock","stockQty","pmpCoverage","rotation","reconciled"],dimensions:[stock],note:"Position actuelle seulement. Pour comparer deux agences, utilisez deux périodes contenant l’arrêté. Pas de valorisation historique inventée."},
  purchases:{label:"Achats",metrics:["purchase","purchaseDocs","purchaseOrders","purchaseAvg","suppliers","purchaseLag","receiptRate","lateDeliveries"],dimensions:[purchaseMonths,suppliers]},
  suppliers:{label:"Fournisseurs",metrics:["purchase","suppliers","purchaseLag","purchaseDocs","purchaseOrders","otif","receiptRate","lateDeliveries"],dimensions:[suppliers,purchaseMonths],note:"Le délai documenté commande → facture ne mesure pas le délai de livraison."},
  receipts:{label:"Réceptions & mouvements",metrics:["movements","inflows","outflows","reconciled","linkedOrders","linkedInvoices","incompleteLines","overInvoiced","receiptRate","otif"],dimensions:[],note:"Preuves documentaires liées lorsqu’elles existent; réceptions physiques non prouvées."},

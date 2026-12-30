@@ -7,12 +7,15 @@ import {
   NA, formatAmount, formatCount, formatDate, formatDays, formatPercent, formatPoints, formatRatio, formatSignedPercent, formatTnd, formatTndShort, formatUnits,
 } from "./format.ts"
 import {
-  MARGIN_GLOSSARY, NAIVE_MODELS, agencyLabel, agencyOptions, agentLabel, coverageLabel, modelLabel, modelStatusLabel, opportunityStateLabel,
-  platformStatusLabel, priorityLabel, reportStatusLabel, roleLabel,
+  MARGIN_GLOSSARY, NAIVE_MODELS, NAIVE_REFERENCE_CAPTION, admissionLabel, agencyLabel, agencyOptions, agentLabel, amountBasisLabel, coverageLabel, modelLabel,
+  modelStatusLabel, opportunityStateLabel, platformStatusLabel, policyValidationLabel, priorityLabel, reasonLabel, reportStatusLabel, roleLabel, workflowStatusLabel,
 } from "./labels.ts"
 import { DEFAULT_PERIOD, NAMED_PERIODS, defaultPeriod, isIsoDate, lastClosedMonths } from "./period.ts"
 import { CSV_BOM, CSV_ROW_SEPARATOR, csvCell, toCsv } from "./csv.ts"
-import { ApiError, FAILURE_PRESENTATION, contractFailure, failureKind, httpFailure, toApiError } from "../apiErrors.ts"
+import { ApiError, FAILURE_PRESENTATION, contractFailure, describedFailure, errorCode, failureKind, failurePresentation, httpFailure, toApiError } from "../apiErrors.ts"
+import { WorkspaceError, budgetLine, readWorkspaceFailure, workspaceFailureMessage } from "../llmErrors.ts"
+import { agentAllowed, canReview, isGlobalAdmin, pageAllowed } from "./access.ts"
+import { nextTabIndex, trappedFocusIndex } from "./keyboard.ts"
 
 // French number formatting separates thousands with a narrow no-break space and writes the
 // unit after a no-break space; the assertions compare on ordinary spaces.
@@ -159,4 +162,158 @@ test("an unreachable server is an unavailable source, and a malformed response i
   assert.equal(contractFailure("date d'arrêté").kind, "invalid")
   assert.match(contractFailure("date d'arrêté").message, /non conforme au contrat/)
   assert.equal(toApiError(new Error("Réponse de mission invalide"), "z").message, "Réponse de mission invalide")
+})
+
+test("server codes of the admission rule, of absences and of amounts at stake have one French wording", () => {
+  assert.equal(admissionLabel("model_admitted"), "Modèle admis")
+  assert.equal(admissionLabel("naive_reference_retained"), "Référence naïve retenue")
+  assert.equal(admissionLabel("rejected"), "Rejeté")
+  assert.equal(admissionLabel("insufficient_history"), "Historique insuffisant")
+  assert.equal(NAIVE_REFERENCE_CAPTION, "Référence naïve — pas un modèle validé")
+  assert.equal(policyValidationLabel("parametres_non_valides_par_le_metier"), "Paramètres non validés par le métier")
+  assert.equal(reasonLabel("line_gross_amount_not_in_dataset"), "le montant brut avant remise des lignes n'est pas dans le jeu de données")
+  assert.equal(reasonLabel("position_as_of_date_outside_period"), "position à la date d'arrêté, hors de la période affichée")
+  assert.equal(reasonLabel("no_sales_in_reference_period"), "aucune vente sur la période de référence")
+  // A code the table does not know stays visible instead of being replaced by a guess.
+  assert.equal(reasonLabel("some_new_reason"), "some new reason")
+  assert.equal(amountBasisLabel("overdue_receivable_balance"), "solde échu des créances citées")
+  assert.equal(amountBasisLabel("gap_to_erp_threshold_at_unit_cost"), "écart au seuil ERP valorisé au coût unitaire")
+  assert.equal(amountBasisLabel("not_measured"), "aucune mesure disponible")
+  assert.deepEqual(["pending", "approved", "rejected"].map(workflowStatusLabel), ["En attente", "Approuvée", "Refusée"])
+  // The modelled name the server now publishes for the revenue candidate.
+  assert.equal(modelLabel("linear_trend"), "Tendance linéaire")
+})
+
+test("an unknown agency and an invalid period have their own message; any other refusal keeps the one of its status", () => {
+  const unknown = describedFailure("source analytique commune", 404, { error: { code: "AGENCY_NOT_FOUND", message: "Agence inconnue dans la source de données" } })
+  assert.deepEqual([unknown.kind, unknown.status, unknown.code], ["invalid", 404, "AGENCY_NOT_FOUND"])
+  assert.match(unknown.message, /^Agence inconnue : cette agence n'existe pas dans la source de données/)
+  assert.equal(failurePresentation(unknown).title, "Agence inconnue")
+  // The body the server sends for from > to, as observed.
+  const period = describedFailure("rapport", 400, { error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: { formErrors: ["Période invalide"], fieldErrors: {} } } })
+  assert.deepEqual([period.kind, period.status, period.code], ["invalid", 400, "INVALID_PERIOD"])
+  assert.match(period.message, /^Période invalide : la date de début doit précéder la date de fin/)
+  assert.equal(failurePresentation(period).title, "Période invalide")
+  assert.equal(describedFailure("rapport", 400, { error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: { formErrors: [], fieldErrors: { from: ["Date invalide"] } } } }).code, "INVALID_PERIOD")
+  // A 400 about something else is not renamed.
+  const other = describedFailure("rapport", 400, { error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: { formErrors: [], fieldErrors: { agency: ["Requis"] } } } })
+  assert.deepEqual([other.code, other.message], ["INVALID_REQUEST", "Requête refusée par le serveur (rapport, HTTP 400)."])
+  assert.equal(failurePresentation(other).title, "Réponse inexploitable")
+  // A 404 without the agency code, and an agency code on another status, keep the generic wording.
+  assert.equal(describedFailure("rapport", 404, null).message, "Requête refusée par le serveur (rapport, HTTP 404).")
+  assert.equal(describedFailure("rapport", 500, { error: { code: "AGENCY_NOT_FOUND" } }).kind, "unavailable")
+  const scope = describedFailure("rapport", 403, { error: { code: "AGENCY_FORBIDDEN" } })
+  assert.deepEqual([scope.kind, scope.code], ["forbidden", "AGENCY_FORBIDDEN"])
+  assert.match(scope.message, /hors de votre périmètre/)
+  assert.equal(failurePresentation(scope).actionLabel, "Changer de profil")
+  assert.equal(describedFailure("rapport", 401, { error: { code: "UNAUTHENTICATED" } }).kind, "expired")
+  assert.equal(errorCode({ error: { code: "X" } }), "X")
+  for (const body of [null, "texte", [], {}, { error: "x" }, { error: { code: 4 } }]) assert.equal(errorCode(body), null)
+})
+
+test("each cause of a failed LLM call has its own sentence, and a retry is offered only when the server says so", () => {
+  const body = (cause: string, retryable: boolean) => ({ error: { code: "AGENT_LLM_UNAVAILABLE", cause, message: "x", retryable, quotaCharged: false, budget: { callsToday: 3, dailyLimit: 40, failedCallsToday: 2 } } })
+  const expected: Record<string, string> = {
+    timeout: "Le fournisseur LLM n'a pas répondu dans le délai imparti — l'appel n'a pas été décompté.",
+    rate_limited: "Le fournisseur LLM limite temporairement le nombre d'appels — l'appel n'a pas été décompté.",
+    insufficient_credit: "Le fournisseur LLM n'a plus de crédit — l'appel n'a pas été décompté.",
+    refusal: "Le fournisseur LLM a refusé de répondre à cette demande — l'appel n'a pas été décompté.",
+    authentication: "Le fournisseur LLM refuse la clé configurée sur le serveur — l'appel n'a pas été décompté.",
+    unreachable: "Le fournisseur LLM est injoignable — l'appel n'a pas été décompté.",
+    provider_error: "Le fournisseur LLM a renvoyé une erreur — l'appel n'a pas été décompté.",
+    empty_response: "Le fournisseur LLM a renvoyé une réponse vide — l'appel n'a pas été décompté.",
+    other: "L'appel au fournisseur LLM a échoué — l'appel n'a pas été décompté.",
+  }
+  for (const [cause, sentence] of Object.entries(expected)) assert.equal(workspaceFailureMessage(readWorkspaceFailure(502, body(cause, false))), sentence, cause)
+  assert.equal(new Set(Object.values(expected)).size, 9)
+  // `retryable` is read, never deduced from the cause or from the status.
+  assert.equal(readWorkspaceFailure(504, body("timeout", true)).retryable, true)
+  assert.equal(readWorkspaceFailure(504, body("timeout", false)).retryable, false)
+  assert.equal(readWorkspaceFailure(503, { error: { code: "AGENT_LLM_UNAVAILABLE", cause: "unreachable", retryable: "yes" } }).retryable, false)
+  const credit = readWorkspaceFailure(503, body("insufficient_credit", false))
+  assert.deepEqual(credit, { status: 503, code: "AGENT_LLM_UNAVAILABLE", cause: "insufficient_credit", retryable: false, quotaCharged: false, budget: { callsToday: 3, dailyLimit: 40, failedCallsToday: 2 }, serverMessage: "x" })
+  assert.equal(budgetLine(credit.budget!), "3 / 40 appels LLM aujourd'hui · 2 échec(s) non décompté(s)")
+  assert.equal(budgetLine({ callsToday: 0, dailyLimit: 40, failedCallsToday: null }), "0 / 40 appels LLM aujourd'hui")
+  // Nothing is said about the quota when the server says nothing, and a charged call is stated as charged.
+  assert.equal(workspaceFailureMessage(readWorkspaceFailure(502, { error: { cause: "provider_error" } })), "Le fournisseur LLM a renvoyé une erreur.")
+  assert.equal(workspaceFailureMessage(readWorkspaceFailure(422, { error: { cause: "refusal", quotaCharged: true } })), "Le fournisseur LLM a refusé de répondre à cette demande — l'appel a été décompté du quota.")
+  // An unknown cause is not reworded: the server message is shown.
+  const unknown = readWorkspaceFailure(502, { error: { code: "AGENT_LLM_UNAVAILABLE", cause: "solar_flare", message: "Fournisseur indisponible" } })
+  assert.equal(unknown.cause, null)
+  assert.equal(workspaceFailureMessage(unknown), "Fournisseur indisponible")
+  assert.equal(readWorkspaceFailure(502, { error: { budget: { callsToday: 1 } } }).budget, null)
+})
+
+test("the other refusals of the workspace are worded from their code or status", () => {
+  assert.match(workspaceFailureMessage(readWorkspaceFailure(503, { error: { code: "AGENT_LLM_UNCONFIGURED" } })), /^Aucun fournisseur LLM n'est configuré/)
+  assert.equal(
+    workspaceFailureMessage(readWorkspaceFailure(429, { error: { code: "MODEL_BUDGET_EXCEEDED", budget: { callsToday: 40, dailyLimit: 40 } } })),
+    "Quota quotidien d'appels LLM atteint (40 / 40). Le résumé factuel gratuit reste disponible.",
+  )
+  assert.match(workspaceFailureMessage(readWorkspaceFailure(404, { error: { code: "AGENCY_NOT_FOUND" } })), /^Agence inconnue/)
+  assert.match(workspaceFailureMessage(readWorkspaceFailure(403, { error: { code: "AGENCY_FORBIDDEN" } })), /hors de votre périmètre/)
+  assert.match(workspaceFailureMessage(readWorkspaceFailure(401, null)), /^Session expirée/)
+  assert.match(workspaceFailureMessage(readWorkspaceFailure(403, null)), /^Accès refusé/)
+  assert.equal(workspaceFailureMessage(readWorkspaceFailure(409, { error: { code: "VERSION_CONFLICT", message: "Version obsolète" } })), "Version obsolète")
+  assert.equal(workspaceFailureMessage(readWorkspaceFailure(409, { error: { code: "VERSION_CONFLICT" } })), "VERSION_CONFLICT")
+  assert.equal(workspaceFailureMessage(readWorkspaceFailure(500, "<html>")), "Service indisponible (HTTP 500).")
+  const thrown = new WorkspaceError(readWorkspaceFailure(504, { error: { cause: "timeout", retryable: true, quotaCharged: false } }))
+  assert.ok(thrown instanceof Error)
+  assert.equal(thrown.message, "Le fournisseur LLM n'a pas répondu dans le délai imparti — l'appel n'a pas été décompté.")
+  assert.equal(thrown.failure.retryable, true)
+})
+
+test("a profile is offered only the pages and the specialists its role can use", () => {
+  const admin = { role: "admin", agencies: "*" as const, permissions: ["analytics.bi.read", "analytics.ds.read", "agentic.read"] }
+  const localAdmin = { ...admin, agencies: ["Sfax"] }
+  const manager = { role: "manager", agencies: ["Sfax"], permissions: ["analytics.bi.read", "analytics.ds.read", "agentic.read"] }
+  const accountant = { role: "accountant", agencies: ["Sfax"], permissions: ["analytics.bi.read", "analytics.ds.read"] }
+  const commercial = { role: "commercial", agencies: ["Sfax"], permissions: ["analytics.bi.read", "agentic.read"] }
+  const allowed = (ctx: Parameters<typeof pageAllowed>[1]) => ["overview", "missions", "actions", "director", "decisions", "reports", "audit", "administration"].filter((page) => pageAllowed(page, ctx))
+  assert.deepEqual(allowed(admin), ["overview", "missions", "actions", "director", "decisions", "reports", "audit", "administration"])
+  assert.deepEqual(allowed(localAdmin), ["overview", "missions", "actions", "director", "decisions", "reports"])
+  assert.deepEqual(allowed(manager), ["overview", "missions", "actions", "director", "decisions", "reports"])
+  assert.deepEqual(allowed(accountant), ["overview", "missions", "reports"])
+  assert.deepEqual(allowed(commercial), ["overview", "missions", "reports"])
+  assert.deepEqual(allowed({ role: "commercial", agencies: ["Sfax"], permissions: ["agentic.read"] }), ["overview", "missions"])
+  // Without a context (disconnected demo, rights still loading) nothing is hidden.
+  assert.equal(allowed(null).length, 8)
+  // An unknown role only gets what is open to every signed-in profile.
+  assert.deepEqual(allowed({ role: "intern", agencies: "*", permissions: [] }), ["overview", "missions"])
+  const agents = (ctx: Parameters<typeof agentAllowed>[1]) => (["revenue", "finance", "supply", "strategy", "director"] as const).filter((agent) => agentAllowed(agent, ctx))
+  assert.deepEqual(agents(admin), ["revenue", "finance", "supply", "strategy", "director"])
+  assert.deepEqual(agents(manager), ["revenue", "finance", "supply", "strategy", "director"])
+  assert.deepEqual(agents(commercial), ["revenue"])
+  assert.deepEqual(agents(accountant), ["finance"])
+  assert.deepEqual(agents({ role: "commercial", agencies: ["Sfax"], permissions: [] }), [])
+  assert.equal(agents(null).length, 5)
+  assert.deepEqual([admin, localAdmin, manager, accountant, commercial, null].map(canReview), [true, true, true, false, false, false])
+  assert.deepEqual([admin, localAdmin, manager, null].map(isGlobalAdmin), [true, false, false, false])
+  assert.equal(isGlobalAdmin({ role: "admin", agencies: ["*"], permissions: [] }), true)
+})
+
+test("arrow keys move between tabs and wrap around; Tab stays inside an open dialog", () => {
+  assert.equal(nextTabIndex("ArrowRight", 0, 3), 1)
+  assert.equal(nextTabIndex("ArrowRight", 2, 3), 0)
+  assert.equal(nextTabIndex("ArrowLeft", 0, 3), 2)
+  assert.equal(nextTabIndex("ArrowLeft", 2, 3), 1)
+  assert.equal(nextTabIndex("ArrowDown", 1, 3), 2)
+  assert.equal(nextTabIndex("ArrowUp", 1, 3), 0)
+  assert.equal(nextTabIndex("Home", 2, 3), 0)
+  assert.equal(nextTabIndex("End", 0, 3), 2)
+  for (const key of ["Enter", " ", "Tab", "a", "Escape"]) assert.equal(nextTabIndex(key, 1, 3), null, key)
+  assert.equal(nextTabIndex("ArrowRight", 0, 0), null)
+  assert.equal(nextTabIndex("ArrowRight", 3, 3), null)
+  assert.equal(nextTabIndex("ArrowRight", -1, 3), null)
+  // Forward from the last element, or from the dialog itself, goes to the first.
+  assert.equal(trappedFocusIndex(2, 3, false), 0)
+  assert.equal(trappedFocusIndex(-1, 3, false), 0)
+  assert.equal(trappedFocusIndex(1, 3, false), null)
+  // Backwards from the first element, or from the dialog itself, goes to the last.
+  assert.equal(trappedFocusIndex(0, 3, true), 2)
+  assert.equal(trappedFocusIndex(-1, 3, true), 2)
+  assert.equal(trappedFocusIndex(1, 3, true), null)
+  assert.equal(trappedFocusIndex(0, 0, false), null)
+  assert.equal(trappedFocusIndex(0, 1, false), 0)
+  assert.equal(trappedFocusIndex(0, 1, true), 0)
 })

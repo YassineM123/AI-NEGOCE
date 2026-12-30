@@ -1,5 +1,6 @@
 import type { AnalyticsOverview } from "./api"
-import { METRICS } from "./suite/analytics/model"
+import { METRICS, describeMetric } from "./suite/analytics/model"
+import { reasonLabel } from "./suite/labels"
 import { CSV_MIME, toCsv } from "./suite/csv"
 import { formatAmount, formatCount } from "./suite/format"
 import { agencyLabel, modelStatusLabel } from "./suite/labels"
@@ -33,7 +34,11 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
  // cohort of the invoices issued in the period, which is another measure.
  const portfolio=x?METRICS.debt.read(x):null
  const portfolioModule=(insights?.modules as Record<string,{reason?:unknown}|undefined>|undefined)?.debtPortfolio
- const portfolioReason=typeof portfolioModule?.reason==="string"?portfolioModule.reason:"Encours à l'arrêté non fourni par la source pour ce périmètre"
+ // Label and absence reason as the server words them (`bi.data.receivablesPortfolioAsOf`); the
+ // sentence of the module only for a payload that does not carry the block.
+ const portfolioWording=describeMetric(METRICS.debt,x)
+ const portfolioBlock=x?.bi.data.receivablesPortfolioAsOf
+ const portfolioReason=portfolioBlock?.reason?reasonLabel(portfolioBlock.reason):typeof portfolioModule?.reason==="string"?portfolioModule.reason:"Encours à l'arrêté non fourni par la source pour ce périmètre"
  const report=()=>x?{
   reportType:"unified_analytics_evidence",contractVersion:x.contractVersion,snapshotId:x.snapshotId,
   generatedAt:x.generatedAt,scope:x.scope,filters:x.bi.data.filters,
@@ -87,7 +92,7 @@ export default function UnifiedExperience({overview,agency,from,to,connected,onN
   {ready&&x?<>
    <div className="ux-kpis">
     <article><small>CA HT · TND</small><strong>{f3(x.bi.data.revenue)}</strong><span>Documents postés, avoirs inclus</span></article>
-    <article data-ux-kpi="receivables-portfolio"><small>Encours clients · TND</small><strong>{f3(portfolio)}</strong><span>{portfolio===null?portfolioReason:"Portefeuille ouvert à l'arrêté du "+x.snapshot.asOf}</span></article>
+    <article data-ux-kpi="receivables-portfolio"><small>{portfolioBlock?portfolioWording.label:"Encours clients"} · TND</small><strong>{f3(portfolio)}</strong><span>{portfolio===null?portfolioReason:portfolioBlock?portfolioBlock.overdueLabel+" : "+f3(portfolioBlock.overdue)+" TND":"Portefeuille ouvert à l'arrêté du "+x.snapshot.asOf}</span></article>
     <article><small>Clients distincts</small><strong>{formatCount(insights?.summary.customerCount)}</strong><span>IDs source, agence et période</span></article>
     <article><small>Modèles homologués</small><strong>0</strong><span>Prévisions pilotes uniquement</span></article>
    </div>

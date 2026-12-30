@@ -1,16 +1,19 @@
 import {useEffect,useMemo,useState,type FormEvent} from "react"
 import {ApiError,fetchSharedOverview,type AnalyticsOverview,type PlatformContext,type SharedFilters} from "../../api"
 import {toApiError} from "../../apiErrors"
-import {ANALYSES,METRICS,alignedToCutoff,delta,joinRows,previousScope,sameRevision,scopeCoverage,undocumentedStart,validScope,type Scope,type Unit} from "./model"
+import {ANALYSES,METRICS,alignedToCutoff,delta,describeMetric,joinRows,previousScope,referenceComparisons,salesByRepresentative,sameRevision,scopeCoverage,serverPreviousScope,sourceMissing,undocumentedStart,validScope,type Scope,type Unit} from "./model"
 import {biGroupFor,type BiView} from "../navigation"
 import {formatCount,formatDate,formatDays,formatPercent,formatPoints,formatSignedPercent,formatTnd,formatTndShort,formatUnits} from "../format"
-import {agencyLabel,agencyOptions,coverageLabel,platformStatusLabel} from "../labels"
+import {agencyLabel,agencyOptions,coverageLabel,platformStatusLabel,reasonLabel} from "../labels"
+import {Modal,TabList} from "../a11y"
 import {CSV_MIME,toCsv} from "../csv"
 import {SessionIssue,type IssueActions} from "../SessionIssue"
 
 type Pair={A:Scope;B:Scope}
 type Result={A:AnalyticsOverview;B:AnalyticsOverview;scopes:Pair}
-type Detail={title:string;description:string;unit:Unit;A:number|null;B:number|null}
+type Detail={title:string;description:string;unit:Unit;A:number|null;B:number|null;reasonA?:string|null;reasonB?:string|null}
+// "N/D (raison)" when the server says why a value is absent; the plain format otherwise.
+const withReason=(text:string,value:number|null,reason:string|null|undefined)=>value===null&&reason?text+" ("+reasonLabel(reason)+")":text
 // Tiles and bars round amounts (compact); tables, details and exports keep the three decimals.
 const fmt=(v:number|null,u:Unit,compact=false)=>u==="TND"?(compact?formatTndShort(v):formatTnd(v)):
   u==="%"?formatPercent(v):u==="j"?formatDays(v,1):u==="u"?formatUnits(v):formatCount(v)
@@ -50,6 +53,9 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
   contextFailure:ApiError|null;scope:SharedFilters;pending:boolean;refresh:number;onConnect:()=>void;onLegacy:()=>void;issue:IssueActions}) {
   const [draft,setDraft]=useState<Pair>(()=>headerPair(scope))
   const [applied,setApplied]=useState<Pair>(()=>headerPair(scope))
+  // True while B is "the period before A": its dates are then taken from the comparison block the
+  // server returns with A (audit BI-26), the browser rule being only the fallback of an older payload.
+  const [autoB,setAutoB]=useState(true),[draftAutoB,setDraftAutoB]=useState(true)
   const [result,setResult]=useState<Result|null>(null)
   const [loading,setLoading]=useState(false),[error,setError]=useState(""),[failure,setFailure]=useState<ApiError|null>(null)
   const headerKey=JSON.stringify([scope.agency,scope.from,scope.to])
@@ -62,7 +68,7 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
   // scopes of the previous header (for instance a provisional period, before the data cut-off is known).
   if(syncedHeader!==headerKey){
     const next=headerPair({agency:scope.agency,from:scope.from,to:scope.to})
-    setSyncedHeader(headerKey);setDraft(next);setApplied(next);setPage(0)
+    setSyncedHeader(headerKey);setDraft(next);setApplied(next);setAutoB(true);setDraftAutoB(true);setPage(0)
   }
   const config=ANALYSES[view],group=biGroupFor(view)
   const authorized=Boolean(token&&platform?.permissions.includes("analytics.bi.read")&&platform.platforms.bi.status==="available")
@@ -82,17 +88,38 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
     if([applied.A,applied.B].some(s=>s.agency!=="all"&&!agencies.includes(s.agency))){setLoading(false);return}
     const abort=new AbortController()
     setLoading(true)
-    Promise.all([fetchSharedOverview(token,applied.A,abort.signal),fetchSharedOverview(token,applied.B,abort.signal)]).then(([A,B])=>{
+    const read=async():Promise<Result>=>{
+      if(!autoB){
+        const [A,B]=await Promise.all([fetchSharedOverview(token,applied.A,abort.signal),fetchSharedOverview(token,applied.B,abort.signal)])
+        return {A,B,scopes:applied}
+      }
+      const A=await fetchSharedOverview(token,applied.A,abort.signal)
+      const scopeB=serverPreviousScope(A,applied.A)??applied.B
+      return {A,B:await fetchSharedOverview(token,scopeB,abort.signal),scopes:{A:applied.A,B:scopeB}}
+    }
+    read().then(next=>{
       if(abort.signal.aborted)return
-      if(!sameRevision(A,B)){setError("Les deux réponses ne partagent pas la même révision / source. Actualisez pour éviter un écart incohérent.");return}
-      setResult({A,B,scopes:applied})
+      if(!sameRevision(next.A,next.B)){setError("Les deux réponses ne partagent pas la même révision / source. Actualisez pour éviter un écart incohérent.");return}
+      setResult(next)
     }).catch(e=>{if(!abort.signal.aborted)setFailure(toApiError(e,"source analytique commune"))}).finally(()=>{if(!abort.signal.aborted)setLoading(false)})
     return()=>abort.abort()
-  },[token,authorized,pending,applied,refresh,agenciesKey])
+  },[token,authorized,pending,applied,autoB,refresh,agenciesKey])
   useEffect(()=>{setSearch("");setPage(0);setDetail(null)},[view])
   const dim=config.dimensions.find(d=>d.id===dimensions[view])??config.dimensions[0]
   const measure=dim?.measures.find(m=>m.id===measures[view])??dim?.measures[0]
-  const metricRows=useMemo(()=>config.metrics.map(id=>{const m=METRICS[id];const A=result?m.read(result.A):null,B=result?m.read(result.B):null;return {...m,A,B}}),[view,result])
+  const allMetricRows=useMemo(()=>config.metrics.map(id=>{const m=METRICS[id];const A=result?m.read(result.A):null,B=result?m.read(result.B):null
+    // Label and formula are those the server wrote for perimeter A; each side keeps its own absence reason.
+    const a=describeMetric(m,result?.A??null),b=describeMetric(m,result?.B??null)
+    return {...m,label:a.label,formula:a.formula,A,B,reasonA:a.reason,reasonB:b.reason,governed:Boolean(m.kpi)}}),[view,result])
+  // An indicator whose source is absent from the dataset on both sides is named on one line, not shown as an empty tile.
+  const missingRows=allMetricRows.filter(m=>m.A===null&&m.B===null&&sourceMissing(m.reasonA)&&sourceMissing(m.reasonB))
+  const metricRows=allMetricRows.filter(m=>!missingRows.includes(m))
+  const governedRows=metricRows.filter(m=>m.governed)
+  const references=referenceComparisons(result?.A??null)
+  const representatives=view==="sales"?salesByRepresentative(result?.A??null):null
+  // B is the server's previous period when its dates are those of the comparison block of A.
+  const previousReference=result?references.find(r=>r.key==="previousPeriod"&&r.from===result.scopes.B.from&&r.to===result.scopes.B.to&&result.scopes.A.agency===result.scopes.B.agency):undefined
+  const variationLabel=previousReference?.shortLabel??"Variation A / B"
   const rows=useMemo(()=>result&&measure?joinRows(measure.read(result.A),measure.read(result.B),result.scopes.A,result.scopes.B,dim?.monthly):[],[result,measure,dim])
   const filtered=useMemo(()=>rows.filter(r=>r.label.toLocaleLowerCase("fr").includes(search.toLocaleLowerCase("fr"))).sort((x,y)=>{
     if(sort.by==="label")return x.label.localeCompare(y.label,"fr")*(sort.desc?-1:1)
@@ -104,8 +131,9 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
   const pages=Math.max(1,Math.ceil(filtered.length/10)),currentPage=Math.min(page,pages-1)
   const top=rows.slice(0,6),maximum=Math.max(1,...top.flatMap(r=>[Math.abs(r.a??0),Math.abs(r.b??0)]))
   const changed=JSON.stringify(draft)!==JSON.stringify(applied)
-  const change=(side:"A"|"B",value:Scope)=>setDraft(p=>({...p,[side]:value}))
-  const submit=(e:FormEvent)=>{e.preventDefault();setPage(0);setApplied({A:{...draft.A},B:{...draft.B}})}
+  // Editing either perimeter by hand makes B an explicit choice; the two buttons above restore "the period before A".
+  const change=(side:"A"|"B",value:Scope)=>{setDraftAutoB(false);setDraft(p=>({...p,[side]:value}))}
+  const submit=(e:FormEvent)=>{e.preventDefault();setPage(0);setAutoB(draftAutoB);setApplied({A:{...draft.A},B:{...draft.B}})}
   const openDetail=(m:Detail)=>setDetail(m)
   // Both responses share one revision, hence one cut-off date.
   const cutoff=result?.A.snapshot.asOf??""
@@ -118,20 +146,20 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
   const exportReport=(type:"csv"|"json")=>{
     if(!result)return
     const metadata={scopes:result.scopes,snapshotA:result.A.snapshotId,snapshotB:result.B.snapshotId,source:result.A.snapshot,readOnly:true,view,coverageA:result.A.insights?.coverage,coverageB:result.B.insights?.coverage}
-    const values=metricRows.map(({id,label,unit,formula,A,B})=>({id,label,unit,formula,A,B,...delta(A,B,unit)}))
+    const values=allMetricRows.map(({id,label,unit,formula,A,B,reasonA,reasonB})=>({id,label,unit,formula,A,B,reasonA,reasonB,...delta(A,B,unit)}))
     if(type==="json")download("ai-negoce-"+view+"-comparaison.json",JSON.stringify({...metadata,metrics:values,dimension:dim?.label,measure:measure?.label,rows},null,2),"application/json")
     else {
-      const csv:unknown[][]=[["Source",metadata.source.source],["Arrêté",metadata.source.asOf],["Révision",metadata.source.revision??"N/D"],["Périmètre A",scopeText(result.scopes.A)],["Périmètre B",scopeText(result.scopes.B)],["Indicateur","Unité","Formule","A","B","Écart","Variation %"],...values.map(m=>[m.label,m.unit,m.formula,m.A,m.B,m.absolute,m.percent]),[],["Ventilation",dim?.label,measure?.label],["Groupe","A","B","Écart","Variation %"],...rows.map(r=>{const d=delta(r.a,r.b,measure?.unit??"nb");return [r.label,r.a,r.b,d.absolute,d.percent]})]
+      const csv:unknown[][]=[["Source",metadata.source.source],["Arrêté",metadata.source.asOf],["Révision",metadata.source.revision??"N/D"],["Périmètre A",scopeText(result.scopes.A)],["Périmètre B",scopeText(result.scopes.B)],["Indicateur","Unité","Formule","A","B","Écart","Variation %","Absence A","Absence B"],...values.map(m=>[m.label,m.unit,m.formula,m.A,m.B,m.absolute,m.percent,m.reasonA?reasonLabel(m.reasonA):"",m.reasonB?reasonLabel(m.reasonB):""]),[],["Ventilation",dim?.label,measure?.label],["Groupe","A","B","Écart","Variation %"],...rows.map(r=>{const d=delta(r.a,r.b,measure?.unit??"nb");return [r.label,r.a,r.b,d.absolute,d.percent]})]
       download("ai-negoce-"+view+"-comparaison.csv",toCsv(csv),CSV_MIME)
     }
   }
   return <section className="suite-bi" aria-label="Analyse comparative A/B">
-    <nav className="suite-local-tabs" aria-label="Analyses du domaine">{group.views.map(v=><button key={v.id} aria-current={view===v.id?"page":undefined} onClick={()=>onView(v.id)}>{v.label}</button>)}</nav>
+    <TabList label="Analyses du domaine" tabs={group.views} selected={view} onSelect={onView}/>
     <form className="suite-panel suite-comparison-form" onSubmit={submit}>
       <header><h2>Comparer deux périmètres</h2><div className="suite-actions">
-        <button type="button" onClick={()=>setDraft(p=>({A:{...p.B},B:{...p.A}}))}>Inverser A/B</button>
-        <button type="button" onClick={()=>setDraft(p=>({...p,B:previousScope(p.A)}))}>Période précédente</button>
-        <button type="button" onClick={()=>setDraft(headerPair(scope))}>Réinitialiser</button>
+        <button type="button" onClick={()=>{setDraftAutoB(false);setDraft(p=>({A:{...p.B},B:{...p.A}}))}}>Inverser A/B</button>
+        <button type="button" onClick={()=>{setDraftAutoB(true);setDraft(p=>({...p,B:previousScope(p.A)}))}}>Période précédente</button>
+        <button type="button" onClick={()=>{setDraftAutoB(true);setDraft(headerPair(scope))}}>Réinitialiser</button>
       </div></header>
       <div className="suite-scopes"><ScopeForm side="A" value={draft.A} agencies={agencies} onChange={v=>change("A",v)}/><ScopeForm side="B" value={draft.B} agencies={agencies} onChange={v=>change("B",v)}/></div>
       <div className="suite-form-foot"><span>{changed?"Modifications non appliquées":result?"Périmètres appliqués":"Les données sont calculées par le serveur autorisé."} · Le périmètre A reprend l’agence et la période du bandeau ; B est la période précédente de même durée.</span><button className="suite-primary" type="submit" disabled={!authorized||loading||!validScope(draft.A)||!validScope(draft.B)}>Comparer</button></div>
@@ -146,19 +174,39 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
     {loading&&<div className="suite-panel suite-empty" role="status">Calcul des deux périmètres…</div>}
     {result&&<div className="suite-provenance" data-suite-snapshot-a={result.A.snapshotId} data-suite-snapshot-b={result.B.snapshotId}>
       <span>{result.A.snapshot.isSynthetic?"Données synthétiques du serveur":"Source non synthétique — vérifier la certification"} · {result.A.snapshot.source} · arrêté {result.A.snapshot.asOf} · révision {result.A.snapshot.revision??"N/D"}</span>
-      <span>A : {scopeText(result.scopes.A)} — B : {scopeText(result.scopes.B)}</span>
+      <span>A : {scopeText(result.scopes.A)} — B : {scopeText(result.scopes.B)}{previousReference?" · B = "+previousReference.label:""}</span>
       <span>Couverture des coûts — A : {coverageLabel(result.A.bi.data.marginCoverage)} · B : {coverageLabel(result.B.bi.data.marginCoverage)}</span>
     </div>}
     {result&&coverage&&unequal&&<div className="suite-panel suite-cutoff" role="status" data-suite-cutoff={cutoff}>
       <div><b>Durées observées différentes</b>
         <p>Les données s’arrêtent au {formatDate(cutoff)}. {coverageText("A")}. {coverageText("B")}. Les écarts ci-dessous comparent donc des durées différentes.</p></div>
-      {aligned&&<button type="button" className="suite-primary" onClick={()=>{setPage(0);setDraft(aligned);setApplied(aligned)}}>Comparer à durée égale</button>}
+      {aligned&&<button type="button" className="suite-primary" onClick={()=>{setPage(0);setDraftAutoB(true);setAutoB(true);setDraft(aligned);setApplied(aligned)}}>Comparer à durée égale</button>}
     </div>}
     {history.map(h=><p className="suite-note" role="note" key={h.side} data-suite-history={h.side}>Périmètre {h.side} : aucune vente enregistrée avant {h.first.slice(5)}/{h.first.slice(0,4)}, alors qu’il commence le {formatDate(result!.scopes[h.side].from)}. Ses totaux couvrent donc moins de mois que sa durée : lisez les écarts avec cette réserve.</p>)}
     {config.note&&<p className="suite-note">{config.note}</p>}
-    <div className="suite-kpis">{metricRows.slice(0,4).map(m=><button type="button" key={m.id} className="suite-kpi" data-suite-kpi={m.id} title={result?"A : "+fmt(m.A,m.unit)+" · B : "+fmt(m.B,m.unit):undefined} onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B})}>
+    <div className="suite-kpis">{metricRows.slice(0,4).map(m=><button type="button" key={m.id} className="suite-kpi" data-suite-kpi={m.id} title={result?m.formula+" — A : "+withReason(fmt(m.A,m.unit),m.A,m.reasonA)+" · B : "+withReason(fmt(m.B,m.unit),m.B,m.reasonB):undefined} onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B,reasonA:m.reasonA,reasonB:m.reasonB})}>
       <span>{m.label}</span><div className="suite-value-a"><b>A</b><strong>{fmt(m.A,m.unit,true)}</strong></div>
       <div className="suite-value-b"><b>B</b>{fmt(m.B,m.unit,true)}</div><Delta a={m.A} b={m.B} unit={m.unit}/></button>)}</div>
+    {result&&references.length>0&&<section className="suite-panel" data-suite-references aria-label="Comparaisons de référence calculées par le serveur"><header><h2>Chiffre d’affaires HT : comparaisons de référence</h2></header>
+      <div className="suite-table-wrap"><table><thead><tr><th>Comparaison</th><th>CA HT de référence</th><th>Variation du CA HT</th></tr></thead>
+      <tbody>{references.map(r=><tr key={r.key} data-suite-reference={r.key}><td title={r.label}>{r.shortLabel}</td>
+        <td>{r.revenue===null?"N/D"+(r.reason?" — "+reasonLabel(r.reason):""):formatTnd(r.revenue)}</td>
+        <td>{r.changePercent===null?"N/D"+(r.revenue!==null&&r.reason?" — "+reasonLabel(r.reason):""):formatSignedPercent(r.changePercent)}</td></tr>)}</tbody></table></div>
+      <p className="suite-note">Périodes de référence et variations calculées par le serveur pour le périmètre A ({result.A.insights?.comparison?.current?.label??scopeText(result.scopes.A)}).</p>
+    </section>}
+    {result&&governedRows.length>0&&<section className="suite-panel" data-suite-governed aria-label="Indicateurs gouvernés"><header><h2>Indicateurs gouvernés par le serveur</h2></header>
+      <div className="suite-table-wrap"><table><thead><tr><th>Indicateur</th><th>A</th><th>B</th><th>Écart</th><th>Formule</th></tr></thead>
+      <tbody>{governedRows.map(m=>{const d=delta(m.A,m.B,m.unit);return <tr key={m.id} data-suite-governed-kpi={m.id}><td><button type="button" className="suite-text-button" title={m.formula} onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B,reasonA:m.reasonA,reasonB:m.reasonB})}>{m.label}</button></td>
+        <td data-suite-reason={m.reasonA??undefined}>{withReason(fmt(m.A,m.unit),m.A,m.reasonA)}</td><td data-suite-reason={m.reasonB??undefined}>{withReason(fmt(m.B,m.unit),m.B,m.reasonB)}</td>
+        <td>{signed(d.absolute,formatDelta(d.absolute,m.unit))}</td><td className="suite-formula">{m.formula}</td></tr>})}</tbody></table></div>
+    </section>}
+    {result&&missingRows.map(m=><p className="suite-note" role="note" key={m.id} data-suite-unavailable={m.id}>Non disponible : {m.label} — {reasonLabel(m.reasonA)}.</p>)}
+    {representatives&&(representatives.status==="observed"?<section className="suite-panel" data-suite-representatives aria-label={representatives.label}><header><h2>{representatives.label} · périmètre A</h2></header>
+      <div className="suite-table-wrap"><table><thead><tr><th>Commercial</th><th>CA HT</th><th>Factures</th><th>Part du CA</th></tr></thead>
+      <tbody>{representatives.rows.map(r=><tr key={r.representative}><td>{r.representative}</td><td>{formatTnd(r.revenue)}</td><td>{formatCount(r.invoices)}</td><td>{formatPercent(r.sharePercent)}</td></tr>)}
+      {!representatives.rows.length&&<tr><td colSpan={4}>Aucun commercial sur ce périmètre.</td></tr>}</tbody></table></div>
+      <p className="suite-note">{representatives.formula} {formatCount(representatives.representativeCount)} commercial(aux) sur le périmètre · CA sans commercial renseigné : {formatTnd(representatives.unassignedRevenue)}.</p>
+    </section>:<p className="suite-note" role="note" data-suite-unavailable="representatives">Non disponible : ventes par commercial — {representatives.reasonCode?reasonLabel(representatives.reasonCode):representatives.reason}.</p>)}
     <div className="suite-analysis-toolbar suite-panel">
       {dim&&<><label>Ventiler par<select value={dim.id} onChange={e=>{setDimensions(p=>({...p,[view]:e.target.value}));setMeasures(p=>({...p,[view]:""}));setPage(0);setSearch("")}}>{config.dimensions.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select></label>
         {measure&&<label>Indicateur<select value={measure.id} onChange={e=>{setMeasures(p=>({...p,[view]:e.target.value}));setPage(0)}}>{dim.measures.map(m=><option key={m.id} value={m.id}>{m.label}</option>)}</select></label>}</>}
@@ -171,13 +219,13 @@ export default function ComparisonWorkspace({view,onView,token,platform,checking
       <p className="suite-note">Longueur des barres : valeur absolue ; les montants restent signés. Les écarts de taux se lisent en points (pts). {dim.note}</p>
     </div>}
     {dim&&measure&&<section className="suite-panel"><header><h2>Comparatif détaillé</h2><input aria-label="Rechercher dans le comparatif" type="search" placeholder="Rechercher" value={search} onChange={e=>{setSearch(e.target.value);setPage(0)}}/></header>
-      <div className="suite-table-wrap"><table><thead><tr>{([["label","Groupe"],["a","Valeur A"],["b","Valeur B"],["delta","Écart"]] as const).map(([by,label])=><th key={by}><button type="button" onClick={()=>setSort(p=>({by,desc:p.by===by?!p.desc:by!=="label"}))}>{label} {sort.by===by?(sort.desc?"↓":"↑"):"↕"}</button></th>)}<th>Variation</th></tr></thead>
+      <div className="suite-table-wrap"><table><thead><tr>{([["label","Groupe"],["a","Valeur A"],["b","Valeur B"],["delta","Écart"]] as const).map(([by,label])=><th key={by}><button type="button" onClick={()=>setSort(p=>({by,desc:p.by===by?!p.desc:by!=="label"}))}>{label} {sort.by===by?(sort.desc?"↓":"↑"):"↕"}</button></th>)}<th title={previousReference?.label}>{variationLabel}</th></tr></thead>
       <tbody>{filtered.slice(currentPage*10,currentPage*10+10).map(r=>{const d=delta(r.a,r.b,measure.unit);return <tr key={r.key}><td><button className="suite-text-button" onClick={()=>openDetail({title:r.label,description:dim.note??measure.label,unit:measure.unit,A:r.a,B:r.b})}>{r.label}</button></td><td>{fmt(r.a,measure.unit)}</td><td>{fmt(r.b,measure.unit)}</td><td>{signed(d.absolute,formatDelta(d.absolute,measure.unit))}</td><td>{formatVariation(d.percent,measure.unit)}</td></tr>})}
       {!filtered.length&&<tr><td colSpan={5}>Aucun résultat disponible.</td></tr>}</tbody></table></div>
       <div className="suite-table-footer"><button disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Précédent</button><span>{currentPage+1} / {pages}</span><button disabled={currentPage>=pages-1} onClick={()=>setPage(currentPage+1)}>Suivant</button></div>
     </section>}
-    {expanded&&<section className="suite-panel"><header><h2>Tous les indicateurs</h2></header><div className="suite-table-wrap"><table><thead><tr><th>Indicateur</th><th>A</th><th>B</th><th>Écart</th><th>Variation</th></tr></thead><tbody>{metricRows.map(m=>{const d=delta(m.A,m.B,m.unit);return <tr key={m.id}><td><button className="suite-text-button" onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B})}>{m.label}</button></td><td>{fmt(m.A,m.unit)}</td><td>{fmt(m.B,m.unit)}</td><td>{signed(d.absolute,formatDelta(d.absolute,m.unit))}</td><td>{formatVariation(d.percent,m.unit)}</td></tr>})}</tbody></table></div></section>}
+    {expanded&&<section className="suite-panel"><header><h2>Tous les indicateurs</h2></header><div className="suite-table-wrap"><table><thead><tr><th>Indicateur</th><th>A</th><th>B</th><th>Écart</th><th title={previousReference?.label}>{variationLabel}</th></tr></thead><tbody>{metricRows.map(m=>{const d=delta(m.A,m.B,m.unit);return <tr key={m.id}><td><button className="suite-text-button" title={m.formula} onClick={()=>openDetail({title:m.label,description:m.formula,unit:m.unit,A:m.A,B:m.B,reasonA:m.reasonA,reasonB:m.reasonB})}>{m.label}</button></td><td>{withReason(fmt(m.A,m.unit),m.A,m.reasonA)}</td><td>{withReason(fmt(m.B,m.unit),m.B,m.reasonB)}</td><td>{signed(d.absolute,formatDelta(d.absolute,m.unit))}</td><td>{formatVariation(d.percent,m.unit)}</td></tr>})}</tbody></table></div></section>}
     <button className="suite-text-button" onClick={onLegacy}>Ouvrir les analyses détaillées existantes (BI 360 / V6)</button>
-    {detail&&<div className="modal-overlay" onMouseDown={()=>setDetail(null)}><section className="modal" role="dialog" aria-modal="true" aria-label={detail.title} onMouseDown={e=>e.stopPropagation()}><div className="modal-header"><h2>{detail.title}</h2><button type="button" onClick={()=>setDetail(null)}>Fermer</button></div><p>{detail.description}</p><p>A : {fmt(detail.A,detail.unit)} · B : {fmt(detail.B,detail.unit)}</p><Delta a={detail.A} b={detail.B} unit={detail.unit}/>{result&&<p className="suite-note">Source : {result.A.snapshot.source}, révision {result.A.snapshot.revision??"N/D"}, arrêtée au {result.A.snapshot.asOf}. Aucun write-back ERP.</p>}</section></div>}
+    {detail&&<Modal label={detail.title} onClose={()=>setDetail(null)}><div className="modal-header"><h2>{detail.title}</h2><button type="button" onClick={()=>setDetail(null)}>Fermer</button></div><p>{detail.description}</p><p>A : {withReason(fmt(detail.A,detail.unit),detail.A,detail.reasonA)} · B : {withReason(fmt(detail.B,detail.unit),detail.B,detail.reasonB)}</p><Delta a={detail.A} b={detail.B} unit={detail.unit}/>{result&&<p className="suite-note">Source : {result.A.snapshot.source}, révision {result.A.snapshot.revision??"N/D"}, arrêtée au {result.A.snapshot.asOf}. Aucun write-back ERP.</p>}</Modal>}
   </section>
 }

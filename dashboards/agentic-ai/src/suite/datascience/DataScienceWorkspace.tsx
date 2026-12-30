@@ -5,18 +5,28 @@ import { useState, type ReactNode } from "react"
 import type { AnalyticsOverview, DataScienceSelection, SharedFilters } from "../../api"
 import type { ApiError } from "../../apiErrors"
 import { DS_GROUPS, DS_MENU_GROUPS, dsGroupFor, type DsView } from "../navigation"
-import { MARGIN_GLOSSARY, agencyLabel, modelLabel } from "../labels"
+import { MARGIN_GLOSSARY, NAIVE_MODELS, NAIVE_REFERENCE_CAPTION, agencyLabel, modelLabel, policyValidationLabel } from "../labels"
 import { SessionIssue, type IssueActions } from "../SessionIssue"
+import { TabList } from "../a11y"
 import {
+  admissionView,
+  comparisonSentence,
   historyTooShort,
   homePriorities,
+  modelAdmitted,
   modelName,
   modelRegistry,
   monthLabel,
+  probabilityLabel,
+  registryBreakdown,
   registrySummary,
   registryTotals,
   revenueSeries,
   statusLabel,
+  stockStatusRows,
+  stockStatusTone,
+  windowSentence,
+  type AdmissionView,
   type Ds,
   type RegistryEntry,
 } from "./model"
@@ -62,7 +72,7 @@ const VIEW_TITLES: Record<DsView, { title: string; subtitle: string }> = {
   home: { title: "Vue du jour", subtitle: "Portefeuille, tendance et points à suivre sur le périmètre sélectionné" },
   clients: { title: "Clients 360° & RFM", subtitle: "Récence, fréquence et valeur observées par client" },
   tasks: { title: "Tâches & équipes", subtitle: "Suivi des recommandations transmises aux agents" },
-  forecast: { title: "Prévisions & tendances", subtitle: "Modèles évalués sur des mois clos non vus à l'entraînement" },
+  forecast: { title: "Prévisions & tendances", subtitle: "Séries évaluées sur des mois clos non vus à l'entraînement ; décision d'admission publiée par le serveur" },
   churn: { title: "Risques clients", subtitle: "Inactivité observée et test du modèle de non-réachat" },
   affinity: { title: "Ventes croisées", subtitle: "Articles achetés ensemble, par facture et par agence" },
   cash: { title: "Encaissements & relances", subtitle: "Créances à l'arrêté, priorités de relance et paiements documentés" },
@@ -72,7 +82,7 @@ const VIEW_TITLES: Record<DsView, { title: string; subtitle: string }> = {
   optim: { title: "Rentabilité & scénarios", subtitle: "Marge brute par client et par article, sensibilités" },
   quality: { title: "Qualité & anomalies", subtitle: "Couverture des données et rapprochements" },
   impact: { title: "Impact des actions", subtitle: "Résultat observé après une décision" },
-  models: { title: "Modèles & validation", subtitle: "Registre des modèles évalués, face à leur référence naïve" },
+  models: { title: "Modèles & validation", subtitle: "Registre des séries évaluées et décision d'admission publiée pour chacune" },
   assistant: { title: "Assistant de direction", subtitle: "Questions en langage naturel sur les constats" },
   data: { title: "Sources de données", subtitle: "Provenance, arrêté et limites du jeu analysé" },
 }
@@ -125,21 +135,47 @@ function Unavailable({ title, reason, needs, erp }: { title: string; reason: str
   )
 }
 
+/**
+ * Version of the policy whose thresholds drive a result, with the validation state the server
+ * publishes for it (audit DS-08). Renders nothing when the payload names no policy.
+ */
+export function PolicyNote({ version, validation, detail }: { version?: string | null; validation?: string | null; detail?: string }) {
+  if (!version) return null
+  return (
+    <p className="ds-notice ds-tone-warn ds-policy" role="note" data-ds-policy={version}>
+      <b>{validation ? policyValidationLabel(validation) : "État de validation des paramètres non publié"}</b> · politique {version}
+      {detail ? " · " + detail : ""}
+    </p>
+  )
+}
+
+/** Reads a numeric threshold of a policy block; the block is open-ended, so an absent key is null. */
+const threshold = (policy: Record<string, unknown> | undefined, key: string): number | null => {
+  const value = policy?.[key]
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+/** The comparison with the naive reference, written from the admission block only. */
+function AdmissionSummary({ view }: { view: AdmissionView }) {
+  return (
+    <p className="suite-note" data-ds-admission={view.decision ?? "undocumented"}>
+      {comparisonSentence(view)}
+      {view.reason && view.decision !== "insufficient_history" ? " " + view.reason : ""}
+    </p>
+  )
+}
+
+const gainLabel = (ratioValue: number | null) => (ratioValue === null ? "N/D" : (ratioValue > 0 ? "+" : "") + ratio(ratioValue))
+const band = (lower: number | null, upper: number | null, reason: string | null) =>
+  lower !== null && upper !== null ? `${tnd(lower)} → ${tnd(upper)}` : (reason ?? "Bande non publiée")
+
 export default function DataScienceWorkspace(props: Props) {
   const { view, onView, overview, connected, failure, issue, filters, onConnect, onOpenAgent, onMission, onWidenPeriod } = props
   const group = dsGroupFor(view)
   const heading = VIEW_TITLES[view]
   // Views without a data source are not offered as tabs (see DS_VIEWS_WITHOUT_SOURCE).
   const menuViews = DS_MENU_GROUPS.find((g) => g.id === group.id)?.views ?? []
-  const tabs = (
-    <nav className="suite-local-tabs" aria-label="Analyses Data Science">
-      {menuViews.map((v) => (
-        <button type="button" key={v.id} aria-current={v.id === view ? "page" : undefined} onClick={() => onView(v.id)}>
-          {v.label}
-        </button>
-      ))}
-    </nav>
-  )
+  const tabs = <TabList label="Analyses Data Science" tabs={menuViews} selected={view} onSelect={onView} />
   const frame = (body: ReactNode, aside?: ReactNode) => (
     <div className="suite-ds" data-ds-view={view}>
       <div className="ds-head">
@@ -269,9 +305,9 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
               <li>
                 <span>
                   <b>Prévision de CA</b>
-                  <small>{nextForecast ? `${monthLabel(nextForecast.month)} : ${tndShort(nextForecast.value)}` : "Aucun chiffre publié"}</small>
+                  <small>{nextForecast ? `${monthLabel(nextForecast.month)} : ${tndShort(nextForecast.value)}` : "Aucun chiffre de modèle publié"}</small>
                 </span>
-                <Tag value={ds.forecast.status} />
+                <Tag value={ds.forecast.admission?.decision ?? ds.forecast.status} />
               </li>
               <li>
                 <span>
@@ -372,7 +408,9 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             provenance={provenance}
             action={(r) => <MissionButton onMission={onMission} selection={{ kind: "customer", agency: r.agency, keys: [r.customerId] }} />}
           />
+          {windowSentence(c.window) && <p className="suite-note" data-ds-window="customers">{windowSentence(c.window)}.</p>}
           <p className="suite-note">{c.note}</p>
+          <PolicyNote version={c.policy?.version} validation={c.policy?.validation} detail="seuils de récence, de fréquence et de valeur des segments" />
         </Panel>
       </>
     )
@@ -399,45 +437,135 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
   if (view === "forecast") {
     type Row = NonNullable<typeof forecasts>["rows"][number]
     const rows = forecasts?.rows ?? []
+    const revenue = admissionView(ds.forecast.admission, ds.forecast.status)
+    const reference = ds.forecast.referenceForecast ?? null
+    const policyVersion = revenue.policyVersion ?? forecasts?.policyVersion ?? ds.skuDemand.policyVersion ?? null
+    const policyValidation = decision?.policy && decision.policy.version === policyVersion ? decision.policy.validation : null
+    const admitted = (r: Row) => modelAdmitted(r.admission, r.status)
     const columns: Column<Row>[] = [
       { key: "kind", label: "Mesure", value: (r) => (r.kind === "collections" ? "Encaissements" : "Ventes HT") },
-      { key: "label", label: "Périmètre", value: (r) => r.label },
-      { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle retenu", value: (r) => (r.model ? modelLabel(r.model) : null) },
-      { key: "wape", label: "WAPE", value: (r) => r.wape, render: (r) => ratio(r.wape), numeric: true },
-      { key: "baseline", label: "WAPE de référence", value: (r) => r.baselineWape, render: (r) => ratio(r.baselineWape), numeric: true },
-      { key: "bias", label: "Biais", value: (r) => r.bias, render: (r) => ratio(r.bias), numeric: true },
-      { key: "next", label: "Prochain mois", value: (r) => r.predictions[0]?.amountTnd ?? null, render: (r) => (r.predictions[0] ? `${monthLabel(r.predictions[0].month)} : ${tnd(r.predictions[0].amountTnd)}` : "N/D"), numeric: true },
+      { key: "label", label: "Périmètre", value: (r) => (r.dimension === "family" && r.agency ? `${r.label} · ${r.agency}` : r.label) },
+      { key: "status", label: "Décision", value: (r) => admissionView(r.admission, r.status).label, render: (r) => <Tag value={r.admission?.decision ?? r.status} /> },
+      { key: "model", label: "Candidat", value: (r) => (r.admission?.modelName ?? r.model ? modelLabel(r.admission?.modelName ?? r.model) : null) },
+      { key: "wape", label: "Erreur du candidat (WAPE)", value: (r) => r.admission?.modelWape ?? r.wape, render: (r) => ratio(r.admission?.modelWape ?? r.wape), numeric: true },
+      { key: "reference", label: "Référence naïve", value: (r) => (r.admission?.referenceName ? modelLabel(r.admission.referenceName) : null) },
+      { key: "baseline", label: "Erreur de la référence (WAPE)", value: (r) => r.admission?.referenceWape ?? r.baselineWape, render: (r) => ratio(r.admission?.referenceWape ?? r.baselineWape), numeric: true },
+      { key: "gain", label: "Gain en test", value: (r) => r.admission?.relativeGain ?? null, render: (r) => gainLabel(r.admission?.relativeGain ?? null), numeric: true },
+      { key: "required", label: "Gain exigé", value: (r) => r.admission?.requiredRelativeGain ?? null, render: (r) => ratio(r.admission?.requiredRelativeGain ?? null), numeric: true },
+      { key: "origins", label: "Origines", value: (r) => r.admission?.origins ?? null, render: (r) => count(r.admission?.origins ?? null), numeric: true },
+      // A figure of the model only when the server admitted a model.
+      { key: "next", label: "Prévision du modèle", value: (r) => (admitted(r) ? (r.predictions[0]?.amountTnd ?? null) : null), render: (r) => (admitted(r) && r.predictions[0] ? `${monthLabel(r.predictions[0].month)} : ${tnd(r.predictions[0].amountTnd)}` : "Aucune"), numeric: true },
+      {
+        key: "naive",
+        label: NAIVE_REFERENCE_CAPTION,
+        value: (r) => r.referenceForecast?.predictions[0]?.amountTnd ?? null,
+        render: (r) => {
+          const first = r.referenceForecast?.predictions[0]
+          return first ? `${monthLabel(first.month)} : ${tnd(first.amountTnd)}` : "—"
+        },
+        numeric: true,
+      },
+      {
+        key: "naiveBand",
+        label: "Bande de la référence",
+        value: (r) => {
+          const first = r.referenceForecast?.predictions[0]
+          return first ? band(first.lowerTnd, first.upperTnd, first.bandReason) : null
+        },
+        render: (r) => {
+          const first = r.referenceForecast?.predictions[0]
+          return first ? band(first.lowerTnd, first.upperTnd, first.bandReason) : "—"
+        },
+      },
     ]
     type Sku = (typeof ds.skuDemand.results)[number]
+    const skuAdmitted = (r: Sku) => modelAdmitted(r.admission, r.status)
     const skuColumns: Column<Sku>[] = [
       { key: "product", label: "Article", value: (r) => r.product },
       { key: "agency", label: "Agence", value: (r) => r.agency },
-      { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle", value: (r) => (r.model ? modelLabel(r.model) : null) },
-      { key: "wape", label: "WAPE", value: (r) => r.backtest.wape, render: (r) => ratio(r.backtest.wape), numeric: true },
-      { key: "baseline", label: "WAPE de référence", value: (r) => r.backtest.baselineWape, render: (r) => ratio(r.backtest.baselineWape), numeric: true },
-      { key: "forecast", label: "Quantité prévue", value: (r) => r.forecast?.quantity ?? null, render: (r) => (r.forecast ? `${monthLabel(r.forecast.month)} : ${count(r.forecast.quantity)}` : "N/D"), numeric: true },
+      { key: "status", label: "Décision", value: (r) => admissionView(r.admission, r.status).label, render: (r) => <Tag value={r.admission?.decision ?? r.status} /> },
+      { key: "model", label: "Candidat", value: (r) => (r.admission?.modelName ?? r.model ? modelLabel(r.admission?.modelName ?? r.model) : null) },
+      { key: "wape", label: "Erreur du candidat (WAPE)", value: (r) => r.admission?.modelWape ?? r.backtest.wape, render: (r) => ratio(r.admission?.modelWape ?? r.backtest.wape), numeric: true },
+      { key: "reference", label: "Référence naïve", value: (r) => (r.admission?.referenceName ? modelLabel(r.admission.referenceName) : null) },
+      { key: "baseline", label: "Erreur de la référence (WAPE)", value: (r) => r.admission?.referenceWape ?? r.backtest.baselineWape, render: (r) => ratio(r.admission?.referenceWape ?? r.backtest.baselineWape), numeric: true },
+      { key: "gain", label: "Gain en test", value: (r) => r.admission?.relativeGain ?? null, render: (r) => gainLabel(r.admission?.relativeGain ?? null), numeric: true },
+      { key: "required", label: "Gain exigé", value: (r) => r.admission?.requiredRelativeGain ?? null, render: (r) => ratio(r.admission?.requiredRelativeGain ?? null), numeric: true },
+      { key: "origins", label: "Origines", value: (r) => r.admission?.origins ?? null, render: (r) => count(r.admission?.origins ?? null), numeric: true },
+      { key: "forecast", label: "Quantité prévue par le modèle", value: (r) => (skuAdmitted(r) ? (r.forecast?.quantity ?? null) : null), render: (r) => (skuAdmitted(r) && r.forecast ? `${monthLabel(r.forecast.month)} : ${count(r.forecast.quantity)}` : "Aucune"), numeric: true },
+      { key: "naive", label: NAIVE_REFERENCE_CAPTION, value: (r) => r.referenceForecast?.quantity ?? null, render: (r) => (r.referenceForecast ? `${monthLabel(r.referenceForecast.month)} : ${count(r.referenceForecast.quantity)}` : "—"), numeric: true },
     ]
+    const forecastTotals = forecasts?.totals
+    const skuTotals = ds.skuDemand.totals
     return (
       <>
         <Kpis
           items={[
-            { label: "Prévision de CA", value: statusLabel(ds.forecast.status), hint: ds.forecast.modelVersion },
-            { label: "Erreur du test (WAPE)", value: ratio(ds.forecast.backtest.wape), hint: `Seuil d'admission ${ratio(ds.forecast.backtest.thresholdWape, 0)}` },
-            { label: "Biais du test", value: ratio(ds.forecast.backtest.bias), hint: "Négatif : le modèle sous-estime" },
-            { label: "Mois d'entraînement", value: count(ds.forecast.trainingMonths), hint: ds.forecast.trainedThrough ? "Jusqu'à " + monthLabel(ds.forecast.trainedThrough) : "Aucun mois clos" },
+            { label: "Prévision de CA", value: revenue.label, hint: ds.forecast.modelLabel ?? ds.forecast.modelVersion },
+            {
+              label: "Erreur du candidat (WAPE)",
+              value: ratio(revenue.modelWape ?? ds.forecast.backtest.wape),
+              hint: revenue.referenceName ? `Référence « ${modelLabel(revenue.referenceName)} » : ${ratio(revenue.referenceWape)}` : `Plafond d'erreur ${ratio(ds.forecast.backtest.thresholdWape, 0)}`,
+            },
+            {
+              label: "Gain en test",
+              value: gainLabel(revenue.relativeGain),
+              hint: revenue.requiredRelativeGain === null ? "Gain exigé non publié" : `Gain exigé pour l'admission : ${ratio(revenue.requiredRelativeGain)}`,
+              tone: revenue.decision === "model_admitted" ? "good" : undefined,
+            },
+            revenue.origins === null
+              ? { label: "Mois d'entraînement", value: count(ds.forecast.trainingMonths), hint: ds.forecast.trainedThrough ? "Jusqu'à " + monthLabel(ds.forecast.trainedThrough) : "Aucun mois clos" }
+              : { label: "Origines d'évaluation", value: count(revenue.origins), hint: `${count(revenue.selectionOrigins)} de sélection · ${count(revenue.testOrigins)} de test · ${count(ds.forecast.trainingMonths)} mois d'historique` },
           ]}
         />
-        <Panel title="CA HT mensuel et prévision pilote" aside={<Tag value={ds.forecast.status} />}>
-          <TrendChart observed={series.observed} forecast={series.forecast} format={tndShort} unit="Dinars tunisiens HT" label="Chiffre d'affaires mensuel observé et prévision pilote" />
+        <Panel title={series.forecast.length ? "CA HT mensuel et prévision du modèle admis" : "CA HT mensuel observé"} aside={<Tag value={revenue.decision ?? ds.forecast.status} />} id="revenue-forecast">
+          <TrendChart observed={series.observed} forecast={series.forecast} format={tndShort} unit="Dinars tunisiens HT" label={series.forecast.length ? "Chiffre d'affaires mensuel observé et prévision du modèle admis" : "Chiffre d'affaires mensuel observé"} />
+          <AdmissionSummary view={revenue} />
+          {reference && (
+            <div className="ds-reference" data-ds-reference="revenue">
+              <h3>{NAIVE_REFERENCE_CAPTION}</h3>
+              <table className="ds-mini">
+                <tbody>
+                  <tr>
+                    <th>Méthode</th>
+                    <td>{reference.label}</td>
+                  </tr>
+                  <tr>
+                    <th>Valeur de la référence · {monthLabel(reference.month)}</th>
+                    <td>{tnd(reference.revenueTnd)}</td>
+                  </tr>
+                  <tr>
+                    <th>Bande</th>
+                    <td>{band(reference.lowerTnd, reference.upperTnd, reference.bandReason)}</td>
+                  </tr>
+                  <tr>
+                    <th>Erreur de la référence (WAPE)</th>
+                    <td>{ratio(reference.wape)}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p className="suite-note">Ce chiffre prolonge l'historique par une règle simple. Il n'est pas tracé comme une prévision et ne déclenche aucune mission.</p>
+            </div>
+          )}
           {ds.forecast.warnings.map((w) => (
             <p className="suite-note" key={w}>
               {w}
             </p>
           ))}
+          <PolicyNote version={policyVersion} validation={policyValidation} detail="gain exigé, plafonds d'erreur et nombre d'origines" />
         </Panel>
-        <Panel title="Prévisions par agence et par famille" aside={<span className="ds-muted">{forecasts ? `${forecasts.admitted} admise(s) sur ${forecasts.evaluated}` : "N/D"}</span>}>
+        <Panel
+          title="Prévisions par agence et par famille"
+          id="forecasts"
+          aside={
+            <span className="ds-muted" data-ds-total="forecasts">
+              {forecastTotals
+                ? `${count(forecastTotals.admitted)} modèle(s) admis sur ${count(forecastTotals.evaluated)} · ${count(forecastTotals.naiveReferenceRetained)} référence(s) naïve(s) retenue(s) · ${count(forecastTotals.rejected)} rejetée(s) · ${count(forecastTotals.insufficientHistory)} sans historique`
+                : forecasts
+                  ? `${forecasts.admitted} admise(s) sur ${forecasts.evaluated}`
+                  : "N/D"}
+            </span>
+          }
+        >
           <DataTable
             name="previsions"
             columns={columns}
@@ -446,12 +574,22 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             provenance={provenance}
             action={(r) => {
               const next = r.predictions[0]
-              return <MissionButton onMission={onMission} disabled={!r.agency || r.status !== "backtested_pilot" || !next} selection={{ kind: "forecast", agency: r.agency ?? "", keys: [r.kind, r.dimension, r.label, next?.month ?? ""] }} />
+              return <MissionButton onMission={onMission} disabled={!r.agency || !admitted(r) || !next} selection={{ kind: "forecast", agency: r.agency ?? "", keys: [r.kind, r.dimension, r.label, next?.month ?? ""] }} />
             }}
           />
           {forecasts && <p className="suite-note">{forecasts.note}</p>}
         </Panel>
-        <Panel title="Demande par article et par agence" aside={<span className="ds-muted">{ds.skuDemand.backtested} admise(s) sur {count(ds.skuDemand.evaluated)} couples évalués</span>}>
+        <Panel
+          title="Demande par article et par agence"
+          id="sku-demand"
+          aside={
+            <span className="ds-muted" data-ds-total="sku">
+              {skuTotals
+                ? `${count(skuTotals.admitted)} modèle(s) admis sur ${count(skuTotals.evaluated)} couples évalués · ${count(skuTotals.naiveReferenceRetained)} référence(s) naïve(s) retenue(s) · ${count(skuTotals.rejected)} rejeté(s) · ${count(skuTotals.insufficientHistory)} sans historique · ${count(skuTotals.returned)} ligne(s) renvoyée(s)`
+                : `${ds.skuDemand.backtested} admise(s) sur ${count(ds.skuDemand.evaluated)} couples évalués`}
+            </span>
+          }
+        >
           <DataTable name="demande-sku" columns={skuColumns} rows={ds.skuDemand.results} rowKey={(r) => r.agency + "|" + r.productId} provenance={provenance} />
           {ds.skuDemand.warnings.map((w) => (
             <p className="suite-note" key={w}>
@@ -548,7 +686,9 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
   }
 
   if (view === "affinity") {
-    if (!decision || decision.affinity.status !== "available") return missing("Liens article–facture")
+    // The server reports "not_available" both when the invoice lines are missing and when no rule
+    // passes the test: baskets were analysed in the second case, and the screen says "0 règle".
+    if (!decision || (decision.affinity.status !== "available" && decision.affinity.baskets === 0)) return missing("Liens article–facture")
     const a = decision.affinity
     type Row = (typeof a.rows)[number]
     const columns: Column<Row>[] = [
@@ -556,32 +696,50 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "b", label: "Article B", value: (r) => r.nameB },
       { key: "agency", label: "Agence", value: (r) => r.agency },
       { key: "count", label: "Achats conjoints", value: (r) => r.count, render: (r) => count(r.count), numeric: true },
+      { key: "expected", label: "Attendus si indépendants", value: (r) => r.expectedCooccurrences ?? null, render: (r) => decimal(r.expectedCooccurrences ?? null, 2), numeric: true },
       { key: "support", label: "Support", value: (r) => r.support, render: (r) => ratio(r.support, 2), numeric: true },
       { key: "confAB", label: "Confiance A→B", value: (r) => r.confidenceAB, render: (r) => ratio(r.confidenceAB), numeric: true },
       { key: "confBA", label: "Confiance B→A", value: (r) => r.confidenceBA, render: (r) => ratio(r.confidenceBA), numeric: true },
       { key: "lift", label: "Lift", value: (r) => r.lift, render: (r) => decimal(r.lift, 2), numeric: true },
+      { key: "p", label: "p-valeur", value: (r) => r.pValue ?? null, render: (r) => probabilityLabel(r.pValue), numeric: true },
+      { key: "q", label: "q-valeur (corrigée)", value: (r) => r.qValue ?? null, render: (r) => probabilityLabel(r.qValue), numeric: true },
     ]
+    const policy = a.policy as Record<string, unknown> | undefined
+    const minBaskets = threshold(policy, "minBaskets")
+    const minCooccurrences = threshold(policy, "minCooccurrences")
+    const minSupport = threshold(policy, "minSupport")
+    const minLift = threshold(policy, "minLift")
+    const fdr = threshold(policy, "falseDiscoveryRate")
+    const thresholds = [
+      minBaskets === null ? null : `≥ ${count(minBaskets)} paniers`,
+      minCooccurrences === null ? null : `≥ ${count(minCooccurrences)} achats conjoints`,
+      minSupport === null ? null : `support ≥ ${ratio(minSupport)}`,
+      minLift === null ? null : `lift > ${decimal(minLift, 0)}`,
+      fdr === null ? null : `taux de fausses découvertes ≤ ${ratio(fdr, 0)}`,
+    ].filter((t): t is string => t !== null)
     return (
       <>
         <Kpis
           items={[
-            { label: "Factures analysées", value: count(a.baskets) },
-            { label: "Associations retenues", value: count(a.rules), hint: "≥ 10 paniers, ≥ 3 achats conjoints, lift > 1" },
-            { label: "Factures exclues", value: count(a.excludedBaskets) },
-            { label: "Lignes sans article", value: count(a.missingProductRows) },
+            { label: "Factures analysées", value: count(a.baskets), hint: count(a.excludedBaskets) + " exclue(s) · " + count(a.missingProductRows) + " ligne(s) sans article" },
+            { label: "Règles significatives", value: count(a.rules), hint: thresholds.length ? thresholds.join(" · ") : "Seuils non publiés par le serveur" },
+            { label: "Paires testées", value: count(a.testedPairs ?? null), hint: "Paires d'articles au-dessus des seuils, soumises au test" },
+            { label: "Hypothèses corrigées", value: count(a.hypotheses ?? null), hint: "Toutes les paires possibles, prises en compte dans la correction" },
           ]}
         />
-        <Panel title="Articles achetés ensemble" aside={<AgentLink target="revenue" onOpenAgent={onOpenAgent}>Examiner avec Revenue Growth</AgentLink>}>
+        <Panel title="Articles achetés ensemble" id="affinity" aside={<AgentLink target="revenue" onOpenAgent={onOpenAgent}>Examiner avec Revenue Growth</AgentLink>}>
           <DataTable
             name="ventes-croisees"
             columns={columns}
             rows={a.rows}
             rowKey={(r) => [r.agency, r.a, r.b].join("|")}
             provenance={provenance}
-            empty="Aucune association ne dépasse les seuils sur ce périmètre."
+            empty="0 règle significative : aucune association d'articles ne passe le test statistique sur ce périmètre."
             action={(r) => <MissionButton onMission={onMission} selection={{ kind: "affinity", agency: r.agency, keys: [r.a, r.b] }} />}
           />
+          {windowSentence(a.window) && <p className="suite-note" data-ds-window="affinity">{windowSentence(a.window)}.</p>}
           <p className="suite-note">{a.note}</p>
+          <PolicyNote version={a.policy?.version} validation={a.policy?.validation} detail="seuils de paniers, de co-occurrences, de support et de fausses découvertes" />
         </Panel>
       </>
     )
@@ -589,6 +747,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
 
   if (view === "cash") {
     const collections = advanced?.collections
+    const collectionsNaive = Boolean(collections?.model && NAIVE_MODELS.has(collections.model))
     const rows = decision?.cash.status === "available" ? decision.cash.rows : []
     type Row = (typeof rows)[number]
     const columns: Column<Row>[] = [
@@ -609,7 +768,12 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             // cohort, not the whole receivables portfolio shown in Data Analytics › Créances.
             { label: "Créances nées sur la période", value: tndShort(ds.cash.outstandingTnd), hint: `${tnd(ds.cash.outstandingTnd)} · restant dû à l'arrêté ${ds.cash.asOf}` },
             { label: "Dont échu", value: tndShort(ds.cash.overdueTnd), hint: share === null ? undefined : percent(share) + " de ces créances", tone: "bad" },
-            { label: "Paiements prévus", value: collections?.forecast != null ? tndShort(collections.forecast) : "N/D", hint: collections?.forecastMonth ? monthLabel(collections.forecastMonth) + " · documentaire" : "Aucun chiffre publié" },
+            {
+              // The retained method can be the naive reference itself: the figure is then labelled as such.
+              label: collectionsNaive ? "Paiements · référence naïve" : "Paiements prévus",
+              value: collections?.forecast != null ? tndShort(collections.forecast) : "N/D",
+              hint: collections?.forecastMonth ? monthLabel(collections.forecastMonth) + " · documentaire" + (collectionsNaive ? " · " + NAIVE_REFERENCE_CAPTION : "") : "Aucun chiffre publié",
+            },
             { label: "Modèle de paiements", value: statusLabel(collections?.status), hint: collections?.model ? modelLabel(collections.model) : undefined },
           ]}
         />
@@ -679,13 +843,15 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "product", label: "Article", value: (r) => r.product },
       { key: "ref", label: "Référence", value: (r) => r.reference },
       { key: "agency", label: "Agence", value: (r) => r.agency },
+      { key: "stockStatus", label: "Statut", value: (r) => r.stockStatusLabel ?? null, render: (r) => (r.stockStatusLabel ? <Tag value={r.stockStatusLabel} tone={stockStatusTone(r.stockStatus)} /> : "N/D") },
       { key: "qty", label: "Stock", value: (r) => r.quantity, render: (r) => count(r.quantity), numeric: true },
-      { key: "threshold", label: "Seuil", value: (r) => r.threshold, render: (r) => count(r.threshold), numeric: true },
-      { key: "shortage", label: "Besoin au seuil", value: (r) => r.shortage, render: (r) => count(r.shortage), numeric: true },
+      { key: "threshold", label: "Seuil ERP", value: (r) => r.threshold, render: (r) => count(r.threshold), numeric: true },
+      { key: "shortage", label: "Écart au seuil ERP", value: (r) => r.shortage, render: (r) => count(r.shortage), numeric: true },
       { key: "coverage", label: "Couverture", value: (r) => r.coverageDays, render: (r) => days(r.coverageDays), numeric: true },
       { key: "transfer", label: "Transfert possible", value: (r) => r.proposedTransfer, render: (r) => count(r.proposedTransfer), numeric: true },
       { key: "action", label: "Action à examiner", value: (r) => r.action },
     ]
+    const statusRows = stockStatusRows(s.statusCounts)
     type Transfer = (typeof s.transfers)[number]
     const transferColumns: Column<Transfer>[] = [
       { key: "product", label: "Article", value: (r) => r.product },
@@ -700,11 +866,23 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
         <Kpis
           items={[
             { label: "Positions évaluées", value: count(s.evaluated), hint: count(s.excluded) + " exclue(s)" },
-            { label: "Sous le seuil", value: count(s.belowThreshold), tone: "warn" },
-            { label: "Candidats dormants", value: count(s.dormantCandidates), hint: "Sans vente récente observée" },
+            { label: "Écart au seuil ERP", value: count(s.belowThreshold), tone: "warn", hint: "Articles vendus sous le seuil saisi dans l'ERP" },
+            { label: "Dormants", value: count(s.dormantCandidates), hint: s.neverSold === undefined ? "Sans vente récente observée" : `Sans vente récente · ${count(s.neverSold)} jamais vendu(s) en plus` },
             { label: "Valeur du surplus", value: tndShort(s.surplusValueTnd), hint: count(s.transferCount) + " transfert(s) à examiner" },
           ]}
         />
+        {statusRows.length > 0 && (
+          <Panel title="Positions par statut" id="stock-status" aside={<span className="ds-muted">Statuts exclusifs · {count(s.evaluated)} position(s)</span>}>
+            <BarList label="Nombre de positions de stock par statut" format={count} rows={statusRows.map((r) => ({ label: r.label, value: r.value }))} />
+            {s.dormantOrNeverSoldBelowThreshold !== undefined && (
+              <p className="suite-note" data-ds-stock="dormant-below">
+                {count(s.dormantOrNeverSoldBelowThreshold)} position(s) dormante(s) ou jamais vendue(s) se trouvent sous leur seuil ERP : elles ne reçoivent aucune proposition de
+                réapprovisionnement.
+              </p>
+            )}
+            <PolicyNote version={s.policy?.version} validation={s.policy?.validation} detail="fenêtre du taux de ventes et réserve du donneur" />
+          </Panel>
+        )}
         <Panel title="Positions à examiner" aside={<AgentLink target="supply" onOpenAgent={onOpenAgent}>Examiner avec Supply Chain</AgentLink>}>
           <DataTable
             name="stock"
@@ -823,6 +1001,7 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
         <Panel title="Rentabilité par article">
           <DataTable name="rentabilite-articles" columns={columns("Article")} rows={p.products} rowKey={(r) => r.agency + "|" + r.id} provenance={provenance} action={mission} />
           <p className="suite-note">{p.note}</p>
+          <PolicyNote version={p.policy?.version} validation={p.policy?.validation} detail="part de hausse de prix simulée" />
         </Panel>
         <Panel title="Scénarios de chiffre d'affaires">
           {ds.scenarios.status === "hypotheses" ? (
@@ -956,31 +1135,36 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
       { key: "domain", label: "Domaine", value: (r) => r.domain },
       { key: "target", label: "Cible", value: (r) => r.target },
       { key: "scope", label: "Périmètre", value: (r) => r.scope },
-      { key: "status", label: "État", value: (r) => statusLabel(r.status), render: (r) => <Tag value={r.status} /> },
-      { key: "model", label: "Modèle retenu", value: (r) => modelName(r.model, r.naive) },
+      { key: "status", label: "Décision", value: (r) => statusLabel(r.decision ?? r.status), render: (r) => <Tag value={r.decision ?? r.status} /> },
+      { key: "model", label: "Candidat", value: (r) => modelName(r.model, r.naive) },
       { key: "metric", label: "Mesure", value: (r) => r.metric },
-      { key: "score", label: "Score", value: (r) => r.score, render: (r) => (r.metric === "WAPE" ? ratio(r.score) : decimal(r.score, 3)), numeric: true },
-      { key: "baseline", label: "Référence naïve", value: (r) => r.baseline, render: (r) => (r.metric === "WAPE" ? ratio(r.baseline) : decimal(r.baseline, 3)), numeric: true },
-      { key: "gain", label: "Erreur évitée", value: (r) => r.gainPercent, render: (r) => (r.gainPercent === null ? "N/D" : (r.gainPercent > 0 ? "+" : "") + percent(r.gainPercent)), numeric: true },
+      { key: "score", label: "Erreur du candidat", value: (r) => r.score, render: (r) => (r.metric === "WAPE" ? ratio(r.score) : decimal(r.score, 3)), numeric: true },
+      { key: "reference", label: "Référence naïve", value: (r) => (r.referenceName ? modelLabel(r.referenceName) : null), render: (r) => (r.referenceName ? modelLabel(r.referenceName) : "Non publiée") },
+      { key: "baseline", label: "Erreur de la référence", value: (r) => r.baseline, render: (r) => (r.metric === "WAPE" ? ratio(r.baseline) : decimal(r.baseline, 3)), numeric: true },
+      { key: "gain", label: "Gain en test", value: (r) => r.gainPercent, render: (r) => (r.gainPercent === null ? "N/D" : (r.gainPercent > 0 ? "+" : "") + percent(r.gainPercent)), numeric: true },
+      { key: "required", label: "Gain exigé", value: (r) => r.requiredGainPercent, render: (r) => percent(r.requiredGainPercent), numeric: true },
+      { key: "origins", label: "Origines", value: (r) => r.origins, render: (r) => count(r.origins), numeric: true },
       { key: "version", label: "Version", value: (r) => r.version },
     ]
     const byDomain = [...new Set(registry.map((r) => r.domain))].map((domain) => ({
       label: domain,
-      value: registry.filter((r) => r.domain === domain && r.status === "backtested_pilot").length,
+      value: registry.filter((r) => r.domain === domain && (r.decision ? r.decision === "model_admitted" : r.status === "backtested_pilot")).length,
       note: registry.filter((r) => r.domain === domain).length + " ligne(s) listée(s)",
     }))
     const truncated = totals.listed < totals.evaluated
+    const breakdown = registryBreakdown(ds)
+    const revenue = admissionView(ds.forecast.admission, ds.forecast.status)
     return (
       <>
         <Kpis
           items={[
             // Totals published by the server for the whole scope; the lists it returns are truncated.
             { label: "Séries évaluées", value: count(totals.evaluated), hint: `Total du serveur sur le périmètre · dont ${count(totals.sku.evaluated)} couples article × agence` },
-            { label: "Pilotes admis", value: count(totals.admitted), tone: "good", hint: `Test chronologique réussi · dont ${count(totals.sku.admitted)} en demande par article` },
+            { label: "Modèles admis", value: count(totals.admitted), tone: "good", hint: `Décision du serveur · dont ${count(totals.sku.admitted)} en demande par article` },
             {
-              label: "Rejetés ou sans historique",
+              label: "Non admis",
               value: count(totals.evaluated - totals.admitted),
-              hint: `Parmi les ${count(summary.evaluated)} lignes listées : ${summary.rejected} rejeté(s) · ${summary.insufficient} sans historique`,
+              hint: `Parmi les ${count(summary.evaluated)} lignes listées : ${summary.referenceRetained} référence(s) naïve(s) retenue(s) · ${summary.rejected} rejeté(s) · ${summary.insufficient} sans historique`,
             },
             { label: "Homologués production", value: count(summary.certified), tone: "warn", hint: "Aucune action automatique autorisée" },
           ]}
@@ -997,16 +1181,53 @@ function ViewBody({ ds, overview, provenance, view, onView, onOpenAgent, onMissi
             à cette référence.
           </Notice>
         )}
-        <div className="ds-grid-2">
-          <Panel title="Pilotes admis par domaine (lignes listées)">
-            <BarList label="Nombre de modèles pilotes admis par domaine, parmi les lignes listées" format={count} rows={byDomain} />
+        {breakdown.length > 0 && (
+          <Panel title="Répartition des séries évaluées" id="registry-breakdown" aside={<span className="ds-muted">Totaux du serveur sur tout le périmètre</span>}>
+            <div className="suite-table-wrap">
+              <table className="ds-mini ds-breakdown">
+                <thead>
+                  <tr>
+                    <th>Famille</th>
+                    <th className="ds-num">Évaluées</th>
+                    <th className="ds-num">Modèle admis</th>
+                    <th className="ds-num">Référence naïve retenue</th>
+                    <th className="ds-num">Rejetées</th>
+                    <th className="ds-num">Historique insuffisant</th>
+                    <th className="ds-num">Lignes renvoyées</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {breakdown.map((b) => (
+                    <tr key={b.id} data-ds-breakdown={b.id}>
+                      <td>{b.label}</td>
+                      <td className="ds-num">{count(b.evaluated)}</td>
+                      <td className="ds-num">{count(b.admitted)}</td>
+                      <td className="ds-num">{count(b.naiveReferenceRetained)}</td>
+                      <td className="ds-num">{count(b.rejected)}</td>
+                      <td className="ds-num">{count(b.insufficientHistory)}</td>
+                      <td className="ds-num">{count(b.returned)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="suite-note">
+              Chaque série reçoit une seule décision. Les autres évaluations (non-réachat, paiements, délais fournisseurs) ne publient pas cette répartition : elles figurent dans le
+              registre ci-dessous avec leur seul état.
+            </p>
           </Panel>
-          <Panel title="Règle d'admission">
+        )}
+        <div className="ds-grid-2">
+          <Panel title="Modèles admis par domaine (lignes listées)">
+            <BarList label="Nombre de modèles admis par domaine, parmi les lignes listées" format={count} rows={byDomain} />
+          </Panel>
+          <Panel title="Règle d'admission" id="admission-rule">
             <ul className="ds-list">
-              <li>Chaque modèle est comparé à une référence naïve sur des périodes qu'il n'a pas vues, dans l'ordre chronologique.</li>
-              <li>Un modèle qui ne respecte pas son seuil d'erreur est rejeté : aucun chiffre n'est publié pour lui.</li>
-              <li>« Pilote admis » ne vaut pas homologation : les données sont {overview.snapshot.isSynthetic ? "synthétiques" : "à valider"} et aucune décision n'est exécutée sans validation humaine.</li>
+              <li data-ds-admission={revenue.decision ?? "undocumented"}>Prévision de CA du périmètre — {comparisonSentence(revenue)}</li>
+              <li>Quand aucun modèle n'est admis, seule la référence naïve peut être affichée, libellée comme telle ; une série rejetée n'affiche aucun chiffre.</li>
+              <li>« Modèle admis » ne vaut pas homologation : les données sont {overview.snapshot.isSynthetic ? "synthétiques" : "à contrôler"} et aucune décision n'est exécutée sans accord humain.</li>
             </ul>
+            <PolicyNote version={revenue.policyVersion ?? decision?.policy?.version} validation={decision?.policy?.validation} detail="gain exigé, plafonds d'erreur et nombre d'origines" />
           </Panel>
         </div>
         <Panel title="Registre des modèles" aside={<span className="ds-muted">{count(totals.listed)} ligne(s) listée(s) sur {count(totals.evaluated)}</span>}>

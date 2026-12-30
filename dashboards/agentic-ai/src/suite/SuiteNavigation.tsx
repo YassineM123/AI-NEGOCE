@@ -1,5 +1,6 @@
 import type {ReactNode} from "react"
 import Icon from "../Icon"
+import {TabList} from "./a11y"
 import {BI_GROUPS,DS_MENU_GROUPS,biGroupFor,dsGroupFor,type BiView,type DsView,type SuiteModule} from "./navigation"
 /** Who is connected, as stated by the server; never a hard-coded demo identity. */
 export type SuiteTenant={name:string;detail:string}
@@ -26,5 +27,5 @@ export function SuiteSidebar({module,biView,dsView,onBi,onDs,onLegacy,legacy,too
     </nav><div className="suite-sidebar-note">V1 · Lecture seule<br/>L’ERP réel reste à connecter.</div></>
 }
 export function DsTabs({view,onView}:{view:DsView;onView:(v:DsView)=>void}) {
-  return <nav className="suite-local-tabs" aria-label="Analyses Data Science">{dsGroupFor(view).views.map(v=><button type="button" key={v.id} aria-current={v.id===view?"page":undefined} onClick={()=>onView(v.id)}>{v.label}</button>)}</nav>
+  return <TabList label="Analyses Data Science" tabs={dsGroupFor(view).views} selected={view} onSelect={onView}/>
 }

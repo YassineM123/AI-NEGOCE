@@ -17,7 +17,7 @@ import { SessionIssue, type IssueActions } from "./suite/SessionIssue"
 import { CUSTOM_PERIOD, DEFAULT_PERIOD, DEFAULT_PERIOD_HINT, NAMED_PERIODS, defaultPeriod, isIsoDate } from "./suite/period"
 import {
   KNOWN_AGENCIES, agencyOptions, agentLabel, modelStatusLabel, opportunityStateLabel, platformStatusLabel,
-  priorityLabel as findingPriorityLabel, reportStatusLabel, roleLabel,
+  priorityLabel as findingPriorityLabel, reasonLabel, reportStatusLabel, roleLabel,
 } from "./suite/labels"
 import { formatAmount } from "./suite/format"
 import UnifiedExperience from "./UnifiedExperience"
@@ -30,7 +30,9 @@ import "./suite/suite.css"
 import DecisionScenarioLab from "./DecisionScenarioLab"
 import SpecialistDecisionSupport from "./SpecialistDecisionSupport"
 import DecisionIntelligencePanel from "./DecisionIntelligencePanel"
-import { AGENT_DOMAIN, AdvancedMissions, AdvancedApprovals, AdvancedNotifications, AdvancedAgentChat, AdvancedOverview } from "./AdvancedWorkspace"
+import { AGENT_DOMAIN, AdvancedMissions, AdvancedApprovals, AdvancedNotifications, AdvancedAgentChat, AdvancedOverview, StakeAmount } from "./AdvancedWorkspace"
+import { Modal, onTabListKeyDown } from "./suite/a11y"
+import { agentAllowed, canReview, isGlobalAdmin, pageAllowed, type AccessContext } from "./suite/access"
 import ActionCenter from "./ActionCenter"
 import {ReportingCenter,AdministrationCenter} from "./P2Centers"
 
@@ -163,6 +165,10 @@ export default function App() {
   const [reinvestigating,setReinvestigating] = useState(false)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const bridgeVersion = useRef(0)
+  // The overview the portal is loading, or has just loaded, for the displayed scope. A frame that asks
+  // for that same scope at that moment receives this validated snapshot instead of making the server
+  // compute it a second time; a later request of the frame (its own refresh) is fetched anew.
+  const portalOverview = useRef<{ key: string; promise: Promise<AnalyticsOverview>; settledAt: number | null } | null>(null)
   const anchoredPeriod = useMemo(() => (asOf ? defaultPeriod(asOf) : null), [asOf])
   // Used only while no cut-off is known (disconnected, or the server did not publish one): the
   // first analytics response then supplies the cut-off and the period is anchored on it.
@@ -201,7 +207,14 @@ export default function App() {
   const [toast, setToast] = useState("")
   // Server-held missions, approvals, notifications and audit for a connected session.
   const liveListsShown = (page === "agents" || page === "agent" || page === "director" || page === "audit") && (!suiteMode || suiteModule === "agent" || suiteTool)
-  const live = useWorkspaceLive(token, refreshSeq, liveListsShown)
+  // What the signed-in profile may use, from the role, agencies and permissions the server publishes.
+  // It only decides what the interface offers and requests; the server still refuses what it must.
+  const access: AccessContext | null = token && platform ? { role: platform.principal.role, agencies: platform.principal.agencies, permissions: platform.permissions } : null
+  const reviewer = canReview(access), globalAdmin = isGlobalAdmin(access)
+  // Rights still being read: wait. Rights unreadable (the context call failed): nothing is assumed,
+  // every list is requested as before and the server answers what it must.
+  const rightsUnreadable = Boolean(token && !platform && contextFailure)
+  const live = useWorkspaceLive(token, refreshSeq, liveListsShown && (Boolean(access) || rightsUnreadable), access ? { reviewer, globalAdmin } : { reviewer: true, globalAdmin: true })
   const [notificationRules, setNotificationRules] = useState({ alerts: true, approvals: true, summary: false })
 
   useEffect(() => {
@@ -276,13 +289,17 @@ export default function App() {
     })()
     return () => controller.abort()
   }, [token, agency, sharedFilters, refreshSeq, periodPending])
+  // "finance|supply|strategy" once the rights are known: a specialist the role cannot consult is
+  // not requested, instead of being requested and answered 403 (audit AG-05). Null while unknown;
+  // when the rights cannot be read at all, the three are requested and the server decides.
+  const specialistAccess = access ? (["finance", "supply", "strategy"] as const).filter(a => agentAllowed(a, access)).join("|") : rightsUnreadable ? "finance|supply|strategy" : null
   useEffect(() => {
     setSpecialistReports({})
     setSpecialistErrors({})
     setDirectorReport(null)
-    if (!token || periodPending) return
+    if (!token || periodPending || !specialistAccess) return
     const controller = new AbortController()
-    for (const agent of ["finance", "supply", "strategy"] as const) {
+    for (const agent of (["finance", "supply", "strategy"] as const).filter(a => specialistAccess.includes(a))) {
       fetchSpecialistReport(token, agent, agency, controller.signal, sharedFilters)
         .then((report) => {
           if (!controller.signal.aborted)
@@ -294,7 +311,7 @@ export default function App() {
         })
     }
     return () => controller.abort()
-  }, [token, agency, sharedFilters, refreshSeq, periodPending])
+  }, [token, agency, sharedFilters, refreshSeq, periodPending, specialistAccess])
 
 
   // Single contract-validated snapshot for BI, Data Science and Agentic.
@@ -303,7 +320,11 @@ export default function App() {
     setSharedFailure(null)
     if (!token || periodPending) return
     const controller = new AbortController()
-    fetchSharedOverview(token, sharedFilters, controller.signal).then((data) => {
+    const request = fetchSharedOverview(token, sharedFilters, controller.signal)
+    const own = { key: JSON.stringify([token, sharedFilters]), promise: request, settledAt: null as number | null }
+    portalOverview.current = own
+    request.then((data) => {
+      own.settledAt = Date.now()
       if (controller.signal.aborted) return
       setSharedOverview(data)
       // The response states the cut-off of the data it was computed on: the default period follows it.
@@ -312,7 +333,10 @@ export default function App() {
       if (controller.signal.aborted) return
       setSharedFailure(toApiError(error, "source analytique commune"))
     })
-    return () => controller.abort()
+    return () => {
+      controller.abort()
+      if (portalOverview.current?.promise === request) portalOverview.current = null
+    }
   }, [token, sharedFilters, refreshSeq, periodPending])
 
   // An agency outside the scope of the signed-in profile is never left selected.
@@ -444,7 +468,12 @@ export default function App() {
                 f.from > f.to) throw new Error("Filtres comparatifs invalides")
             return fetchSharedOverview(token, { agency: f.agency, from: f.from, to: f.to })
           }
-          return fetchSharedOverview(token, sharedFilters)
+          // Same session, same scope: the snapshot of the portal. If that request was superseded or
+          // failed, the frame gets its own, as before. The token never leaves the portal either way.
+          const own = portalOverview.current
+          return own && own.key === JSON.stringify([token, sharedFilters]) && (own.settledAt === null || Date.now() - own.settledAt < 30_000)
+            ? own.promise.catch(() => fetchSharedOverview(token, sharedFilters))
+            : fetchSharedOverview(token, sharedFilters)
         }).then((data) => reply(data))
           .catch(() => reply(null, "Snapshot non autorisé ou indisponible"))
       } else if (msg.operation === "ds_handoff") {
@@ -480,6 +509,8 @@ export default function App() {
   const activeMission = missions.find((item) => item.id === missionId) ?? missions[0]
   const activeDecision = decisions.find((item) => item.id === decisionId) ?? decisions[0]
   const pendingDecisions = decisions.filter((item) => item.status === "pending" || item.status === "review")
+  // In a connected session the menu badge counts the approvals of the server (when they are loaded), never the demo list.
+  const navPendingDecisions = token ? pendingApprovals(live).length : pendingDecisions.length
   const unread = alerts.filter((item) => !item.seen).length
   const filteredMissions = useMemo(() => missions.filter((item) => {
     if (missionFilter !== "all" && item.state !== missionFilter) return false
@@ -663,12 +694,14 @@ export default function App() {
     const x = sharedOverview
     // The embedded dashboards compare this text with their own, hence the plain figure outside the suite.
     const amount = (value: number) => suiteMode ? formatAmount(value) : value.toFixed(3)
+    // Label and amount of the cohort as the server words them; the legacy field only for a payload without the block.
+    const born = x.bi.data.receivablesBornInPeriod
     return <section className="shared-global-kpis" data-platform-app="agentic"
       data-platform-snapshot={x.snapshotId} aria-label="Snapshot analytique commun">
       <div><strong>Snapshot partagé — BI / Data Science / Agentic</strong>
         <span>{x.snapshot.storage==="postgres"?"PostgreSQL partagé · révision "+x.snapshot.revision+" · ":"Source locale · "}{x.snapshot.source} · arrêté au {x.snapshot.asOf} · {x.snapshot.source.includes("IAINEG") ? "EXTRAITS PSEUDONYMISÉS · SQL NON RAPPROCHÉ · TND SEUL" : x.snapshot.isSynthetic ? "Données synthétiques" : "Source à vérifier"}</span></div>
       <div><small>CA HT · TND</small><b data-shared-kpi="revenue">{amount(x.bi.data.revenue)}</b></div>
-      <div title="Restant dû, à la date d'arrêté, des factures émises pendant la période. Le portefeuille complet à l'arrêté se lit dans Data Analytics › Créances."><small>Créances nées sur la période · TND</small><b data-shared-kpi="receivables">{x.snapshot.source.includes("Database/extractions")?"N/D":amount(x.bi.data.receivables)}</b></div>
+      <div title="Restant dû, à la date d'arrêté, des factures émises pendant la période. Le portefeuille complet à l'arrêté se lit dans Data Analytics › Créances."><small data-shared-kpi-label="receivables">{born?born.label:"Créances nées sur la période"} · TND</small><b data-shared-kpi="receivables">{x.snapshot.source.includes("Database/extractions")?"N/D":born?(born.amount===null?"N/D"+(born.reason?" — "+reasonLabel(born.reason):""):amount(born.amount)):amount(x.bi.data.receivables)}</b></div>
       <div><small>Agence / Période</small><b>{x.scope === "*" ? "Toutes les agences" : x.scope.join(", ")} · {sharedFilters.from} → {sharedFilters.to}</b></div>
     </section>
   }
@@ -699,7 +732,7 @@ export default function App() {
           <Pill tone="gray">Jeton conservé dans le Command Center seulement</Pill>
         </div>
       </Card>
-      <div className="platform-tabs" role="tablist" aria-label="Choisir la plateforme">
+      <div className="platform-tabs" role="tablist" aria-label="Choisir la plateforme" onKeyDown={onTabListKeyDown}>
         <button type="button" role="tab" aria-selected={frameTab === "bi"}
           onClick={() => setPortalTab("bi")}>BI 360 · Intelligence</button>
         {prototypeOffered && <button type="button" role="tab" aria-selected={frameTab === "ds"}
@@ -828,7 +861,7 @@ export default function App() {
       </div>
       <div className="agents-layout">
         <div className="agent-grid">
-          {agents.map((agent) => <Card key={agent.id} className={"agent-card " + (selectedAgent === agent.id ? "agent-selected" : "")}>
+          {agents.filter(agent => agentAllowed(agent.id, access)).map((agent) => <Card key={agent.id} className={"agent-card " + (selectedAgent === agent.id ? "agent-selected" : "")}>
             <div className="agent-card-top"><Avatar agent={agent.id} size="large"/><Pill tone={agent.implemented ? "green" : "gray"}>{agent.implemented ? "MVP disponible" : "À intégrer"}</Pill></div>
             <h3>{agent.name}</h3><p>{agent.description}</p>
             <div className="agent-stat"><span>Dernière exécution</span><b>{agent.id === "revenue" ? (revenue?.snapshot.asOf ?? "Non disponible") : (specialistReports[agent.id]?.snapshot.asOf ?? "Non disponible")}</b></div>
@@ -920,7 +953,7 @@ export default function App() {
               ? <div className="table-scroll"><table><thead><tr><th>Client</th><th>Situation</th><th>CA période (TND)</th><th>Évolution</th><th>Priorité</th></tr></thead>
                 <tbody>{opportunities.slice(0,10).map((o) => <tr key={o.agency+o.customerId}><td><b>{o.customerName}</b><span className="cell-secondary">{o.agency}</span></td><td><Pill tone={o.state==="growing"?"green":o.state==="dormant"?"amber":"blue"}>{opportunityStateLabel(o.state)}</Pill></td><td>{o.metrics.currentRevenueTnd.toLocaleString("fr-FR",{minimumFractionDigits:3})}</td><td>{o.metrics.growthPercent===null?"N/D":o.metrics.growthPercent+" %"}</td><td><Pill tone="blue">{o.priorityScore}/100</Pill></td></tr>)}</tbody></table></div>
               : specialist && findings.length > 0
-                ? <div className="agentic-findings">{findings.map((item)=><article key={item.id} className="recommendation"><div className="recommendation-top"><Icon name="target" size={18}/><b>{item.title}</b><Pill tone={item.priority==="high"?"red":item.priority==="medium"?"amber":"blue"}>{findingPriorityLabel(item.priority)}</Pill></div><p>{item.explanation}</p><div className="evidence-items">{item.evidence.slice(0,5).map((e,i)=><span key={e.id+i}><Icon name="document" size={14}/>{e.type} · {e.id}</span>)}</div><p className="source-note">Action : {item.action.type} · Brouillon · Validation humaine obligatoire</p></article>)}</div>
+                ? <div className="agentic-findings">{findings.map((item)=><article key={item.id} className="recommendation"><div className="recommendation-top"><Icon name="target" size={18}/><b>{item.title}</b><Pill tone={item.priority==="high"?"red":item.priority==="medium"?"amber":"blue"}>{findingPriorityLabel(item.priority)}</Pill></div><p>{item.explanation}</p><p className="source-note"><StakeAmount amount={item.amountAtStakeTnd} basis={item.amountAtStakeBasis}/></p><div className="evidence-items">{item.evidence.slice(0,5).map((e,i)=><span key={e.id+i}><Icon name="document" size={14}/>{e.type} · {e.id}</span>)}</div><p className="source-note">Action : {item.action.type} · Brouillon · Validation humaine obligatoire</p></article>)}</div>
                 : <Empty icon="database" title="Aucun résultat exploitable" text={source ? "Aucune recommandation calculée sur cette source et ce périmètre." : "Connectez le sandbox pour lire l'API de cet agent."}/>}
           </Card>
           {source && <SpecialistDecisionSupport agent={selectedAgent}
@@ -981,7 +1014,7 @@ export default function App() {
                 <div className="table-scroll"><table><thead><tr><th>Étape</th><th>Agent</th><th>Exécution</th><th>Résultat</th></tr></thead><tbody>{directorReport.plan.map((step)=><tr key={step.agent}><td>{step.step}</td><td>{agentLabel(step.agent)}</td><td><Pill tone="green">Read-only</Pill></td><td>{directorReport.sections.find((r)=>r.agent===step.agent)?.status==="ok"?"Analysé":"Données absentes"}</td></tr>)}</tbody></table></div>
               </Card>
               <Card title="Constats priorisés">
-                {directorReport.highlights.length ? directorReport.highlights.map((item)=><div className="recommendation" key={item.agent+item.id}><div className="recommendation-top"><Icon name="target" size={18}/><b>{item.title}</b><Pill tone={item.priority==="high"?"red":item.priority==="medium"?"amber":"blue"}>{findingPriorityLabel(item.priority)}</Pill></div><p>{item.explanation}</p><div className="evidence-items">{item.evidence.slice(0,4).map((e,i)=><span key={e.id+i}><Icon name="document" size={14}/>{e.agency} · {e.id}</span>)}</div><p className="source-note">Spécialiste : {agentLabel(item.agent)} · Brouillon / validation humaine</p></div>)
+                {directorReport.highlights.length ? directorReport.highlights.map((item)=><div className="recommendation" key={item.agent+item.id}><div className="recommendation-top"><Icon name="target" size={18}/><b>{item.title}</b><Pill tone={item.priority==="high"?"red":item.priority==="medium"?"amber":"blue"}>{findingPriorityLabel(item.priority)}</Pill></div><p>{item.explanation}</p><p className="source-note"><StakeAmount amount={item.amountAtStakeTnd} basis={item.amountAtStakeBasis}/></p><div className="evidence-items">{item.evidence.slice(0,4).map((e,i)=><span key={e.id+i}><Icon name="document" size={14}/>{e.agency} · {e.id}</span>)}</div><p className="source-note">Spécialiste : {agentLabel(item.agent)} · Brouillon / validation humaine</p></div>)
                 : <Empty title="Aucun constat" text="Les données disponibles ne permettent pas de prioriser une action."/>}
               </Card>
             </div>
@@ -992,6 +1025,14 @@ export default function App() {
                 {directorReport.decisionDossier.domainCoverage.map(d=>
                   <div className="governance-row" key={d.agent}><Icon name={d.status==="ok"?"check":"alert"} size={16}/>
                     <div><b>{agentLabel(d.agent)}</b><small>{d.findings} constats · {d.evidenceCount} preuve(s) · {reportStatusLabel(d.status)}</small></div></div>)}
+                {directorReport.decisionDossier.proposals&&<>
+                  <h4>Propositions du dossier · {directorReport.decisionDossier.proposals.length}</h4>
+                  {directorReport.decisionDossier.proposals.map((p,i)=>
+                    <div className="governance-row" key={i} data-dossier-proposal={i+1}><Icon name="target" size={16}/>
+                      <div><b>{p.title}</b><small>{agentLabel(p.agent)} · action : {p.action} · priorité {findingPriorityLabel(p.priority as "high"|"medium"|"low").toLowerCase()}</small>
+                        <small><StakeAmount amount={p.amountAtStakeTnd} basis={p.amountAtStakeBasis}/></small>
+                        <small>Sources : {p.evidence.length?p.evidence.map(e=>e.agency+" · "+e.id).join(", "):"aucune pièce citée"}</small></div></div>)}
+                </>}
                 <h4>Vérifications avant approbation</h4>
                 {directorReport.decisionDossier.unresolvedDependencies.map((d,i)=>
                   <div className="governance-row" key={i}><Icon name="alert" size={16}/><div><small>{d}</small></div></div>)}
@@ -1166,7 +1207,7 @@ export default function App() {
     // Navigate using its existing validated data-nav buttons without exposing the token.
     iframeRef.current?.contentDocument?.querySelector<HTMLElement>('nav [data-nav="' + view + '"]')?.click()
   }
-  const suiteNav = (common: boolean) => navigation.filter(item =>
+  const suiteNav = (common: boolean) => navigation.filter(item => pageAllowed(item.page, access)).filter(item =>
     common ? ["connections","reports","administration","audit","settings"].includes(item.page) : !["platforms","connections","reports","administration","audit","settings"].includes(item.page)
   ).map(item => <button key={item.page} type="button" className={"nav-link " + ((common ? suiteTool : suiteModule === "agent") && (page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span></button>)
   const title = page === "reports" ? "Reporting Center" : page === "administration" ? "Administration & supervision" : page === "overview" ? "Centre de commandement — Agentic AI" : page === "missions" ? "Centre de missions" : page === "actions" ? "Centre d’actions" : page === "agents" ? "Mes agents" : page === "director" ? "AI Director — Orchestration centrale" : page === "decisions" ? "Décisions et approbations" : page === "notifications" ? "Notifications automatiques" : page === "connections" ? "Connexions BI / Data Science" : page === "platforms" ? "Plateformes — BI et Data Science" : page === "audit" ? "Historique & audit" : page === "settings" ? "Paramètres" : byAgent(selectedAgent).name + " Agent"
@@ -1199,7 +1240,7 @@ export default function App() {
       {suiteMode ? <SuiteSidebar module={suiteModule} biView={biView} dsView={dsView} onBi={view=>{setBiView(view);setLegacyBi(false);setSuiteTool(false)}} onDs={openDsView} onLegacy={openLegacyBi} legacy={legacyBi} tool={suiteTool}
         tenant={{name:organizationName,detail:token?userName+(principal?" · "+roleLabel(principal.role):""):"Aucune donnée affichée avant connexion"}} agentNavigation={suiteNav(false)} commonNavigation={suiteNav(true)}/> : <>
       <div className="brand"><div className="brand-mark"><Icon name="layers" size={27}/></div><div><strong>AI-NÉGOCE</strong><span>Intelligence Suite</span></div></div><p className="brand-sub">ERP & Agentic AI Enterprise</p>
-      <nav aria-label="Navigation principale">{navigation.map((item) => <button key={item.page} type="button" aria-label={item.label} className={"nav-link " + ((page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span>{item.page === "decisions" && pendingDecisions.length > 0 && <em>{pendingDecisions.length}</em>}</button>)}</nav>
+      <nav aria-label="Navigation principale">{navigation.filter(item => pageAllowed(item.page, access)).map((item) => <button key={item.page} type="button" aria-label={item.label} className={"nav-link " + ((page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span>{item.page === "decisions" && navPendingDecisions > 0 && <em>{navPendingDecisions}</em>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-rule" /><b>Plateformes</b><div className="sidebar-system"><i className="system-dot amber"/>ERP LAI <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>BI 360 <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Science <span>à connecter</span></div></div>
       </>}
     </aside>
@@ -1233,12 +1274,15 @@ export default function App() {
               </Action>}
           </section>}
 
-        {page === "overview" ? overview()
+        {access && (!pageAllowed(page, access) || (page === "agent" && !agentAllowed(selectedAgent, access)))
+          ? <div className="suite-error" role="alert" data-session-issue="forbidden" data-page-forbidden={page}>Accès refusé : le profil {roleLabel(access.role)} n’a pas accès à cette page. Les entrées de menu qui vous sont ouvertes restent disponibles.</div>
+          : page === "overview" ? overview()
           : page === "actions" ? (token ? <ActionCenter token={token} agency={agency} role={platform?.principal.role??"unknown"} userId={platform?.principal.id??""}
             canConfigure={platform?.principal.role==="admin"&&(platform.principal.agencies==="*"||platform.principal.agencies.includes("*"))} refresh={refreshSeq}/> : <Card title="Centre d’actions"><p>Connectez la session sandbox pour consulter les alertes et dossiers persistants.</p><Action onClick={connectSandbox}>Connecter sandbox</Action></Card>)
           : page === "reports" ? (token ? <ReportingCenter key={platform?.principal.organizationId+"|"+platform?.principal.id} token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to} refresh={refreshSeq}/> : <Card title="Reporting Center"><p>Connectez la session pour accéder aux rapports persistants.</p><Action onClick={connectSandbox}>Connecter sandbox</Action></Card>)
           : page === "administration" ? (token ? <AdministrationCenter key={platform?.principal.organizationId+"|"+platform?.principal.id} token={token} refresh={refreshSeq} canConfigure={platform?.principal.role==="admin"&&(platform.principal.agencies==="*"||platform.principal.agencies.includes("*"))} onActions={()=>navigate("actions")}/> : <Card title="Administration"><p>Connectez un compte administrateur pour accéder à la supervision.</p><Action onClick={connectSandbox}>Connecter sandbox</Action></Card>)
-          : page === "missions" ? (token ? <AdvancedMissions token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to}/> : missionsPage())
+          : page === "missions" ? (token ? <AdvancedMissions token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to} agencies={agencyChoices}
+              agents={access?(["revenue","finance","supply","strategy","director"] as const).filter(a=>agentAllowed(a,access)).map(a=>AGENT_DOMAIN[a]):undefined}/> : missionsPage())
           : page === "agents" ? agentsPage()
           : page === "agent" ? agentPage()
           : page === "director" ? directorPage()
@@ -1251,7 +1295,7 @@ export default function App() {
       </main>
     </div>
     {notificationOpen && !token && <div className="notifications-popover"><div className="popover-head"><b>Notifications ({unread})</b><button aria-label="Fermer" className="icon-button" onClick={() => setNotificationOpen(false)}><Icon name="close"/></button></div>{alerts.map((n) => <button type="button" key={n.id} className={"popover-notice " + (!n.seen ? "unread" : "")} onClick={() => readAlert(n)}><span className={"alert-marker marker-" + priorityTone[n.priority]}><Icon name="bell" size={17}/></span><span><b>{n.title}</b><small>{n.detail}</small><em>{n.timestamp}</em></span></button>)}</div>}
-    {missionModal && !token && <div className="modal-overlay" role="presentation" onMouseDown={() => setMissionModal(false)}><section className="modal" role="dialog" aria-modal="true" aria-label="Nouvelle mission" onMouseDown={(e) => e.stopPropagation()}><div className="modal-header"><div><h2>Créer une nouvelle mission</h2><p>Préparer un brouillon local de mission agentique.</p></div><button className="icon-button" aria-label="Fermer" onClick={() => setMissionModal(false)}><Icon name="close"/></button></div><label>Objectif de mission<textarea value={newTitle} onChange={(e) => setNewTitle(e.target.value)} rows={3} placeholder="Ex. Identifier les clients prioritaires à relancer..."/></label><div className="modal-form-row"><label>Agent responsable<select value={newAgent} onChange={(e) => setNewAgent(e.target.value as AgentKey)}>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Priorité<select value={newPriority} onChange={(e) => setNewPriority(e.target.value as Priority)}><option value="basse">Basse</option><option value="moyenne">Moyenne</option><option value="haute">Haute</option></select></label></div><p className="modal-info"><Icon name="shield" size={18}/> Enregistrement dans la maquette uniquement : pas d'exécution en arrière-plan.</p><div className="modal-footer"><Action light onClick={() => setMissionModal(false)}>Annuler</Action><Action icon="plus" onClick={addMission}>Créer le brouillon</Action></div></section></div>}
+    {missionModal && !token && <Modal label="Nouvelle mission" onClose={() => setMissionModal(false)}><div className="modal-header"><div><h2>Créer une nouvelle mission</h2><p>Préparer un brouillon local de mission agentique.</p></div><button className="icon-button" aria-label="Fermer" onClick={() => setMissionModal(false)}><Icon name="close"/></button></div><label>Objectif de mission<textarea value={newTitle} onChange={(e) => setNewTitle(e.target.value)} rows={3} placeholder="Ex. Identifier les clients prioritaires à relancer..."/></label><div className="modal-form-row"><label>Agent responsable<select value={newAgent} onChange={(e) => setNewAgent(e.target.value as AgentKey)}>{agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label>Priorité<select value={newPriority} onChange={(e) => setNewPriority(e.target.value as Priority)}><option value="basse">Basse</option><option value="moyenne">Moyenne</option><option value="haute">Haute</option></select></label></div><p className="modal-info"><Icon name="shield" size={18}/> Enregistrement dans la maquette uniquement : pas d'exécution en arrière-plan.</p><div className="modal-footer"><Action light onClick={() => setMissionModal(false)}>Annuler</Action><Action icon="plus" onClick={addMission}>Créer le brouillon</Action></div></Modal>}
     {toast && <div className="toast" role="status"><Icon name="check" size={17}/>{toast}</div>}
   </div>
 }
