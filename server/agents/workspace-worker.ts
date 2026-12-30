@@ -6,6 +6,7 @@ import { defaultDataset } from "../services.js"
 import { readAnalyticalDataset } from "../analytics-database.js"
 import { dispatchReportEmail } from "../reporting/email.js"
 import { dispatchAlertDelivery } from "./alert-delivery.js"
+import { verifyConnectionRole } from "../db-role-check.js"
 import { isActiveSyntheticOrganization, listActiveOrganizationIds, runTenantMaintenance } from "./workspace-worker-core.js"
 
 // Durable in-app due reminders: run as a separate single-purpose process.
@@ -15,6 +16,15 @@ const url=process.env.DATABASE_URL
 if (!url) {
   console.error("[agentic-worker] DATABASE_URL required; no volatile fallback")
   process.exit(1)
+}
+// SEC-01: like the API, the worker must not run in production with a role that bypasses RLS.
+if (process.env.NODE_ENV==="production") {
+  const decision=await verifyConnectionRole(url,process.env.NODE_ENV)
+  if (!decision.start) {
+    console.error(`[agentic-worker] ${decision.message}`)
+    process.exit(1)
+  }
+  if (decision.message) console.warn(`[agentic-worker] ${decision.message}`)
 }
 const store=new PostgresStore(url)
 // SEC-01: this pool never reads a tenant table. It only serves the organization

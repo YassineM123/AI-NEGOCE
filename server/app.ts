@@ -843,6 +843,13 @@ export function createApp(deps = defaultDependencies()) {
     erpGuard,
     async (req, res) => {
       const alertId = String(req.params.id).slice(0, 200)
+      // Only an alert the caller can see (agency scope and domain permission) can be acknowledged.
+      const agencies = scopedAgencies(req, "all")
+      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
+      const alert = computeAlerts(deps.erpDb!, agencies, true).alerts.find((candidate) => candidate.id === alertId)
+      const permission = alert ? ALERT_PERMISSION[alert.category] : undefined
+      if (!alert || permission === undefined || !hasPermission(req.principal?.role, permission))
+        return res.status(404).json({ error: { code: "ALERT_NOT_FOUND", message: "Alerte introuvable dans votre périmètre" } })
       acknowledgeAlert(alertId)
       await tenant(req).audit({
         actorId: req.principal!.id,

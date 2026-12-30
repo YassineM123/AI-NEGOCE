@@ -107,6 +107,20 @@ describe.skipIf(!hasDataset)("BI 360 on the seeded sandbox", () => {
     expect(commercial.alerts.every((a: { category: string }) => !forbidden.has(a.category))).toBe(true)
     expect(commercial.totalCount).toBe(commercial.alerts.length)
   })
+  it("SEC-02 an alert outside the caller's domains or unknown cannot be acknowledged", async () => {
+    const all = (await get("admin", "/bi/360/alerts?includeAcknowledged=true")).body.alerts as { id: string; category: string }[]
+    const financial = all.find((a) => ["margin", "receivables", "purchases"].includes(a.category))
+    expect(financial).toBeDefined()
+    const ack = (role: Role, id: string) => request(app).post(`/api/v1/bi/360/alerts/${encodeURIComponent(id)}/acknowledge`).set(ROLES[role])
+    const before = store.audits.filter((a) => a.action === "bi.alert.acknowledged").length
+    const refused = await ack("commercial", financial!.id)
+    expect(refused.status).toBe(404)
+    expect(refused.body.error.code).toBe("ALERT_NOT_FOUND")
+    expect((await ack("admin", "no-such-alert")).status).toBe(404)
+    expect(store.audits.filter((a) => a.action === "bi.alert.acknowledged")).toHaveLength(before)
+    expect((await ack("admin", financial!.id)).status).toBe(200)
+    expect(store.audits.filter((a) => a.action === "bi.alert.acknowledged")).toHaveLength(before + 1)
+  })
 
   it("BI-30 an unknown agency is a 404, never a page of zeros", async () => {
     for (const url of ["/bi/360/sales?agency=Atlantis", "/bi/360/cockpit?agency=Atlantis", "/bi/360?agency=Atlantis",

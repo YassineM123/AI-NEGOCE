@@ -20,8 +20,9 @@ export type Permission =
   | "settings.manage"
 
 // documents.* and invoice.approve reproduce the role checks the routes had before.
-// invoice.correct, mapping.approve and erp.integrate are not used by any route yet; their
-// assignment is a least-privilege default NOT yet validated by the business. settings.manage
+// invoice.correct and erp.integrate guard the correction and sandbox-integration routes;
+// mapping.approve is not used by any route yet. Their assignment is a least-privilege
+// default NOT yet validated by the business. settings.manage
 // (organization financial rules) is reserved to administrators.
 //
 // bi.*.read guard the detailed BI 360 modules (/api/v1/bi/360/*) by business domain. The
