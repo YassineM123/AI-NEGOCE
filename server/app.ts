@@ -63,6 +63,7 @@ import {
   type StoredFinancialRules,
 } from "./store.js"
 import type { Extraction } from "./ocr.js"
+import { applyCorrections, CorrectionError, correctionRequestSchema } from "./ocr-corrections.js"
 import { UnconfiguredErpAdapter, type ErpAdapter } from "./erp.js"
 import { ErpDatabase } from "./erp-db.js"
 import { managementPage } from "./erp-pages.js"
@@ -421,9 +422,12 @@ export function createApp(deps = defaultDependencies()) {
   }
   /** Maker/checker: the user who uploaded a document is never the one who approves it. */
   const isOwnDocument = (req: express.Request, doc: { ownerId: string }) => doc.ownerId === req.principal!.id
-  const documentCapabilities = (req: express.Request, doc: { ownerId: string }, status: string, extraction: { missingFields: string[]; provider?: string } | null | undefined, approvable: boolean) => ({
+  /** Same rule for whoever typed values into the extraction being approved. */
+  const hasCorrected = (req: express.Request, extraction: Pick<Extraction, "corrections"> | null | undefined) =>
+    extraction?.corrections?.some((correction) => correction.correctedBy === req.principal!.id) ?? false
+  const documentCapabilities = (req: express.Request, doc: { ownerId: string }, status: string, extraction: Pick<Extraction, "missingFields" | "corrections"> | null | undefined, approvable: boolean) => ({
     canCorrect: status === "needs_review" && hasPermission(req.principal?.role, "invoice.correct"),
-    canApprove: status === "needs_review" && approvable && hasPermission(req.principal?.role, "invoice.approve") && !isOwnDocument(req, doc),
+    canApprove: status === "needs_review" && approvable && hasPermission(req.principal?.role, "invoice.approve") && !isOwnDocument(req, doc) && !hasCorrected(req, extraction),
     canReject: status === "needs_review" && hasPermission(req.principal?.role, "invoice.approve"),
     canReopen: ["approved", "rejected", "failed"].includes(status) && hasPermission(req.principal?.role, "invoice.correct"),
     canRetry: (status === "failed" || status === "needs_review") && hasPermission(req.principal?.role, "documents.upload"),
@@ -1706,6 +1710,46 @@ export function createApp(deps = defaultDependencies()) {
       return res.json({ id: doc.id, status: "needs_review" })
     },
   )
+  // Manual correction: writes a new extraction version, never edits the previous one.
+  app.post(
+    "/api/v1/documents/:id/corrections",
+    requirePermission("invoice.correct"),
+    async (req, res) => {
+      const id = String(req.params.id)
+      const doc = uuid.safeParse(id).success ? await tenant(req).getDocument(id) : undefined
+      if (!doc) return res.status(404).json({ error: { code: "NOT_FOUND", message: "Document introuvable" } })
+      if (scopedAgencies(req, doc.agency) === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Document hors périmètre" } })
+      const parsed = correctionRequestSchema.safeParse(req.body)
+      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_CORRECTION", message: "Correction invalide : champ, valeur ou motif", details: parsed.error.flatten() } })
+      if (doc.status !== "needs_review") return res.status(409).json({ error: { code: "INVALID_STATE", message: `Correction impossible au statut ${doc.status}` } })
+      if (sandboxTenant(req) && purchaseSubmission(deps.erpDb, req.principal!.organizationId, doc.id))
+        return res.status(409).json({ error: { code: "ALREADY_INTEGRATED", message: "Facture déjà enregistrée dans les achats du bac à sable : correction impossible" } })
+      const conflict = () => res.status(409).json({ error: { code: "STATE_CONFLICT", message: "Le document a été modifié par un autre utilisateur" } })
+      // "processing" holds the document while the new version is written: a concurrent approval,
+      // rejection or correction loses the compare-and-set instead of deciding on a stale version.
+      if (!await tenant(req).transitionDocumentStatus(doc.id, ["needs_review"], "processing")) return conflict()
+      try {
+        const current = await tenant(req).getExtraction(doc.id)
+        if (!current) return res.status(409).json({ error: { code: "EXTRACTION_MISSING", message: "Aucune extraction à corriger" } })
+        if ((current.corrections?.length ?? 0) !== parsed.data.expectedCorrections) return conflict()
+        const { extraction, applied } = applyCorrections(current, parsed.data, req.principal!.id)
+        await tenant(req).saveExtraction(doc.id, extraction)
+        await tenant(req).audit({
+          actorId: req.principal!.id,
+          action: "document.corrected",
+          resourceType: "document",
+          resourceId: doc.id,
+          metadata: { reason: parsed.data.reason, corrections: applied.map(({ field, previousValue, correctedValue }) => ({ field, previousValue, correctedValue })) },
+        })
+        return res.json({ id: doc.id, status: "needs_review", extraction })
+      } catch (error) {
+        if (error instanceof CorrectionError) return res.status(400).json({ error: { code: "INVALID_CORRECTION", message: error.message, details: { field: error.field } } })
+        throw error
+      } finally {
+        await tenant(req).transitionDocumentStatus(doc.id, ["processing"], "needs_review")
+      }
+    },
+  )
   // Original file, for the review viewer. Same checks as the metadata: permission, tenant
   // (the lookup is tenant-scoped) and agency. Served inline with a sandboxing CSP.
   app.get(
@@ -1773,6 +1817,12 @@ export function createApp(deps = defaultDependencies()) {
           },
         })
       const extraction = await tenant(req).getExtraction(doc.id)
+      if (hasCorrected(req, extraction)) return res.status(403).json({
+          error: {
+            code: "SELF_APPROVAL_FORBIDDEN",
+            message: "La personne qui a corrigé l’extraction ne peut pas approuver la facture : un second valideur est requis",
+          },
+        })
       const hardMissingFields = extraction?.missingFields.filter((field) => !["supplier", "lines"].includes(field)) ?? []
       if (!extraction || hardMissingFields.length) return res.status(409).json({
           error: {

@@ -240,6 +240,8 @@ export type Extraction = {
   provider: string
   confidence: number | null
   sources?: Record<string, { page: number; bbox: BoundingBox }>
+  /** Values typed by a person since the last OCR run, oldest first. */
+  corrections?: { field: string; previousValue: string | null; correctedValue: string; correctedBy: string; correctedAt: string; reason: string }[]
   events?: ProcessingEvent[]
   document?: {
     provider: string
@@ -743,6 +745,8 @@ export const api = {
     post<{ id: string; status: string }>(`/documents/${encodeURIComponent(id)}/reject`, { reason }),
   reopenDocument: (id: string) =>
     post<{ id: string; status: string }>(`/documents/${encodeURIComponent(id)}/reopen`, {}),
+  correctDocument: (id: string, body: { expectedCorrections: number; reason: string; corrections: { field: string; value: string }[] }) =>
+    post<{ id: string; status: string; extraction: Extraction }>(`/documents/${encodeURIComponent(id)}/corrections`, body),
   retryDocument: (id: string) =>
     post<DocumentResponse>(`/documents/${encodeURIComponent(id)}/retry`, {}),
   integrateDocumentPurchase: (

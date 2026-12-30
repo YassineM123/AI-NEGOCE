@@ -23,11 +23,13 @@ import {
 } from "../../api"
 import { SELF_APPROVAL_MESSAGE } from "../../apiErrors"
 import "./smart-ocr.css"
+import { CorrectionForm } from "./CorrectionForm"
 
 /** Where an approved invoice is recorded: the local demonstration database, never an ERP. */
 const SANDBOX = "bac à sable de démonstration"
 const SANDBOX_RECORDED = `enregistré dans le ${SANDBOX} (aucune écriture ERP)`
 const NOT_READ = "non lu"
+const CORRECTOR_APPROVAL_MESSAGE = "Validation par une seconde personne requise — la personne qui a corrigé l’extraction ne peut pas approuver la facture"
 
 const FIELD_LABELS: Record<string, string> = {
   supplier: "Fournisseur",
@@ -41,11 +43,13 @@ const FIELD_LABELS: Record<string, string> = {
   purchaseOrderId: "Bon de commande",
 }
 const TOTAL_LABELS: Record<string, string> = { ht: "HT", vat: "TVA", ttc: "TTC", stamp: "Timbre fiscal" }
-const LINE_FIELD_LABELS: Record<string, string> = { vatRate: "Taux de TVA", quantity: "Quantité", unitPrice: "Prix unitaire", lineHt: "Total HT" }
+const LINE_FIELD_LABELS: Record<string, string> = { description: "Désignation", lineVat: "Montant TVA", vatRate: "Taux de TVA", quantity: "Quantité", unitPrice: "Prix unitaire", lineHt: "Total HT" }
 /** "lines.1.vatRate" -> "Taux de TVA de la ligne 2" */
 function fieldLabel(key: string) {
   const line = /^lines\.(\d+)\.(\w+)$/.exec(key)
   if (line) return `${LINE_FIELD_LABELS[line[2]] ?? line[2]} de la ligne ${Number(line[1]) + 1}`
+  const total = /^totals\.(\w+)$/.exec(key)
+  if (total) return `Total ${TOTAL_LABELS[total[1]] ?? total[1]}`
   return FIELD_LABELS[key] ?? key
 }
 
@@ -538,6 +542,7 @@ const auditActionLabels: Record<string, string> = {
   "document.ocr_failed": "Échec de l’extraction OCR",
   "document.ocr_retried": "Extraction relancée",
   "document.ocr_retry_failed": "Échec de la nouvelle extraction",
+  "document.corrected": "Extraction corrigée manuellement",
   "document.approved": "Facture approuvée",
   "document.rejected": "Facture rejetée",
   "document.reopened": "Document réouvert",
@@ -545,7 +550,10 @@ const auditActionLabels: Record<string, string> = {
 }
 
 function auditDetail(event: DocumentHistoryEvent) {
-  const { reason, stampDuty } = event.metadata
+  const { reason, stampDuty, corrections } = event.metadata
+  if (Array.isArray(corrections))
+    return `Motif : ${String(reason)} — ${(corrections as { field: string; previousValue: string | null; correctedValue: string }[])
+      .map((c) => `${fieldLabel(c.field)} : ${c.previousValue ?? NOT_READ} → ${c.correctedValue}`).join(" ; ")}`
   if (typeof reason === "string") return `Motif : ${reason}`
   // Recorded by the purchase import: the stamp stays inside the TTC (no stamp column).
   if (typeof stampDuty === "number") return `Timbre fiscal lu : ${stampDuty.toFixed(3)} TND, inclus dans le TTC`
@@ -620,8 +628,10 @@ function ReviewPanel({
   }
   const [acting, setActing] = useState(false)
   const [integrationOpen, setIntegrationOpen] = useState(false)
+  const [correcting, setCorrecting] = useState(false)
   useEffect(() => {
     setZoom(1)
+    setCorrecting(false)
   }, [item?.id])
   useEffect(() => {
     let active = true
@@ -692,7 +702,9 @@ function ReviewPanel({
   const fields = Object.entries(item.extraction?.fields ?? {})
   const missing = item.extraction?.missingFields ?? []
   const isUploader = Boolean(userId && item.ownerId && item.ownerId === userId)
-  const selfApprovalBlocked = item.status === "needs_review" && isUploader
+  const isCorrector = Boolean(userId && item.extraction?.corrections?.some((correction) => correction.correctedBy === userId))
+  const selfApprovalBlocked = item.status === "needs_review" && (isUploader || isCorrector)
+  const selfApprovalMessage = isUploader ? SELF_APPROVAL_MESSAGE : CORRECTOR_APPROVAL_MESSAGE
   const extractedLines = Array.isArray(item.extraction?.fields?.lines)
     ? (item.extraction.fields.lines as Array<Record<string, unknown>>)
     : []
@@ -866,7 +878,16 @@ function ReviewPanel({
               {item.extraction?.provider || "Fournisseur non indiqué"}
             </span>
           </div>
-          {fields.length > 0 ? (
+          {item.capabilities?.canCorrect && !correcting && (
+            <Button variant="secondary" onClick={() => setCorrecting(true)}>Corriger les champs</Button>
+          )}
+          {correcting ? (
+            <CorrectionForm
+              item={item}
+              onCancel={() => setCorrecting(false)}
+              onSaved={(document) => { setCorrecting(false); onChanged(document) }}
+            />
+          ) : fields.length > 0 ? (
             <dl className="so-fields">
               {fields.map(([key, value]) => {
                 const source = item.extraction?.sources?.[key] ?? Object.entries(item.extraction?.sources ?? {}).find(([sourceKey]) => sourceKey.startsWith(`${key}.`))?.[1]
@@ -950,9 +971,8 @@ function ReviewPanel({
                 ))}
               </ul>
               <p className="so-aside-copy">
-                La saisie manuelle d’un champ non lu n’est pas encore disponible
-                (le serveur n’expose pas de correction d’extraction) : relancez
-                l’extraction ou rejetez le document.
+                Corrigez l’extraction d’après le document (onglet Extraction),
+                relancez-la ou rejetez le document.
               </p>
             </>
           ) : (
@@ -1011,7 +1031,7 @@ function ReviewPanel({
           {selfApprovalBlocked && (
             <div className="so-alert so-alert--info" role="status" data-testid="self-approval-note">
               <span>
-                {SELF_APPROVAL_MESSAGE}.
+                {selfApprovalMessage}.
                 {import.meta.env.DEV && devIdentity.enabled && " En développement local, changez l’identité de test dans la barre supérieure (par exemple « Comptable »), puis rouvrez le document depuis l’historique."}
               </span>
             </div>
@@ -1055,7 +1075,7 @@ function ReviewPanel({
               catch (failure) { fail(failure, "Nouvelle extraction impossible") }
               finally { setActing(false) }
             }}>Relancer l’extraction</Button>
-            <Button disabled={acting || !item.capabilities?.canApprove} title={selfApprovalBlocked ? SELF_APPROVAL_MESSAGE : undefined} onClick={async () => {
+            <Button disabled={acting || !item.capabilities?.canApprove} title={selfApprovalBlocked ? selfApprovalMessage : undefined} onClick={async () => {
               if (!window.confirm(remarks > 0 ? `Approuver cette facture malgré ${remarks} remarque${remarks > 1 ? "s" : ""} ?` : "Confirmer l’approbation humaine de cette facture ?")) return
               setActing(true); setActionError("")
               try { await api.approveDocument(item.id); onChanged(await api.document(item.id)) }

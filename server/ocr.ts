@@ -7,6 +7,8 @@ export type Extraction = {
   document?: import("./ocr/types.js").OcrDocument
   events?: import("./ocr/types.js").ProcessingEvent[]
   sources?: Record<string, { page: number; bbox: import("./ocr/types.js").BBox }>
+  /** Values typed by a person since this OCR run, oldest first; a new OCR run starts again without them. */
+  corrections?: import("./ocr-corrections.js").FieldCorrection[]
 }
 export interface OcrProvider {
   readonly name: string

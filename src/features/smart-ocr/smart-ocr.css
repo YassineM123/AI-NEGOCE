@@ -434,3 +434,10 @@
 .so-table-actions-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .so-erp-state--success { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 12px; }
 
+
+.so-correction { display: grid; gap: 14px; margin-top: 16px; }
+.so-correction fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0; padding: 12px; border: 1px solid var(--so-line); border-radius: 8px; }
+.so-correction legend { padding: 0 6px; font-size: 11px; font-weight: 600; }
+.so-correction label span { display: block; margin-bottom: 4px; color: var(--so-muted); font-size: 10px; }
+.so-correction input { width: 100%; padding: 7px 9px; border: 1px solid var(--so-line); border-radius: 7px; font-size: 12px; }
+.so-correction-actions { display: flex; gap: 8px; }

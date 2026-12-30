@@ -365,6 +365,53 @@ describe("SEC-03 maker/checker on OCR documents", () => {
   })
 })
 
+describe("UX-07 manual correction of an extraction", () => {
+  const correct = (app: ReturnType<typeof createApp>, who: Record<string, string>, id: string, body: object) =>
+    request(app).post(`/api/v1/documents/${id}/corrections`).set(who).send(body)
+  const missing = {
+    expectedCorrections: 0, reason: "Champs illisibles sur le scan",
+    corrections: [
+      { field: "invoiceNumber", value: "F001-2026-0041" }, { field: "invoiceDate", value: "2026-03-12" }, { field: "currency", value: "tnd" },
+      { field: "totals.ht", value: "475,000" }, { field: "totals.vat", value: "33.250" }, { field: "totals.stamp", value: "1.000" }, { field: "totals.ttc", value: "509.250" },
+      { field: "lines.0.description", value: "Ramette A4" }, { field: "lines.0.quantity", value: "50" }, { field: "lines.0.unitPrice", value: "9.500" },
+      { field: "lines.0.vatRate", value: "7" }, { field: "lines.0.lineHt", value: "475.000" }, { field: "lines.0.lineVat", value: "33.250" },
+    ],
+  }
+  it("fills the unread fields, keeps the history, and needs another person to approve", async () => {
+    const { app, store } = makeApp({ ocr: new StubOcr("incomplete") })
+    const { id } = (await upload(app, ROLES.manager, "Sfax")).body
+    const done = await correct(app, ROLES.accountant, id, missing)
+    expect(done.status).toBe(200)
+    expect(done.body.extraction.missingFields).toEqual([])
+    expect(done.body.extraction.fields.totals).toEqual({ ht: "475.000", vat: "33.250", stamp: "1.000", ttc: "509.250" })
+    expect(done.body.extraction.fields.currency).toBe("TND")
+    expect(done.body.extraction.corrections[0]).toMatchObject({ previousValue: null, correctedBy: "usr-comptable" })
+    expect(store.documents.get(id)?.status).toBe("needs_review")
+    expect(store.audits.filter((a) => a.action === "document.corrected")).toHaveLength(1)
+
+    const self = await request(app).post(`/api/v1/documents/${id}/approve`).set(ROLES.accountant)
+    expect([self.status, self.body.error.code]).toEqual([403, "SELF_APPROVAL_FORBIDDEN"])
+    expect((await request(app).get(`/api/v1/documents/${id}`).set(ROLES.accountant)).body.capabilities.canApprove).toBe(false)
+    expect((await request(app).post(`/api/v1/documents/${id}/approve`).set(ROLES.admin)).status).toBe(200)
+    expect((await correct(app, ROLES.accountant, id, { ...missing, expectedCorrections: 13 })).body.error.code).toBe("INVALID_STATE")
+  })
+  it("refuses invalid values, stale screens and roles without the permission, and changes nothing", async () => {
+    const { app, store } = makeApp({ ocr: new StubOcr("incomplete") })
+    const { id } = (await upload(app, ROLES.manager, "Sfax")).body
+    const one = (field: string, value: string, expectedCorrections = 0) => ({ expectedCorrections, reason: "Relecture", corrections: [{ field, value }] })
+    for (const [field, value] of [["invoiceDate", "2026-02-30"], ["totals.ht", "-5"], ["totals.ht", "abc"], ["lines.4.quantity", "1"], ["lines.0.quantity", "0"], ["ownerId", "x"], ["lines.0.vatRate", "190"]])
+      expect((await correct(app, ROLES.accountant, id, one(field, value))).status, `${field}=${value}`).toBe(400)
+    expect((await correct(app, ROLES.accountant, id, one("invoiceNumber", "F-1", 2))).body.error.code).toBe("STATE_CONFLICT")
+    expect((await correct(app, ROLES.commercial, id, one("invoiceNumber", "F-1"))).status).toBe(403)
+    expect(store.documents.get(id)?.status).toBe("needs_review")
+    expect(store.audits.filter((a) => a.action === "document.corrected")).toHaveLength(0)
+    // A line typed by hand stays blocked until every amount of it is known.
+    const partial = await correct(app, ROLES.accountant, id, one("lines.0.description", "Ramette"))
+    expect(partial.body.extraction.missingFields).toContain("lines.0.vatRate")
+    expect(partial.body.extraction.missingFields).toContain("totals")
+  })
+})
+
 describe("SEC-05 rate limiting by identity", () => {
   const me = (app: ReturnType<typeof createApp>, who: Record<string, string>) => request(app).get("/api/v1/me").set(who)
   it("two tokens behind the same address have independent counters", async () => {

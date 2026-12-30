@@ -519,6 +519,16 @@ test.describe("audit corrections", () => {
     await expect(page.getByRole("button", { name: "Approuver" })).toHaveAttribute("title", /seconde personne requise/)
     // Unread fields are listed as such, in French, and nothing is filled in for them.
     await expect(page.locator(".so-review-aside").first()).toContainText(/Numéro de facture — non lu/)
+    // An unread field can be typed in, with a reason; the correction is kept in the history (UX-07).
+    await page.getByRole("button", { name: "Corriger les champs" }).click()
+    await expect(page.getByLabel("Numéro de facture")).toHaveValue("")
+    const save = page.getByRole("button", { name: /Enregistrer la correction/ })
+    await page.getByLabel("Numéro de facture").fill("F-SAISIE-1")
+    await expect(save).toBeDisabled()
+    await page.getByLabel(/Motif de la correction/).fill("Illisible sur le scan")
+    await save.click()
+    await expect(page.locator(".so-fields")).toContainText("F-SAISIE-1")
+    await expect(page.locator(".so-review-aside").first()).not.toContainText(/Numéro de facture — non lu/)
     await switchIdentity(page, "accountant", /Comptable/)
     await go(page, "Smart OCR")
     await page.getByRole("button", { name: "Historique" }).first().click()
