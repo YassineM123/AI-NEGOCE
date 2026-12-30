@@ -1,4 +1,5 @@
 import type { LlmMessage, LlmOptions, LlmProvider, LlmResponse } from "./types.js"
+import { LlmProviderError, causeFromHttpStatus } from "./errors.js"
 
 export class GeminiProvider implements LlmProvider {
   readonly name = "gemini"
@@ -73,8 +74,11 @@ export class GeminiProvider implements LlmProvider {
           })
 
           if (!res.ok) {
+            // The body is read for classification only (AG-04): it can echo the request,
+            // so it is never placed in the error surfaced to callers or logs.
             const errText = await res.text().catch(() => "")
-            throw new Error(`Gemini API error (HTTP ${res.status}): ${errText}`)
+            throw new LlmProviderError(causeFromHttpStatus(res.status, errText), this.name,
+              `GEMINI_API_ERROR: Gemini API error (HTTP ${res.status})`, res.status)
           }
 
           const data = (await res.json()) as {
@@ -82,6 +86,7 @@ export class GeminiProvider implements LlmProvider {
               content?: { parts?: Array<{ text?: string }> }
               finishReason?: string
             }>
+            promptFeedback?: { blockReason?: string }
             usageMetadata?: {
               promptTokenCount?: number
               candidatesTokenCount?: number
@@ -91,6 +96,9 @@ export class GeminiProvider implements LlmProvider {
 
           const candidate = data.candidates?.[0]
           const text = candidate?.content?.parts?.[0]?.text || ""
+          // A blocked prompt or a safety stop without text is a refusal, not an empty answer.
+          if (!text && (data.promptFeedback?.blockReason || /^(SAFETY|RECITATION|BLOCKLIST|PROHIBITED_CONTENT|SPII)$/.test(candidate?.finishReason ?? "")))
+            throw new LlmProviderError("refusal", this.name, "LLM_REFUSAL: le modèle a décliné la demande")
 
           return {
             content: text,
@@ -106,6 +114,13 @@ export class GeminiProvider implements LlmProvider {
           }
         } catch (err) {
           lastError = err instanceof Error ? err : new Error(String(err))
+          if (controller.signal.aborted)
+            throw new LlmProviderError("timeout", this.name, "GEMINI_TIMEOUT: délai de réponse dépassé")
+          // A refusal, a credential or a credit problem will not change on a second attempt.
+          if (lastError instanceof LlmProviderError && !["rate_limited", "provider_error", "timeout"].includes(lastError.failureCause))
+            throw lastError
+          if (!(lastError instanceof LlmProviderError))
+            lastError = new LlmProviderError("unreachable", this.name, "GEMINI_UNREACHABLE: API injoignable")
           if (attempt === 0 && !controller.signal.aborted) {
             await new Promise((r) => setTimeout(r, 500))
             continue

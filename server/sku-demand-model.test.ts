@@ -22,11 +22,22 @@ describe("Chronological SKU demand is calculated from the shared scoped dataset"
     const data=history(),output=forecastSkuDemand(data,{agencies:["Sfax"]})
     expect(output.quantityCoverage.withQuantity).toBe(16)
     expect(output.results).toHaveLength(1)
-    expect(output.results[0].status).toBe("backtested_pilot")
-    expect(output.results[0].backtest.wape).toBe(0)
-    expect(output.results[0].forecast).toEqual({month:"2026-11",quantity:10})
+    // A constant series is predicted exactly by the naive reference: no model can show a
+    // gain, so none is admitted and the labelled reference is the only figure (DS-01/DS-02).
+    expect(output.results[0].status).toBe("rejected_backtest")
+    expect(output.results[0].admission.decision).toBe("naive_reference_retained")
+    expect(output.results[0].backtest).toEqual({holdoutMonths:5,wape:0,baselineWape:0,bias:0})
+    expect(output.results[0].admission.origins).toBe(10)
+    expect(output.results[0].admission.relativeGain).toBe(0)
+    expect(output.results[0].forecast).toBeNull()
+    expect(output.results[0].referenceForecast).toEqual({method:"naive_reference",name:"last_observation",
+      label:"Référence naïve : dernière valeur observée",month:"2026-11",quantity:10,wape:0})
     expect(output.eligibleForAutonomousActions).toBe(false)
-    expect(buildDataScienceAnalysis(data,{agencies:["Sfax"]}).skuDemand.backtested).toBe(1)
+    // DS-03: the denominators come from server totals, not from the returned list.
+    expect(output.totals).toEqual({evaluated:1,admitted:0,naiveReferenceRetained:1,rejected:0,insufficientHistory:0,returned:1})
+    const analysis=buildDataScienceAnalysis(data,{agencies:["Sfax"]})
+    expect(analysis.skuDemand.backtested).toBe(0)
+    expect(analysis.skuDemand.totals.naiveReferenceRetained).toBe(1)
   })
   it("enforces agency scope and historical period",()=>{
     const data=history()
@@ -51,6 +62,18 @@ describe("Chronological SKU demand is calculated from the shared scoped dataset"
     })
     const output=forecastSkuDemand(data,{agencies:["Sfax"]})
     expect(output.quantityCoverage.withQuantity).toBe(17)
-    expect(output.results[0].backtest.holdoutMonths).toBe(4)
+    expect(output.results[0].backtest.holdoutMonths).toBe(5)
+  })
+  it("DS-03: totals count every evaluated series even when the list is truncated",()=>{
+    const data=history()
+    const template=data.sales[0]
+    // 59 more article x agency series with a single month of history each.
+    for(let i=0;i<59;i++)data.sales.push({...template,id:"short-"+i,invoiceId:"short-"+i,
+      productId:"short-"+String(i).padStart(2,"0"),product:"Court "+i,date:"2026-10-05"})
+    const output=forecastSkuDemand(data,{agencies:["Sfax"]},10)
+    expect(output.results).toHaveLength(10)
+    expect(output.evaluated).toBe(60)
+    expect(output.totals).toEqual({evaluated:60,admitted:0,naiveReferenceRetained:1,rejected:0,insufficientHistory:59,returned:10})
+    expect(output.results[0].productId).toBe("sku-a")
   })
 })

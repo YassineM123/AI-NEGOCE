@@ -4,6 +4,7 @@ import { analyzeFinancialStrategy } from "./financial-strategy.js"
 import { analyzeSupplyChain } from "./supply-chain.js"
 import { analyzeBusinessStrategy } from "./business-strategy.js"
 import { investigateWithDirector } from "./ai-director.js"
+import { compareFindingsByImpact } from "./common.js"
 
 function sample(): Dataset {
   return {
@@ -103,6 +104,30 @@ describe("AI Director — bounded specialist delegation",()=>{
     expect(x.summary.agentsInvoked).toBe(4)
     expect(x.highlights.every(h=>h.action.status==="draft_only")).toBe(true)
     expect(JSON.stringify(x)).not.toContain("Confidentiel Tunis")
+  })
+  it("AG-03: equal priorities are ordered by amount at stake, not alphabetically",()=>{
+    const dataset=sample()
+    // FIN-001: 20 TND overdue for 152 days (high). SCA-001: gap of 9 units x 5.25 = 47.25 TND (high).
+    dataset.receivables=[{invoiceId:"INV-S1",agency:"Sfax",customer:"Client Sfax",date:"2026-05-01",dueDate:"2026-06-01",outstanding:20}]
+    const x=investigateWithDirector({objective:"Vérifier une mission",scope:["Sfax"],dataset,
+      agents:["financial_strategy","supply_chain_intelligence"]})
+    expect(x.highlights.map(h=>[h.id,h.priority,h.amountAtStakeTnd])).toEqual([
+      ["SCA-001","high",47.25],["FIN-001","high",20],
+    ])
+    expect(x.highlights[0].amountAtStakeBasis).toBe("gap_to_erp_threshold_at_unit_cost")
+    expect(x.highlights[1].amountAtStakeBasis).toBe("overdue_receivable_balance")
+    expect(x.decisionDossier.proposals.map(p=>p.amountAtStakeTnd)).toEqual([47.25,20])
+    // Priority still dominates the amount; an unmeasured amount is never coerced to a value.
+    const ordered=[
+      {id:"B-2",priority:"medium" as const,amountAtStakeTnd:900},
+      {id:"A-9",priority:"high" as const,amountAtStakeTnd:null},
+      {id:"Z-1",priority:"high" as const,amountAtStakeTnd:10},
+      {id:"A-1",priority:"high" as const,amountAtStakeTnd:10},
+      {id:"C-1",priority:"high" as const,amountAtStakeTnd:10.5},
+    ].sort(compareFindingsByImpact).map(f=>f.id)
+    expect(ordered).toEqual(["C-1","A-1","Z-1","A-9","B-2"])
+    const strategy=analyzeBusinessStrategy({scope:["Sfax"],dataset:sample()})
+    expect(strategy.findings[0].amountAtStakeTnd).toBeNull()
   })
   it("honors explicit allowed agents and refuses invalid objectives or limits",()=>{
     const x=investigateWithDirector({

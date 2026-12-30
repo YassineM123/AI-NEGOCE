@@ -28,17 +28,21 @@ export function resolveDataScienceHandoff(data:Dataset,filters:Filters,selector:
   for(const r of result.rows){if(r.agency!==agency||r.status!=='backtested_pilot')continue
    const p=r.predictions.find(p=>equal(keys,[r.kind,r.dimension,r.label,p.month]));if(!p)continue
    return candidate(r.kind==='collections'?'financial_strategy':'revenue_growth','Examiner prévision '+r.label+' · '+p.month,
-    `Prévision pilote ${r.kind==='collections'?'d’encaissements documentaires':'de ventes HT'} : ${money(p.amountTnd)} (${money(p.lowerTnd)} à ${money(p.upperTnd)}, bande ± MAE). Modèle ${r.model}, WAPE ${pct(r.wape===null?null:r.wape*100)} ; vérifier historique et contexte. Aucun engagement financier ni objectif approuvé.`,
+    `Prévision pilote ${r.kind==='collections'?'d’encaissements documentaires':'de ventes HT'} : ${money(p.amountTnd)} (${money(p.lowerTnd)} à ${money(p.upperTnd)}, bande empirique 5–95 % des erreurs observées, non calibrée). Modèle ${r.model}, WAPE ${pct(r.wape===null?null:r.wape*100)} contre ${pct(r.baselineWape===null?null:r.baselineWape*100)} pour la référence naïve ${r.admission.referenceName??'N/D'} ; vérifier historique et contexte. Aucun engagement financier ni objectif approuvé.`,
     'review_forecast',[`forecast:${r.kind}:${agency}:${r.dimension}:${r.label}:${p.month}`])
   }
   return null
  }
  const d=buildDecisionIntelligence(data,filters)
  if(kind==='stock'){
-  const r=d.stock.rows.find(r=>r.agency===agency&&equal(keys,[r.reference]));if(!r||!(r.shortage>0||r.surplus>0||r.dormantCandidate))return null
+  const r=d.stock.rows.find(r=>r.agency===agency&&equal(keys,[r.reference]));if(!r||!(r.shortage>0||r.surplus>0||r.dormantCandidate||r.stockStatus==='never_sold'))return null
   // Deliberately do not persist other agencies' stock or transfer quantities in a one-agency dossier.
+  // DS-05: a dormant or never-sold article is reviewed as such, never as a replenishment.
+  if(r.stockStatus==='dormant'||r.stockStatus==='never_sold')return candidate('supply_chain_intelligence','Examiner stock '+r.reference,
+   `Article ${r.product} ; ${r.stockStatusLabel} ; stock ${r.quantity}, seuil ERP ${r.threshold}, dernière vente ${r.lastSale??'aucune sur l’historique disponible'}. Aucun réapprovisionnement proposé : vérifier le référencement, le seuil et l’écoulement du stock avant décision. Aucun achat ou transfert créé.`,
+   'review_dormant_stock',[`stock:${agency}:${r.reference}`])
   return candidate('supply_chain_intelligence','Examiner stock '+r.reference,
-   `Article ${r.product} ; stock ${r.quantity}, seuil ${r.threshold}, besoin au seuil ${r.shortage}, surplus local indicatif ${r.surplus}. Vérifier réservations, unités, disponibilités et éventuel transfert avec les deux agences avant décision. Aucun achat ou transfert créé.`,
+   `Article ${r.product} ; stock ${r.quantity}, seuil ERP ${r.threshold}, écart au seuil ERP ${r.shortage}, surplus local indicatif ${r.surplus}. Vérifier réservations, unités, disponibilités et éventuel transfert avec les deux agences avant décision. Aucun achat ou transfert créé.`,
    'review_stock_replenishment',[`stock:${agency}:${r.reference}`])
  }
  if(kind==='cash'){
@@ -56,7 +60,7 @@ export function resolveDataScienceHandoff(data:Dataset,filters:Filters,selector:
  if(kind==='affinity'){
   const r=d.affinity.rows.find(r=>r.agency===agency&&equal(keys,[r.a,r.b]));if(!r)return null
   return candidate('revenue_growth','Examiner ventes croisées '+r.nameA+' / '+r.nameB,
-   `Association de panier : ${r.count} co-occurrences, support ${pct(r.support*100)}, confiance A→B ${pct(r.confidenceAB*100)}, lift ${r.lift}. Vérifier marge et stock ; association descriptive non causale.`,
+   `Association de panier : ${r.count} co-occurrences sur ${r.baskets} paniers (${r.expectedCooccurrences} attendues sous indépendance), support ${pct(r.support*100)}, confiance A→B ${pct(r.confidenceAB*100)}, lift ${r.lift}, test exact avec contrôle des fausses découvertes (q = ${r.qValue}). Vérifier marge et stock ; association descriptive non causale.`,
    'review_cross_sell',[`product:${agency}:${r.a}`,`product:${agency}:${r.b}`])
  }
  if(kind==='profit'){

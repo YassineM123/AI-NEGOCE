@@ -6,6 +6,7 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest"
 import { PostgresStore } from "../store.js"
 import { AgenticWorkspace } from "./workspace.js"
 import { defaultDataset } from "../services.js"
+import { isActiveSyntheticOrganization, listActiveOrganizationIds, runTenantMaintenance } from "./workspace-worker-core.js"
 
 const url=process.env.TEST_DATABASE_URL
 const schema="agentic_"+crypto.randomBytes(6).toString("hex")
@@ -124,6 +125,26 @@ describe.skipIf(!url)("Agentic PostgreSQL durability, locks and RLS",()=>{
       expect(count.rows[0].n).toBe(0)
       await client.query("ROLLBACK")
     }finally{client.release();await pool.end()}
+  })
+  it("SEC-01: the worker enumerates ids as the restricted role and reaches workspaces only per tenant",async()=>{
+    const pool=new Pool({connectionString:scoped()})
+    const store=new PostgresStore(scoped())
+    try{
+      await pool.query("INSERT INTO organizations(id,name,status,is_synthetic) VALUES ('agent-org-empty','Vide','active',false),('agent-org-off','Suspendue','suspended',false) ON CONFLICT (id) DO NOTHING")
+      const ids=await listActiveOrganizationIds(pool)
+      expect(ids).toEqual(expect.arrayContaining(["agent-org-a","agent-org-b","agent-org-empty"]))
+      expect(ids).not.toContain("agent-org-off")
+      expect(await isActiveSyntheticOrganization(pool,"agent-org-a")).toBe(true)
+      expect(await isActiveSyntheticOrganization(pool,"agent-org-empty")).toBe(false)
+      const workspace=new AgenticWorkspace(store)
+      await workspace.createMission("agent-org-a",adminActor,input)
+      expect(await workspace.hasWorkspace("agent-org-a")).toBe(true)
+      expect(await workspace.hasWorkspace("agent-org-empty")).toBe(false)
+      const result=await runTenantMaintenance({workspace,organizationIds:["agent-org-empty"],at:"2026-11-22T10:00:00.000Z",retentionDays:90})
+      expect(result).toEqual({organizations:1,withWorkspace:0,dueNotifications:0,prunedMessages:0,failures:[]})
+      // No empty aggregate was created for an organization without a workspace.
+      expect(await workspace.hasWorkspace("agent-org-empty")).toBe(false)
+    }finally{await Promise.all([store.close(),pool.end()])}
   })
 })
 

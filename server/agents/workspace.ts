@@ -119,6 +119,8 @@ export type AgenticWorkspaceData = {
   actions: ApprovedAction[]
   signals: WorkspaceSignal[]
   llmQuota?: Record<string,{date:string;calls:number}>
+  /** AG-04: provider calls that produced no answer; counted apart from the quota. */
+  llmFailures?: Record<string,{date:string;calls:number}>
   activeTurns?: Record<string,{expiresAt:string;agent:AgentKey;agency:string;questionHash:string}>
   alertPolicy?:AlertPolicy
   alertDeliveries?:AlertDelivery[]
@@ -165,6 +167,7 @@ function validRecord(w: AgenticWorkspaceData) {
   if (!Array.isArray(w.signals)) w.signals=[]
   if (!Array.isArray(w.alertDeliveries)) w.alertDeliveries=[]
   if (!w.llmQuota || typeof w.llmQuota!=="object") w.llmQuota={}
+  if (!w.llmFailures || typeof w.llmFailures!=="object") w.llmFailures={}
   if (!w.activeTurns || typeof w.activeTurns!=="object") w.activeTurns={}
   return w
 }
@@ -205,6 +208,22 @@ export class AgenticWorkspace {
     const result = fn(w)
     if (write) map.set(organizationId, w)
     return result
+  }
+  /**
+   * True when the organization already owns a workspace aggregate. Read-only and
+   * inside the tenant transaction (RLS): used by the worker to skip organizations
+   * without a workspace instead of joining tenant tables outside a tenant scope.
+   */
+  async hasWorkspace(organizationId: string): Promise<boolean> {
+    const tenant = this.store.forTenant(organizationId)
+    if (tenant.transaction) {
+      return tenant.transaction(async (client) => {
+        const response = await client.query(
+          "SELECT 1 FROM agentic_workspaces WHERE organization_id=$1", [organizationId])
+        return response.rows.length > 0
+      })
+    }
+    return caches.get(this.store)?.has(organizationId) ?? false
   }
   listReports(org:string,actor:Actor) {
     return this.visit(org,false,w=>(w.reports??[]).filter(r=>canReadReport(actor,r)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)))
@@ -916,9 +935,37 @@ export class AgenticWorkspace {
     })
   }
   /**
+   * AG-04: gives back the quota unit reserved for a provider call that produced
+   * no answer (timeout, rate limit, insufficient credit, refusal, other failure).
+   * The failed attempt is counted apart, with the same daily ceiling as the quota
+   * (see reserveLlmCall), so a faulty provider still cannot be hammered. `at` must
+   * be the instant passed to reserveLlmCall, so that the same day is credited.
+   */
+  refundLlmCall(org:string,actor:Actor,turnId:string|null,at=now()){
+    return this.visit(org,true,w=>{
+      const date=at.slice(0,10)
+      w.llmQuota ??={};w.llmFailures ??={}
+      const key=date+":"+actor.id,orgKey=date+":__organization__"
+      for(const k of [key,orgKey]){
+        const entry=w.llmQuota[k]
+        if(entry&&entry.calls>0)entry.calls-=1
+      }
+      for(const k of [key,orgKey])
+        w.llmFailures[k]={date,calls:(w.llmFailures[k]?.calls??0)+1}
+      for(const k of Object.keys(w.llmFailures))
+        if(k.slice(0,10)<date)delete w.llmFailures[k]
+      if(turnId&&w.activeTurns)delete w.activeTurns[actor.id+":"+turnId]
+      return {callsToday:w.llmQuota[key]?.calls??0,
+        organizationCallsToday:w.llmQuota[orgKey]?.calls??0,
+        failedCallsToday:w.llmFailures[key].calls,
+        organizationFailedCallsToday:w.llmFailures[orgKey].calls}
+    })
+  }
+  /**
    * Atomic server-side call quota: prevents runaway model loops, including
-   * concurrent requests. Counts attempted provider calls, not estimated costs.
-   * A failed call remains counted so a faulty provider cannot be hammered.
+   * concurrent requests. `callsToday` counts provider calls that were answered
+   * (or are in flight); a failed call is refunded by refundLlmCall and counted in
+   * `failedCallsToday`, which has its own ceiling. Not an estimate of cost.
    */
   getLlmUsage(org:string,actor:Actor,at=now()){
     return this.visit(org,false,(w)=>{
@@ -930,6 +977,8 @@ export class AgenticWorkspace {
         date,callsToday:w.llmQuota?.[date+":"+actor.id]?.calls??0,
         userDailyPolicyLimit:w.llmPolicy?.userDailyLimit??null,
         organizationCallsToday:w.llmQuota?.[date+":__organization__"]?.calls??0,
+        failedCallsToday:w.llmFailures?.[date+":"+actor.id]?.calls??0,
+        organizationFailedCallsToday:w.llmFailures?.[date+":__organization__"]?.calls??0,
         successfulReplies:llmReplies.length,
         deterministicReplies:replies.length-llmReplies.length,
         measuredReplies:measured.length,
@@ -956,6 +1005,11 @@ export class AgenticWorkspace {
       tenantDailyLimit=Math.min(tenantDailyLimit,policy.organizationDailyLimit??tenantDailyLimit)
       if(previous>=dailyLimit)throw new WorkspaceBudgetExceeded("Quota quotidien utilisateur de conversations IA atteint")
       if(orgPrevious>=tenantDailyLimit)throw new WorkspaceBudgetExceeded("Quota quotidien organisation de conversations IA atteint")
+      // AG-04: failed calls are not charged, but they are capped at the same level.
+      if((w.llmFailures?.[key]?.calls??0)>=dailyLimit)
+        throw new WorkspaceBudgetExceeded("Trop d'appels au modèle ont échoué aujourd'hui pour cet utilisateur ; réessayez demain ou contactez un administrateur")
+      if((w.llmFailures?.[orgKey]?.calls??0)>=tenantDailyLimit)
+        throw new WorkspaceBudgetExceeded("Trop d'appels au modèle ont échoué aujourd'hui pour cette organisation ; un administrateur doit vérifier le fournisseur")
       if(turn){
         const turnKey=actor.id+":"+turn.turnId
         const existing=w.activeTurns[turnKey]

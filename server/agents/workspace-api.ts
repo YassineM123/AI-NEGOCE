@@ -5,10 +5,12 @@ import { requireRoles, scopedAgencies, type AgencyScope } from "../auth.js"
 import type { Store } from "../store.js"
 import type { Dataset } from "../services.js"
 import type {ReportPeriod} from "./common.js"
-import type { LlmProvider } from "../llm/types.js"
+import type { LlmProvider, LlmResponse } from "../llm/types.js"
 import { analyzeRevenueGrowth } from "./revenue-growth.js"
 import { evaluateAgenticForecast } from "./predictive.js"
 import { buildGroundedPrompt,compactHistory,deterministicBrief } from "./context-budget.js"
+import { collectThirdPartyNames, createPseudonymizer } from "./pseudonymize.js"
+import { classifyLlmFailure, LLM_FAILURE_HTTP_STATUS, LLM_FAILURE_MESSAGES, type LlmFailure } from "../llm/errors.js"
 import { buildExecutionTrace,type DomainRun } from "./execution-trace.js"
 import { previewMissionPlan } from "./mission-plan.js"
 import { analyticsSnapshotId } from "../analytics-platform.js"
@@ -178,7 +180,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     const dailyLimit=Number.isInteger(configured)&&configured>=1&&configured<=100?configured:40
     res.setHeader("Cache-Control","no-store")
     return res.json({...usage,dailyLimit:Math.min(dailyLimit,usage.userDailyPolicyLimit??dailyLimit),
-      warning:"Les tokens non reportés par le fournisseur et les appels échoués ne sont pas estimés comme coût réel."})
+      warning:"Les tokens non reportés par le fournisseur et les appels échoués ne sont pas estimés comme coût réel. Un appel échoué n'est pas décompté du quota (callsToday) ; il est compté à part (failedCallsToday)."})
   })
   app.get(base+"/status",allAgents,(req,res)=>{
     res.setHeader("Cache-Control","no-store")
@@ -187,7 +189,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       llmConfigured:Boolean(deps.llm && deps.llm.isConfigured() && deps.llm.name!=="mock"),
       llmProvider:deps.llm?.name==="mock"?"unconfigured":deps.llm?.name??"unconfigured",
       notifications:"in_app_worker_optional_sandbox_relays",
-      predictionService:"ridge_trend_backtested_pilot",
+      predictionService:"linear_trend_naive_gated_pilot",
       proactiveSignals:"deterministic_read_only",
       approvedActions:"manual_handoff_only",
       erpWriteBack:false,
@@ -601,17 +603,25 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       }})
     const history=await workspace.listChat(org(req),actor(req),agent.data,parsed.data.agency,periodOf(parsed.data))
     const report=extractReport(agent.data,s,deps.dataset(),parsed.data.message,periodOf(parsed.data))
+    // AG-01: third-party names are replaced by per-request aliases in everything
+    // sent to the provider (findings, history, question) and restored in the answer.
+    const pseudonyms=createPseudonymizer(collectThirdPartyNames(deps.dataset()))
     const compact=buildGroundedPrompt({agent:agent.data,question:parsed.data.message+
       " [Période : "+(parsed.data.from??"début")+" → "+(parsed.data.to??"fin")+"]",
-      source:report.source,asOf:report.asOf,facts:report.facts,warnings:report.warnings})
+      source:report.source,asOf:report.asOf,facts:report.facts,warnings:report.warnings,
+      protect:pseudonyms.mask})
     // Security/trace: prompt budget is capped, history is bounded and selected
     // citations are only those actually supplied to the model.
     const system=compact.prompt
-    const shortHistory=compactHistory(history.map(m=>({role:m.role,content:m.content})))
-    const estimatedPromptTokens=Math.ceil((system.length+parsed.data.message.length+
+    const shortHistory=compactHistory(history.map(m=>({role:m.role,content:pseudonyms.mask(m.content)})))
+    // Instructions travel in the system message; ERP-derived data travel in a
+    // delimited block of the user turn, ahead of the question.
+    const outgoingQuestion=compact.dataBlock+"\nQuestion de l'utilisateur : "+pseudonyms.mask(parsed.data.message)
+    const estimatedPromptTokens=Math.ceil((system.length+outgoingQuestion.length+
       shortHistory.reduce((n,m)=>n+m.content.length,0))/4)
     let quota:{callsToday:number;dailyLimit:number;
       organizationCallsToday:number;organizationDailyLimit:number}
+    const reservedAt=new Date().toISOString()
     try{
       const configured=Number(process.env.AGENTIC_DAILY_LLM_CALL_LIMIT||"40")
       const dailyLimit=Number.isInteger(configured)&&configured>=1&&configured<=100?configured:40
@@ -619,20 +629,38 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       const orgDailyLimit=Number.isInteger(configuredOrg)&&configuredOrg>=1&&configuredOrg<=10000?
         configuredOrg:250
       quota=await workspace.reserveLlmCall(org(req),actor(req),dailyLimit,
-        new Date().toISOString(),orgDailyLimit,{
+        reservedAt,orgDailyLimit,{
           turnId:parsed.data.turnId,agent:agent.data,agency:parsed.data.agency,
           question:parsed.data.message,
         })
     }catch(error){return apiError(res,error)}
+    // AG-04: a provider failure is classified (timeout, rate limit, insufficient
+    // credit, refusal, …), logged without the provider's text, and the reserved
+    // quota unit is given back. Only an answered call stays counted.
+    const providerFailure=async(failure:LlmFailure)=>{
+      const refunded=await workspace.refundLlmCall(org(req),actor(req),parsed.data.turnId,reservedAt)
+      req.log.warn({reason:"provider_failed",cause:failure.cause,provider:failure.provider,
+        httpStatus:failure.httpStatus,retryable:failure.retryable,quotaCharged:false},"agent LLM call failed")
+      res.setHeader("Cache-Control","no-store")
+      return res.status(LLM_FAILURE_HTTP_STATUS[failure.cause]).json({error:{
+        code:"AGENT_LLM_UNAVAILABLE",cause:failure.cause,
+        message:LLM_FAILURE_MESSAGES[failure.cause],
+        retryable:failure.retryable,quotaCharged:false,
+        budget:{callsToday:refunded.callsToday,dailyLimit:quota.dailyLimit,
+          failedCallsToday:refunded.failedCallsToday},
+      }})
+    }
+    let response:LlmResponse
     try {
-      const response=await llm.chat([
+      response=await llm.chat([
         {role:"system",content:system},
         ...shortHistory,
-        {role:"user",content:parsed.data.message},
+        {role:"user",content:outgoingQuestion},
       ],{temperature:0.2,maxTokens:compact.maxOutputTokens,timeoutMs:15000})
-      const answer=response.content.trim().slice(0,4500)
-      if(!answer){await workspace.releaseLlmTurn(org(req),actor(req),parsed.data.turnId)
-        return res.status(502).json({error:{code:"LLM_EMPTY_RESPONSE"}})}
+    }catch(error){return providerFailure(classifyLlmFailure(error,llm.name))}
+    const answer=typeof response?.content==="string"?pseudonyms.unmask(response.content).trim().slice(0,4500):""
+    if(!answer)return providerFailure({cause:"empty_response",provider:llm.name,httpStatus:null,retryable:true})
+    try {
       const saved=await workspace.saveChat(org(req),actor(req),agent.data,
         parsed.data.agency,parsed.data.turnId,parsed.data.message,
         answer,compact.references,response.model,{
@@ -649,6 +677,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
         promptTokens:response.usage?.promptTokens??null,
         completionTokens:response.usage?.completionTokens??null,
         estimatedContextTokens:estimatedPromptTokens,
+        pseudonymizedThirdParties:pseudonyms.count(),
       })
       res.setHeader("Cache-Control","no-store")
       return res.json({message:saved,mode:"llm_grounded",erpWrites:0,
@@ -656,13 +685,15 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
           organizationCallsToday:quota.organizationCallsToday,
           organizationDailyLimit:quota.organizationDailyLimit},
         context:{factsIncluded:compact.selected.length,characters:compact.contextChars,
-          estimatedTokens:estimatedPromptTokens}})
+          estimatedTokens:estimatedPromptTokens,
+          pseudonymizedThirdParties:pseudonyms.count()}})
     }catch(error){
+      // The provider answered: the call stays counted. Only the turn lock is released.
       await workspace.releaseLlmTurn(org(req),actor(req),parsed.data.turnId)
       if(error instanceof WorkspaceForbidden||error instanceof WorkspaceConflict)return apiError(res,error)
-      req.log.warn({reason:"provider_unavailable"}, "agent LLM call failed")
-      return res.status(502).json({error:{
-        code:"AGENT_LLM_UNAVAILABLE",message:"Modèle conversationnel temporairement indisponible",
+      req.log.error({reason:"chat_persistence_failed"},"agent chat answer could not be stored")
+      return res.status(500).json({error:{
+        code:"AGENT_CHAT_NOT_SAVED",message:"La réponse du modèle n'a pas pu être enregistrée ; cet appel reste décompté.",
       }})
     }
   })

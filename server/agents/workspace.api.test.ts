@@ -37,6 +37,24 @@ describe("Advanced Agentic workspace — authenticated and scoped",()=>{
     const notifs=await request(app).get(base+"/notifications").set(bearer("dev-admin"))
     expect(notifs.body.unread).toBe(1)
   })
+  it("AG-06: open missions are listed whatever period the client displays",async()=>{
+    const {app}=makeApp()
+    const periods=[{from:"2026-01-01",to:"2026-03-31"},{from:"2026-10-01",to:"2026-12-31"},{}]
+    for(const [index,period] of periods.entries()){
+      const made=await request(app).post(base+"/missions").set(bearer("dev-admin"))
+        .send({...mission,title:mission.title+" "+index,...period})
+      expect(made.status).toBe(201)
+    }
+    // The server list takes no period: a pending decision never depends on a filter.
+    for(const query of ["","?from=2026-10-01&to=2026-12-31","?from=2031-01-01&to=2031-01-31"]){
+      const listed=await request(app).get(base+"/missions"+query).set(bearer("dev-admin"))
+      expect(listed.status).toBe(200)
+      expect(listed.body.missions).toHaveLength(3)
+      expect(listed.body.missions.map((m:{from?:string})=>m.from??null).sort())
+        .toEqual(["2026-01-01","2026-10-01",null].sort())
+      expect(listed.body.missions.every((m:{status:string})=>m.status==="draft")).toBe(true)
+    }
+  })
   it("turns a deterministic investigation into a reviewer-only draft approval",async()=>{
     const {app}=makeApp()
     const made=await create(app)

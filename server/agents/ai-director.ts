@@ -4,7 +4,7 @@ import { analyzeRevenueGrowth } from "./revenue-growth.js"
 import { analyzeFinancialStrategy } from "./financial-strategy.js"
 import { analyzeSupplyChain } from "./supply-chain.js"
 import { analyzeBusinessStrategy } from "./business-strategy.js"
-import { ensureLimit, snapshot, type AgentDomain, type AgentFinding, type AgentReport, type ReportPeriod } from "./common.js"
+import { amount, compareFindingsByImpact, ensureLimit, snapshot, type AgentDomain, type AgentFinding, type AgentReport, type ReportPeriod } from "./common.js"
 import {assessDecisionReadiness} from "./decision-gates.js"
 
 export type DirectorAgent = "revenue_growth" | AgentDomain
@@ -33,6 +33,9 @@ export function chooseAgents(objective: string): DirectorAgent[] {
     return [...DIRECTOR_AGENTS]
   return selected.length ? selected : [...DIRECTOR_AGENTS]
 }
+const stakeOf=(windowRevenueTnd:number)=>windowRevenueTnd>0
+  ?{amountAtStakeTnd:amount(windowRevenueTnd),amountAtStakeBasis:"customer_revenue_largest_comparison_window"}
+  :{amountAtStakeTnd:null,amountAtStakeBasis:"no_revenue_in_comparison_windows"}
 function revenueSection(data: Dataset, scope: AgencyScope, limit: number,period:ReportPeriod={}): DirectorSection {
   const result=analyzeRevenueGrowth({dataset:data,scope,limit,period})
   return {
@@ -49,6 +52,8 @@ function revenueSection(data: Dataset, scope: AgencyScope, limit: number,period:
       explanation:op.reason+" ; score heuristique "+op.priorityScore+"/100",
       evidence:op.evidence.invoiceIds.map((id)=>({type:"invoice" as const,id,agency:op.agency})),
       action:{ ...op.proposedAction, requiresHumanApproval:true as const },
+      // Largest observed revenue of the two comparison windows: an exposure, not a forecast gain.
+      ...stakeOf(Math.max(op.metrics.currentRevenueTnd,op.metrics.previousRevenueTnd)),
     })),
     warnings:result.warnings,
   }
@@ -92,10 +97,8 @@ export function investigateWithDirector(input: {
     }
   })
   const highlights=sections.flatMap((s)=>s.findings.map((f)=>({agent:s.agent,...f})))
-    .sort((a,b)=>{
-      const priority={high:3,medium:2,low:1}
-      return priority[b.priority]-priority[a.priority]||a.id.localeCompare(b.id)
-    }).slice(0,limit)
+    // AG-03: equal priorities are ordered by the amount at stake, not alphabetically.
+    .sort(compareFindingsByImpact).slice(0,limit)
   return {
     director:"ai_director" as const,
     orchestrationMode:"deterministic_read_only" as const,
@@ -120,6 +123,7 @@ export function investigateWithDirector(input: {
       proposals:highlights.map(h=>({
         agent:h.agent,action:h.action.type,priority:h.priority,
         title:h.title,evidence:h.evidence,requiresHumanApproval:true as const,
+        amountAtStakeTnd:h.amountAtStakeTnd??null,amountAtStakeBasis:h.amountAtStakeBasis??"not_measured",
       })),
       safeguards:{
         erpWrites:0 as const,productionModelCertified:false as const,

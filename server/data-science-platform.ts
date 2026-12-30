@@ -89,6 +89,9 @@ export function buildDataScienceAnalysis(data:Dataset,filters:Filters={}){
     forecast:{status:pilot.status,modelVersion:pilot.model.version,
       trainedThrough:pilot.model.trainedThrough,trainingMonths:pilot.trainingMonths,
       backtest:pilot.backtest,predictions:pilot.predictions,
+      // DS-01: honest method name, admission evidence and the labelled naive reference.
+      modelName:pilot.model.name,modelLabel:pilot.model.label,
+      admission:pilot.admission,referenceForecast:pilot.referenceForecast,
       verifiedProduction:false as const,warnings:pilot.warnings},
     inventory:{status:stock.length?"observed_current_snapshot" as const:"not_available" as const,
       periodApplicable:stockPeriodApplicable&&!pseudo,positions:stock.length,positionsWithThreshold:stockKnown.length,
@@ -112,7 +115,7 @@ export function buildDataScienceAnalysis(data:Dataset,filters:Filters={}){
     warnings:[
       "La récence observée n'est pas une probabilité ML de churn.",
       "Prévision SKU calculée uniquement si quantité et historique vérifiables; aucun chiffre de quantité déduit du CA.",
-      "Prévision CA ridge expérimentale; sans backtest admissible, aucun chiffre prédit.",
+      "Prévision CA : tendance linéaire expérimentale, admise seulement si elle bat la meilleure référence naïve ; sinon la référence naïve est affichée et libellée comme telle.",
       "Stock = position actuelle, non reconstituée pour une période historique.",
       ...(!stockPeriodApplicable?["Stock historique indisponible : aucune position actuelle ne peut être extrapolée à la période filtrée."]:[]),
       "Créances = encours arrêté sur factures émises dans la période; pas prévision cash.",

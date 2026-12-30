@@ -6,6 +6,7 @@ import { defaultDataset } from "../services.js"
 import { readAnalyticalDataset } from "../analytics-database.js"
 import { dispatchReportEmail } from "../reporting/email.js"
 import { dispatchAlertDelivery } from "./alert-delivery.js"
+import { isActiveSyntheticOrganization, listActiveOrganizationIds, runTenantMaintenance } from "./workspace-worker-core.js"
 
 // Durable in-app due reminders: run as a separate single-purpose process.
 // It never executes ERP actions. Optional minimized external relay is sandbox-only.
@@ -16,7 +17,10 @@ if (!url) {
   process.exit(1)
 }
 const store=new PostgresStore(url)
-const adminPool=new Pool({
+// SEC-01: this pool never reads a tenant table. It only serves the organization
+// registry lookups of workspace-worker-core.ts, which switch to the restricted
+// role ai_negoce_app. All tenant work goes through `store` (tenant transaction + RLS).
+const registryPool=new Pool({
   connectionString:url,
   max:2,
   ssl:process.env.NODE_ENV==="production"?{rejectUnauthorized:true}:undefined,
@@ -38,33 +42,25 @@ async function cycle() {
   if(running || stopping)return
   running=true
   try {
-    // Work only for organizations with an Agentic workspace; otherwise the
-    // JSONB upsert in scanDue/pruneChat would create thousands of empty rows.
-    const q=await adminPool.query(
-      "SELECT o.id FROM organizations o JOIN agentic_workspaces aw ON aw.organization_id=o.id WHERE o.status='active' ORDER BY o.id LIMIT 10000")
-    let emitted=0
-    for(const row of q.rows as {id:string}[]) {
-      try { emitted+=await workspace.scanDue(row.id) }
-      catch(error) { console.error("[agentic-worker] tenant job failed",row.id,error) }
-    }
-    if(emitted)console.log("[agentic-worker] in-app due notifications created:",emitted)
+    // Cross-tenant by nature, therefore minimal: ids only, as the restricted role.
+    // "Has a workspace" is answered per organization, inside its tenant transaction,
+    // so that scanDue/pruneChat never create empty JSONB rows.
+    const organizationIds=await listActiveOrganizationIds(registryPool)
     // Nightly retention. Do not churn every tenant JSONB payload on each minute.
     const today=new Date().toISOString().slice(0,10)
+    const retention=Number(process.env.AGENTIC_CHAT_RETENTION_DAYS||"90")
+    const days=Number.isInteger(retention)&&retention>=7&&retention<=365?retention:90
+    const maintenance=await runTenantMaintenance({
+      workspace,organizationIds,retentionDays:lastRetentionDay!==today?days:null,
+      onError:(id,job,error)=>console.error(job==="due"?"[agentic-worker] tenant job failed":"[agentic-worker] retention failed",id,error),
+    })
+    if(maintenance.dueNotifications)console.log("[agentic-worker] in-app due notifications created:",maintenance.dueNotifications)
     if(lastRetentionDay!==today){
-      const retention=Number(process.env.AGENTIC_CHAT_RETENTION_DAYS||"90")
-      const days=Number.isInteger(retention)&&retention>=7&&retention<=365?retention:90
-      let removed=0
-      for(const row of q.rows as {id:string}[]){
-        try{removed+=await workspace.pruneChat(row.id,new Date().toISOString(),days)}
-        catch(error){console.error("[agentic-worker] retention failed",row.id,error)}
-      }
       lastRetentionDay=today
-      if(removed)console.log("[agentic-worker] expired chat records pruned:",removed)
+      if(maintenance.prunedMessages)console.log("[agentic-worker] expired chat records pruned:",maintenance.prunedMessages)
     }
     if(proactiveDemo||reportingDemo){
-      const authorized=await adminPool.query(
-        "SELECT 1 FROM organizations WHERE id=$1 AND status='active' AND is_synthetic=true LIMIT 1",[sandboxOrg])
-      if(!authorized.rowCount)return
+      if(!await isActiveSyntheticOrganization(registryPool,sandboxOrg))return
       try{
         // Same data source as BI / DS / Agentic; never substitute legacy data when
         // a governed PostgreSQL snapshot is absent.
@@ -100,7 +96,7 @@ void cycle()
 async function shutdown() {
   stopping=true
   clearInterval(timer)
-  await Promise.all([store.close(),adminPool.end()])
+  await Promise.all([store.close(),registryPool.end()])
   process.exit(0)
 }
 process.on("SIGTERM",()=>{void shutdown()})

@@ -19,7 +19,16 @@ export type AgentFinding = {
   explanation: string
   evidence: Evidence[]
   action: { type: string; status: "draft_only"; requiresHumanApproval: true }
+  /**
+   * AG-03 — observed amount exposed by the finding, used by the AI Director to
+   * order findings of equal priority. It is a documented exposure (balance,
+   * gap valued at unit cost, observed revenue), never an expected gain.
+   * null = not measurable from the source; the reason is in amountAtStakeBasis.
+   */
+  amountAtStakeTnd?: number | null
+  amountAtStakeBasis?: string
 }
+export type FindingStake = { amountTnd: number | null; basis: string }
 export type AgentSnapshot = {
   asOf: string
   source: string
@@ -82,10 +91,29 @@ export function ensureLimit(limit: number) {
 }
 export function finding(
   id: string, title: string, priority: AgentPriority, explanation: string,
-  type: string, evidence: Evidence[],
+  type: string, evidence: Evidence[], stake?: FindingStake,
 ): AgentFinding {
+  const measured = stake && typeof stake.amountTnd === "number" && Number.isFinite(stake.amountTnd) && stake.amountTnd >= 0
   return {
     id, title, priority, explanation, evidence: evidence.slice(0, 20),
     action: { type, status: "draft_only", requiresHumanApproval: true },
+    ...(stake ? { amountAtStakeTnd: measured ? amount(stake.amountTnd as number) : null, amountAtStakeBasis: stake.basis } : {}),
   }
+}
+const PRIORITY_RANK: Record<AgentPriority, number> = { high: 3, medium: 2, low: 1 }
+/**
+ * AG-03 — priority first, then the amount at stake (largest first, unmeasured
+ * amounts last), then the agent and finding id as a stable, documented key.
+ */
+export function compareFindingsByImpact(
+  a: Pick<AgentFinding, "id" | "priority" | "amountAtStakeTnd"> & { agent?: string },
+  b: Pick<AgentFinding, "id" | "priority" | "amountAtStakeTnd"> & { agent?: string },
+): number {
+  const stake = (x: { amountAtStakeTnd?: number | null }) =>
+    typeof x.amountAtStakeTnd === "number" && Number.isFinite(x.amountAtStakeTnd) ? x.amountAtStakeTnd : -1
+  const text = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
+  return PRIORITY_RANK[b.priority] - PRIORITY_RANK[a.priority]
+    || stake(b) - stake(a)
+    || text(a.agent ?? "", b.agent ?? "")
+    || text(a.id, b.id)
 }

@@ -49,7 +49,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2502-0482",
     date: "2025-02-28",
     agency: "Tunis Centre",
-    customer: "SOTUVER SA",
+    customer: "Client Démo 03 SARL",
     product: "Bureau Atlas",
     family: "Bureaux",
     representative: "Amel Trabelsi",
@@ -61,7 +61,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2502-0471",
     date: "2025-02-25",
     agency: "Sfax",
-    customer: "AMS INDUSTRIE",
+    customer: "Client Démo 01 SARL",
     product: "Siège Ergo Pro",
     family: "Sièges Bureau",
     representative: "Yassine Khelifi",
@@ -73,7 +73,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2502-0448",
     date: "2025-02-19",
     agency: "Sousse",
-    customer: "MEDIKA PLUS",
+    customer: "Client Démo 02 SARL",
     product: "Armoire Nova",
     family: "Rangement",
     representative: "Ines Mansour",
@@ -85,7 +85,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2501-0391",
     date: "2025-01-30",
     agency: "Tunis Centre",
-    customer: "SOTUVER SA",
+    customer: "Client Démo 03 SARL",
     product: "Siège Ergo Pro",
     family: "Sièges Bureau",
     representative: "Amel Trabelsi",
@@ -97,7 +97,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2501-0377",
     date: "2025-01-21",
     agency: "Sfax",
-    customer: "STE EL AMEN",
+    customer: "Client Démo 04 SARL",
     product: "Bureau Atlas",
     family: "Bureaux",
     representative: "Yassine Khelifi",
@@ -109,7 +109,7 @@ export const sales: Sale[] = [
     invoiceId: "FV-2412-0312",
     date: "2024-12-18",
     agency: "Sousse",
-    customer: "MEDIKA PLUS",
+    customer: "Client Démo 02 SARL",
     product: "Table Réunion 12P",
     family: "Tables",
     representative: "Ines Mansour",
@@ -147,9 +147,9 @@ export const inventory: InventoryItem[] = [
 
 // The fixture has no VAT detail: the open balance equals the HT amount of the unpaid invoices.
 export const receivables: Receivable[] = [
-  { invoiceId: "FV-2502-0471", agency: "Sfax", customer: "AMS INDUSTRIE", date: "2025-02-25", dueDate: "2025-03-27", outstanding: 10285.714 },
-  { invoiceId: "FV-2501-0391", agency: "Tunis Centre", customer: "SOTUVER SA", date: "2025-01-30", dueDate: "2025-03-01", outstanding: 12400 },
-  { invoiceId: "FV-2501-0377", agency: "Sfax", customer: "STE EL AMEN", date: "2025-01-21", dueDate: "2025-02-20", outstanding: 9100 },
+  { invoiceId: "FV-2502-0471", agency: "Sfax", customer: "Client Démo 01 SARL", date: "2025-02-25", dueDate: "2025-03-27", outstanding: 10285.714 },
+  { invoiceId: "FV-2501-0391", agency: "Tunis Centre", customer: "Client Démo 03 SARL", date: "2025-01-30", dueDate: "2025-03-01", outstanding: 12400 },
+  { invoiceId: "FV-2501-0377", agency: "Sfax", customer: "Client Démo 04 SARL", date: "2025-01-21", dueDate: "2025-02-20", outstanding: 9100 },
 ]
 
 export const datasetMetadata = {

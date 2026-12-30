@@ -18,6 +18,12 @@ export type Readiness = {
 }
 const scopeAllows=(scope:AgencyScope,agency:string)=>
   scope==="*"||scope.includes(agency)
+/** ISO calendar date (AAAA-MM-JJ) that round-trips: "2026-02-30" is refused. */
+export const isCalendarDate=(value:unknown):value is string=>{
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false
+  const time=Date.parse(value+"T00:00:00Z")
+  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value
+}
 const checksFor=(agent:ReviewedDomain,hasStock:boolean,hasCosts:boolean,hasReceivables:boolean)=>{
   if(agent==="revenue_growth")return [
     ["client_identity","Identité client ERP et habilitations commerciales à confirmer"],
@@ -51,6 +57,7 @@ export function assessDecisionReadiness(input:{
  const inventory=inventoryInScope(dataset,scope,period)
  const debts=receivablesInScope(dataset,scope,period)
  const hasCosts=sales.length>0&&sales.every(x=>x.cost!==null&&x.cost!==undefined)
+ const snapshotDateValid=isCalendarDate(dataset.metadata.asOf)
  const evidenceExists=(e:{type:string;id:string;agency:string})=>{
    if(e.type==="invoice")return sales.some(s=>s.agency===e.agency&&s.invoiceId===e.id)
    if(e.type==="receivable")return debts.some(d=>d.agency===e.agency&&d.invoiceId===e.id)
@@ -67,8 +74,8 @@ export function assessDecisionReadiness(input:{
    const checks=[
      {name:"evidence_scope",verified:evidenceValid&&evidence.length>0,
        detail:evidenceValid&&evidence.length>0?"Pièces présentes dans le périmètre autorisé":"Preuve absente, non vérifiée ou hors du périmètre autorisé"},
-     {name:"snapshot_date",verified:/^\\d{4}-\\d{2}-\\d{2}$/.test(dataset.metadata.asOf),
-       detail:"Date d'arrêté de la source; fraîcheur temps réel non garantie"},
+     {name:"snapshot_date",verified:snapshotDateValid,
+       detail:snapshotDateValid?"Date d'arrêté de la source; fraîcheur temps réel non garantie":"Date d'arrêté absente ou invalide (AAAA-MM-JJ calendaire attendu)"},
      ...criteria.map(([name,detail])=>({name,verified:false,detail})),
      {name:"erp_execution",verified:false,detail:"Connecteur transactionnel et validation LAI non homologués"},
    ]

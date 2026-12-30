@@ -46,7 +46,8 @@ export function analyzeFinancialStrategy(input: {
     "Créance échue : " + g.customer + " (" + g.agency + ")",
     g.maxDelay > 90 ? "high" : g.maxDelay > 30 ? "medium" : "low",
     "Solde échu " + g.overdueTnd.toFixed(3) + " TND ; retard maximal " + g.maxDelay + " jour(s). Vérifier les litiges et règlements avant la relance.",
-    "review_collection",g.invoices.map((r):Evidence => ({type:"receivable",id:r.invoiceId,agency:r.agency}))
+    "review_collection",g.invoices.map((r):Evidence => ({type:"receivable",id:r.invoiceId,agency:r.agency})),
+    {amountTnd:g.overdueTnd,basis:"overdue_receivable_balance"}
   ))
   const scenarios = [25, 50, 75].map((rate) => ({
     id: "COLLECTION_" + rate,

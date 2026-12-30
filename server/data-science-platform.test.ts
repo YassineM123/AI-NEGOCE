@@ -31,7 +31,7 @@ describe("Data Science governed by exact same BI dataset, agency and period",()=
     expect(ds.forecast.verifiedProduction).toBe(false)
     expect(ds.portfolio.top.reduce((n,c)=>n+c.revenueTnd,0)).toBeCloseTo(bi.revenue,3)
     expect(filteredSales(filters,data).every(r=>r.agency==="Sfax")).toBe(true)
-    expect(JSON.stringify(ds.portfolio)).not.toContain("SOTUVER SA")
+    expect(JSON.stringify(ds.portfolio)).not.toContain("Client Démo 03 SARL")
   })
   it("does not leak financial/stock figures from pseudonymized extract labels",()=>{
     const source=defaultDataset()
@@ -51,7 +51,12 @@ describe("Data Science governed by exact same BI dataset, agency and period",()=
     expect(complete.forecast.predictions).toHaveLength(1)
     expect(complete.forecast.predictions[0].month).toBe("2026-06")
     expect(complete.forecast.verifiedProduction).toBe(false)
-    expect(complete.forecast.backtest.holdoutMonths).toBe(4)
+    // 17 closed months: 11 rolling origins, 6 for selection and 5 for the test window.
+    expect(complete.forecast.backtest.holdoutMonths).toBe(5)
+    expect(complete.forecast.admission?.decision).toBe("model_admitted")
+    expect(complete.forecast.admission?.referenceName).toBe("last_value")
+    expect(complete.forecast.modelName).toBe("linear_trend")
+    expect(complete.forecast.referenceForecast).toBeNull()
     const perAgency=buildDataScienceAnalysis(data,{agencies:["Sfax"]})
     expect(perAgency.forecast.status).toBe("insufficient_history")
     expect(perAgency.forecast.predictions).toEqual([])

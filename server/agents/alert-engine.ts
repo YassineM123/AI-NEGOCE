@@ -57,9 +57,10 @@ export function evaluateAgencyAlerts(data:Dataset,agency:string,input:AlertPolic
   // Shared DS engines omit non-admissible/ambiguous stock and receivable records.
   const d=buildDecisionIntelligence(data,filters)
   if(p.stockAlertEnabled&&d.stock.status==="available"&&d.stock.belowThreshold>0){
-    const rows=d.stock.rows.filter(r=>r.shortage>0)
+    // Exclusive status: a dormant or never-sold article below its threshold is not a rupture risk.
+    const rows=d.stock.rows.filter(r=>r.stockStatus==="below_threshold")
     push("stock_below_reorder","high","supply_chain_intelligence","Risque de rupture · stock sous seuil",
-      d.stock.belowThreshold+" référence(s) sous le seuil ; vérifier réservations, délais et transfert éventuel. Écart au seuil, pas une prévision de rupture.",
+      d.stock.belowThreshold+" référence(s) sous le seuil ; vérifier réservations, délais et transfert éventuel. Écart au seuil ERP, pas une prévision de rupture.",
       "review_stock_replenishment",rows.map(r=>ref("stock",agency,r.reference)))
   }
   if(d.cash.status==="available"&&valid(d.cash.overdueTnd)&&d.cash.overdueTnd>0&&d.cash.overdueTnd>=p.overdueTnd){

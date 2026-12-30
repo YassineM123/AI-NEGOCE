@@ -5,6 +5,7 @@ import type { LlmMessage, LlmOptions, LlmProvider, LlmResponse } from "./types.j
 
 export * from "./types.js"
 export { AnthropicProvider, LlmRefusalError } from "./anthropic-provider.js"
+export * from "./errors.js"
 export { GeminiProvider } from "./gemini-provider.js"
 export { MockLlmProvider } from "./mock-provider.js"
 

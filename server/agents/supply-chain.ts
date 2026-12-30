@@ -51,7 +51,11 @@ export function analyzeSupplyChain(input: {
       priority,
       "Disponible source : "+row.quantity+" ; seuil : "+row.reorderPoint+
       " ; écart minimal : "+missingQty+". Contrôler les mouvements, les réservations et les commandes en cours avant achat.",
-      "prepare_purchase_request",evidence
+      "prepare_purchase_request",evidence,
+      // Gap to the ERP threshold valued at the documented unit cost; null when the cost is unknown.
+      Number.isFinite(row.unitCost)&&row.unitCost>=0
+        ?{amountTnd:missingQty*row.unitCost,basis:"gap_to_erp_threshold_at_unit_cost"}
+        :{amountTnd:null,basis:"unit_cost_missing"}
     )
   })
   for(const opt of transferOptions.candidates.slice(0,Math.max(0,limit-findings.length))){
@@ -60,7 +64,7 @@ export function analyzeSupplyChain(input: {
       "Quantité indicative "+opt.proposedUnits+" unités. Vérifier réservations, transit, prix et temps de transfert.",
       "review_transfer_option",opt.evidence.map(e=>({
         type:"stock_position" as const,id:e.reference,agency:e.agency,
-      }))))
+      })),{amountTnd:null,basis:"transfer_value_not_costed"}))
   }
   return {
     agent:"supply_chain_intelligence",

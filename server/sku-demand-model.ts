@@ -5,31 +5,46 @@
  * No production certification or ERP write permissions.
  */
 import type { Dataset, Filters } from "./services.js"
+import { DS_POLICY } from "./ds-policy.ts"
+import {
+  admissionSummary, evaluateSeries, historicalMean, lastValue, legacyStatus, movingAverage, seasonalNaive,
+  type AdmissionSummary,
+} from "./forecast-evaluation.ts"
 
-export const SKU_DEMAND_MODEL_VERSION = "sku-demand-walkforward-v1"
-type Point = {month:string;quantity:number}
+export const SKU_DEMAND_MODEL_VERSION = "sku-demand-rolling-origin-v2"
 type ModelName = "last_observation"|"moving_average_3"|"seasonal_12"
 const monthNumber=(s:string)=>Number(s.slice(0,4))*12+Number(s.slice(5,7))-1
 const monthString=(n:number)=>`${Math.floor(n/12)}-${String(n%12+1).padStart(2,"0")}`
 const allowed=(agency:string,f:Filters)=>!f.agencies||f.agencies==="*"||f.agencies.includes(agency)
-const predict=(name:ModelName,values:number[]):number=>{
-  if(name==="last_observation")return values[values.length-1]
-  if(name==="moving_average_3")return values.slice(-3).reduce((s,n)=>s+n,0)/3
-  return values[values.length-12]
-}
+// DS-02: naive references (last observation, historical mean, seasonal-naive with 24 months
+// and measured seasonality) are never "models". The only candidate is the 3-month moving
+// average; it is admitted only when it beats the best reference on a distinct test window.
+const policy=DS_POLICY.forecast
+const REFERENCES=[lastValue("last_observation"),historicalMean("historical_mean"),seasonalNaive("seasonal_12")]
+const CANDIDATES=[movingAverage(3,"moving_average_3")]
 const round=(n:number)=>Math.round(n*1000)/1000
 export type SkuDemandResult={
   status:"backtested_pilot"|"insufficient_history"|"rejected_backtest"
   agency:string;productId:string;product:string;modelVersion:string;model:ModelName|null
   trainedThrough:string|null;historyMonths:number
   backtest:{holdoutMonths:number;wape:number|null;baselineWape:number|null;bias:number|null}
+  /** Admitted model only; null whenever no model is admitted. */
   forecast:{month:string;quantity:number}|null
+  /** Why the model is, or is not, admitted. `decision` refines the three-value `status`. */
+  admission:AdmissionSummary
+  /** Labelled naive reference, provided when no model is admitted and its error is within the ceilings. */
+  referenceForecast:{method:"naive_reference";name:string;label:string;month:string;quantity:number;wape:number}|null
   reason:string
+}
+export type SkuDemandTotals={
+  evaluated:number;admitted:number;naiveReferenceRetained:number;rejected:number;insufficientHistory:number;returned:number
 }
 export function forecastSkuDemand(dataset:Dataset,filters:Filters={},limit=10):{
   status:"pilot_not_certified";eligibleForAutonomousActions:false
   quantityCoverage:{salesRows:number;withQuantity:number}
   evaluated:number;backtested:number;results:SkuDemandResult[]
+  /** DS-03: totals over EVERY evaluated series; `results` is only the first `returned` rows. */
+  totals:SkuDemandTotals;policyVersion:string
   warnings:string[]
 }{
   const end=filters.to && filters.to<dataset.metadata.asOf?filters.to:dataset.metadata.asOf
@@ -63,41 +78,49 @@ export function forecastSkuDemand(dataset:Dataset,filters:Filters={},limit=10):{
       modelVersion:SKU_DEMAND_MODEL_VERSION,trainedThrough:months.length?monthString(cutoff):null,
       historyMonths:quantities.length,
     }
-    if(quantities.length<10||quantities.filter(n=>n>0).length<8||quantities.some(n=>n<0)){
+    const minimum=policy.minTrainMonths+policy.minOriginsForReference
+    const blocked=quantities.length<minimum||quantities.filter(n=>n>0).length<policy.skuMinPositiveMonths||quantities.some(n=>n<0)
+    const evaluation=evaluateSeries(blocked?[]:quantities,{references:REFERENCES,candidates:CANDIDATES,horizons:1,maxWape:policy.maxWapeSkuDemand})
+    const summary=admissionSummary(evaluation)
+    if(evaluation.decision==="insufficient_history"){
+      const reason=blocked?`${minimum} mois complets, au moins ${policy.skuMinPositiveMonths} mois de demande positive et aucune demande nette négative requis`:evaluation.reason
       results.push({...base,status:"insufficient_history",model:null,
         backtest:{holdoutMonths:0,wape:null,baselineWape:null,bias:null},forecast:null,
-        reason:"10 mois complets, au moins 8 mois de demande positive et aucune demande nette négative requis"})
+        admission:{...summary,reason},referenceForecast:null,reason})
       continue
     }
-    const models:ModelName[]=["last_observation","moving_average_3",...(quantities.length>=16?["seasonal_12" as const]:[])]
-    const scored=models.map(name=>{
-      let abs=0,actual=0,signed=0
-      for(let i=quantities.length-4;i<quantities.length;i++){
-        const predicted=predict(name,quantities.slice(0,i))
-        abs+=Math.abs(predicted-quantities[i])
-        signed+=predicted-quantities[i]
-        actual+=quantities[i]
-      }
-      return {name,wape:actual>0?abs/actual:Infinity,bias:actual>0?signed/actual:Infinity}
-    }).sort((a,b)=>a.wape-b.wape||a.name.localeCompare(b.name))
-    const best=scored[0],baseline=scored.find(x=>x.name==="last_observation")!
-    const accepted=Number.isFinite(best.wape)&&best.wape<=0.45&&Math.abs(best.bias)<=0.30
-    results.push({...base,status:accepted?"backtested_pilot":"rejected_backtest",
-      model:best.name,backtest:{holdoutMonths:4,wape:round(best.wape),baselineWape:round(baseline.wape),bias:round(best.bias)},
-      forecast:accepted?{month:monthString(cutoff+1),quantity:round(Math.max(0,predict(best.name,quantities)))}:null,
-      reason:accepted?"Prévision pilote; WAPE et biais mesurés sur quatre mois chronologiques":
-        "Backtest rejeté: WAPE > 45 %, biais > 30 % ou série de référence nulle"})
+    const shown=evaluation.displayed?.horizons[0],month=monthString(cutoff+1)
+    const admitted=evaluation.decision==="model_admitted"&&shown!==undefined
+    results.push({...base,status:legacyStatus(evaluation.decision),
+      model:(evaluation.model?.name??null) as ModelName|null,
+      backtest:{holdoutMonths:evaluation.testOrigins,
+        wape:evaluation.model?round(evaluation.model.wape):null,
+        baselineWape:evaluation.reference?round(evaluation.reference.wape):null,
+        bias:evaluation.model?round(evaluation.model.bias):null},
+      forecast:admitted?{month,quantity:round(shown.value)}:null,
+      admission:summary,
+      referenceForecast:evaluation.decision==="naive_reference_retained"&&evaluation.displayed&&shown&&evaluation.reference?
+        {method:"naive_reference",name:evaluation.displayed.name,label:evaluation.displayed.label,month,
+          quantity:round(shown.value),wape:round(evaluation.reference.wape)}:null,
+      reason:evaluation.reason})
   }
-  results.sort((a,b)=>(a.status==="backtested_pilot"?0:1)-(b.status==="backtested_pilot"?0:1)
-    ||a.agency.localeCompare(b.agency)||a.productId.localeCompare(b.productId))
+  const rank=(r:SkuDemandResult)=>r.admission.decision==="model_admitted"?0:r.admission.decision==="naive_reference_retained"?1:
+    r.admission.decision==="rejected"?2:3
+  results.sort((a,b)=>rank(a)-rank(b)||a.agency.localeCompare(b.agency)||a.productId.localeCompare(b.productId))
+  const returned=results.slice(0,Math.max(1,Math.min(limit,50)))
+  const tally=(decision:AdmissionSummary["decision"])=>results.filter(r=>r.admission.decision===decision).length
+  const totals:SkuDemandTotals={evaluated:results.length,admitted:tally("model_admitted"),
+    naiveReferenceRetained:tally("naive_reference_retained"),rejected:tally("rejected"),
+    insufficientHistory:tally("insufficient_history"),returned:returned.length}
   return {
     status:"pilot_not_certified",eligibleForAutonomousActions:false,
-    quantityCoverage:{salesRows,withQuantity},evaluated:results.length,
-    backtested:results.filter(r=>r.status==="backtested_pilot").length,results:results.slice(0,Math.max(1,Math.min(limit,50))),
+    quantityCoverage:{salesRows,withQuantity},evaluated:totals.evaluated,
+    backtested:totals.admitted,results:returned,totals,policyVersion:DS_POLICY.version,
     warnings:[
       "Quantités issues des lignes de ventes postées et avoirs; aucun stock historique reconstitué.",
       "Mois sans ligne traités comme zéro demande, seulement dans une série déjà commencée; vérifier la complétude des exports.",
-      "Comparaison walk-forward de 4 mois; modèle pilote, non homologué ERP et interdit d'écriture autonome.",
+      "Évaluation à origine glissante : un modèle n'est admis que s'il bat la meilleure référence naïve sur une fenêtre de test distincte de la sélection ; sinon la référence naïve est fournie, libellée comme telle.",
+      "Modèle pilote, non homologué ERP et interdit d'écriture autonome ; aucune méthode pour la demande intermittente.",
     ],
   }
 }

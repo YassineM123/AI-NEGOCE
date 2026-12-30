@@ -1,5 +1,5 @@
 import { z } from "zod"
-import {decisionIntelligenceSchema,decisionForecastsSchema} from "./decision-intelligence.js"
+import {decisionIntelligenceSchema,decisionForecastsSchema,forecastAdmissionSchema,forecastTotalsSchema} from "./decision-intelligence.js"
 
 export const ANALYTICS_CONTRACT_VERSION = "1.0" as const
 
@@ -140,16 +140,32 @@ export const governedDataScienceSchema=z.object({
     backtest:z.object({
       holdoutMonths:z.number().int().nonnegative(),
       wape:z.number().nullable(),bias:z.number().nullable(),thresholdWape:z.number(),
+      // DS-01 (additive): rolling-origin evidence against the best naive reference.
+      origins:z.number().int().nonnegative().optional(),
+      selectionOrigins:z.number().int().nonnegative().optional(),
+      testOrigins:z.number().int().nonnegative().optional(),
+      referenceName:z.string().nullable().optional(),referenceWape:z.number().nullable().optional(),
+      relativeGain:z.number().nullable().optional(),requiredRelativeGain:z.number().optional(),
     }),
     predictions:z.array(z.object({
       month:z.string(),revenueTnd:z.number(),lowerTnd:z.number(),upperTnd:z.number(),
     })),
+    modelName:z.string().optional(),modelLabel:z.string().optional(),
+    admission:forecastAdmissionSchema.optional(),
+    /** Labelled naive reference, present when no model is admitted; never a model forecast. */
+    referenceForecast:z.object({
+      method:z.literal("naive_reference"),name:z.string(),label:z.string(),
+      month:z.string(),revenueTnd:z.number(),lowerTnd:z.number().nullable(),upperTnd:z.number().nullable(),
+      bandReason:z.string().nullable(),wape:z.number(),
+    }).nullable().optional(),
     verifiedProduction:z.literal(false),warnings:z.array(z.string()),
   }),
   skuDemand:z.object({
     status:z.literal("pilot_not_certified"),eligibleForAutonomousActions:z.literal(false),
     quantityCoverage:z.object({salesRows:z.number().int().nonnegative(),withQuantity:z.number().int().nonnegative()}),
     evaluated:z.number().int().nonnegative(),backtested:z.number().int().nonnegative(),
+    /** DS-03 (additive): totals over every evaluated series, not the truncated `results`. */
+    totals:forecastTotalsSchema.optional(),policyVersion:z.string().optional(),
     results:z.array(z.object({
       status:z.enum(["backtested_pilot","insufficient_history","rejected_backtest"]),
       agency:z.string(),productId:z.string(),product:z.string(),modelVersion:z.string(),
@@ -160,6 +176,11 @@ export const governedDataScienceSchema=z.object({
         baselineWape:z.number().nullable(),bias:z.number().nullable(),
       }),
       forecast:z.object({month:z.string(),quantity:z.number()}).nullable(),
+      admission:forecastAdmissionSchema.optional(),
+      referenceForecast:z.object({
+        method:z.literal("naive_reference"),name:z.string(),label:z.string(),
+        month:z.string(),quantity:z.number(),wape:z.number(),
+      }).nullable().optional(),
       reason:z.string(),
     })),
     warnings:z.array(z.string()),

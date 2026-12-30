@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk"
 import type { LlmMessage, LlmOptions, LlmProvider, LlmResponse } from "./types.js"
+import { LlmProviderError } from "./errors.js"
 
 export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-6"
 
@@ -28,10 +29,24 @@ export type AnthropicMessagesClient = {
   }
 }
 
-export class LlmRefusalError extends Error {
-  constructor(readonly category: string | null) {
-    super("LLM_REFUSAL: le modèle a décliné la demande")
+export class LlmRefusalError extends LlmProviderError {
+  readonly category: string | null
+  constructor(category: string | null, provider = "anthropic") {
+    super("refusal", provider, "LLM_REFUSAL: le modèle a décliné la demande")
+    this.name = "LlmRefusalError"
+    this.category = category
   }
+}
+
+/**
+ * Low account credit is reported either as HTTP 402 / `billing_error`, or as an
+ * invalid request whose stable code or text names the credit balance. The text
+ * match is a last resort and is used for classification only, never surfaced.
+ */
+function isInsufficientCredit(error: InstanceType<typeof Anthropic.APIError>): boolean {
+  return error.status === 402 || error.type === "billing_error" ||
+    /credit|billing/i.test(error.errorCode ?? "") ||
+    /credit balance/i.test(error.apiMessage ?? error.message ?? "")
 }
 
 /** Structured outputs require closed objects; Gemini-style schemas omit the flag. */
@@ -128,21 +143,32 @@ export class AnthropicProvider implements LlmProvider {
       })
     } catch (error) {
       // Most specific first; never put the provider's message (it can echo the
-      // request) or the key into the error surfaced to callers.
+      // request) or the key into the error surfaced to callers. Each failure carries
+      // a machine-readable cause (AG-04) so that callers can tell them apart.
+      const fail = (cause: ConstructorParameters<typeof LlmProviderError>[0], message: string, status: number | null = null) =>
+        new LlmProviderError(cause, this.name, message, status)
+      if (error instanceof Anthropic.APIConnectionTimeoutError)
+        throw fail("timeout", "ANTHROPIC_TIMEOUT: délai de réponse dépassé")
+      if (error instanceof Anthropic.APIUserAbortError)
+        throw fail("timeout", "ANTHROPIC_ABORTED: appel interrompu avant la réponse")
+      if (error instanceof Anthropic.APIError && typeof error.status === "number" && isInsufficientCredit(error))
+        throw fail("insufficient_credit", `ANTHROPIC_INSUFFICIENT_CREDIT: crédit du compte insuffisant (HTTP ${error.status})`, error.status)
       if (error instanceof Anthropic.AuthenticationError)
-        throw new Error("ANTHROPIC_AUTH_FAILED: clé API refusée (HTTP 401)")
+        throw fail("authentication", "ANTHROPIC_AUTH_FAILED: clé API refusée (HTTP 401)", 401)
       if (error instanceof Anthropic.PermissionDeniedError)
-        throw new Error("ANTHROPIC_PERMISSION_DENIED: accès au modèle refusé (HTTP 403)")
+        throw fail("authentication", "ANTHROPIC_PERMISSION_DENIED: accès au modèle refusé (HTTP 403)", 403)
       if (error instanceof Anthropic.NotFoundError)
-        throw new Error(`ANTHROPIC_MODEL_NOT_FOUND: modèle ${this.model} indisponible (HTTP 404)`)
+        throw fail("other", `ANTHROPIC_MODEL_NOT_FOUND: modèle ${this.model} indisponible (HTTP 404)`, 404)
       if (error instanceof Anthropic.RateLimitError)
-        throw new Error("ANTHROPIC_RATE_LIMITED: limite de débit atteinte (HTTP 429)")
+        throw fail("rate_limited", "ANTHROPIC_RATE_LIMITED: limite de débit atteinte (HTTP 429)", 429)
       if (error instanceof Anthropic.BadRequestError)
-        throw new Error("ANTHROPIC_BAD_REQUEST: requête refusée par l'API (HTTP 400)")
+        throw fail("other", "ANTHROPIC_BAD_REQUEST: requête refusée par l'API (HTTP 400)", 400)
       if (error instanceof Anthropic.APIConnectionError)
-        throw new Error("ANTHROPIC_UNREACHABLE: API injoignable ou délai dépassé")
-      if (error instanceof Anthropic.APIError)
-        throw new Error(`ANTHROPIC_API_ERROR: HTTP ${error.status ?? "inconnu"}`)
+        throw fail("unreachable", "ANTHROPIC_UNREACHABLE: API injoignable")
+      if (error instanceof Anthropic.APIError) {
+        const status = typeof error.status === "number" ? error.status : null
+        throw fail(status !== null && status >= 500 ? "provider_error" : "other", `ANTHROPIC_API_ERROR: HTTP ${status ?? "inconnu"}`, status)
+      }
       throw error
     }
 
@@ -151,7 +177,7 @@ export class AnthropicProvider implements LlmProvider {
       throw new LlmRefusalError(details?.type === "refusal" ? (details.category ?? null) : null)
     }
     if (response.stop_reason === "schema_enforcement_failed")
-      throw new Error("LLM_SCHEMA_ENFORCEMENT_FAILED: sortie non conforme au schéma")
+      throw new LlmProviderError("other", this.name, "LLM_SCHEMA_ENFORCEMENT_FAILED: sortie non conforme au schéma")
 
     const content = response.content
       .filter((block): block is Anthropic.Beta.Messages.BetaTextBlock => block.type === "text")

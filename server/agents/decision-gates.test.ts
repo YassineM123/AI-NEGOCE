@@ -1,5 +1,5 @@
 import {describe,expect,it} from "vitest"
-import {assessDecisionReadiness} from "./decision-gates.js"
+import {assessDecisionReadiness,isCalendarDate} from "./decision-gates.js"
 import {investigateWithDirector} from "./ai-director.js"
 import {finalDemoDataset} from "./final-demo-fixture.js"
 import type {Dataset} from "../services.js"
@@ -26,6 +26,25 @@ describe("CDC decision gates — no ERP certification inferred",()=>{
   expect(answer.entries[0].blockers).toContain("evidence_scope")
   expect(answer.entries[0].evidenceIds).toEqual([])
   expect(answer.readyForErpExecution).toBe(0)
+ })
+ it("AG-02: snapshot_date gate is verified for a valid as-of date and blocked for an invalid one",()=>{
+  const proposal={agent:"financial_strategy" as const,id:"FIN-DATE",title:"Test",priority:"high" as const,
+   explanation:"Test",evidence:[],action:{type:"review_collection",status:"draft_only" as const,requiresHumanApproval:true as const}}
+  const gate=(asOf:string)=>{
+   const base=sample()
+   const d:Dataset={...base,metadata:{...base.metadata,asOf}}
+   const entry=assessDecisionReadiness({dataset:d,scope:["Sfax"],proposals:[proposal]}).entries[0]
+   return {verified:entry.checks.find(c=>c.name==="snapshot_date")!.verified,blocked:entry.blockers.includes("snapshot_date")}
+  }
+  expect(isCalendarDate(sample().metadata.asOf)).toBe(true)
+  expect(gate("2026-06-30")).toEqual({verified:true,blocked:false})
+  expect(gate("2026-02-30")).toEqual({verified:false,blocked:true})
+  expect(gate("30/06/2026")).toEqual({verified:false,blocked:true})
+  expect(gate("")).toEqual({verified:false,blocked:true})
+  // The gate stays a readiness check: a valid date never makes the entry executable.
+  const ok=assessDecisionReadiness({dataset:sample(),scope:["Sfax"],proposals:[proposal]})
+  expect(ok.entries[0].status).toBe("blocked_pending_verification")
+  expect(ok.readyForErpExecution).toBe(0)
  })
  it("missing inputs remain explicit blockers, never zero-valued certified inputs",()=>{
   const d:Dataset={...sample(),sales:[],inventory:[],receivables:[]}

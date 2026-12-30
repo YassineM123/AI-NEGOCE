@@ -52,7 +52,9 @@ export function analyzeBusinessStrategy(input: {
     (r.marginPercent===null?"marge indisponible (coûts manquants)":"marge brute "+r.marginPercent+" %")+
     " ; créances "+r.receivablesTnd.toFixed(3)+" TND. Revoir les contraintes opérationnelles avant arbitrage.",
    "review_strategic_scenario",
-   r.invoiceIds.slice(0,20).map((id)=>({type:"invoice" as const,id,agency:r.agency}))
+   r.invoiceIds.slice(0,20).map((id)=>({type:"invoice" as const,id,agency:r.agency})),
+   // A comparison of agencies exposes no amount at risk: nothing is invented.
+   {amountTnd:null,basis:"descriptive_comparison_no_amount_at_stake"}
  ))
  const strategic=compareThreeStrategyScenarios(input.dataset,input.scope,input.period)
  const scenarios=[5,10].map((increase)=>({
