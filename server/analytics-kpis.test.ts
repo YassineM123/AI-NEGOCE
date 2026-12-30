@@ -205,7 +205,7 @@ describe("BI-10 — one comparison rule served with its label", () => {
     const c = buildAnalyticsInsights(fixture(), MARCH).comparison
     expect(c.current?.revenue).toBe(1400)
     expect(c.previousPeriod).toMatchObject({ revenue: 300, revenueChangePercent: 366.67, revenueReason: null }) // F3
-    expect(c.previousYear).toMatchObject({ revenue: 800, revenueChangePercent: 75, revenueReason: null }) // F0
+    expect(c.previousYear).toMatchObject({ revenue: 800, revenueChangePercent: null, revenueReason: "reference_period_before_history" }) // F0 is the first sale: March 2025 is only partly covered
     const february = buildAnalyticsInsights(fixture(), { agencies: ["Sfax"], from: "2026-02-01", to: "2026-02-28" }).comparison
     expect(february.previousPeriod).toMatchObject({ revenue: null, revenueChangePercent: null, revenueReason: "no_sales_in_reference_period" })
   })

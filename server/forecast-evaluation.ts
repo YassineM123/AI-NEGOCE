@@ -226,8 +226,8 @@ export function evaluateSeries(series: readonly number[], options: {
     reason = !canAdmit
       ? `Référence naïve retenue : ${origins} origines glissantes, ${policy.minOriginsForAdmission} requises pour admettre un modèle.`
       : !model ? "Référence naïve retenue : aucun candidat évaluable."
-      : `Référence naïve retenue : aucun candidat ne dépasse la référence (${reference.name}) de ${percent(policy.minRelativeGain)} ` +
-        `sur les fenêtres de sélection et de test (gain mesuré en test : ${relativeGain === null ? "non calculable" : percent(relativeGain)}).`
+      : `Référence naïve retenue : aucun candidat ne dépasse à la fois la référence (${reference.name}) de ${percent(policy.minRelativeGain)} ` +
+        `sur les fenêtres de sélection et de test (gain en sélection : ${selectionGain === null ? "non calculable" : percent(selectionGain)} ; en test : ${relativeGain === null ? "non calculable" : percent(relativeGain)}).`
   } else {
     decision = "rejected"; chosen = null
     reason = `Aucune prévision affichée : l'erreur de la meilleure méthode dépasse les plafonds (WAPE ≤ ${percent(options.maxWape)}, biais absolu ≤ ${percent(policy.maxAbsBias)}).`

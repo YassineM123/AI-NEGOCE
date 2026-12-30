@@ -71,7 +71,7 @@ export function analyzeReceivablesAging(data:Dataset,scope:AgencyScope,period:Re
     })),
     outstandingTnd:sumMilli(rows.map(r=>r.outstanding)),
     warnings:["Créances documentaires à la date d'arrêté. Ne contient ni litiges, ni paiements partiels ni solde bancaire.",
-      "DSO et prévision cash non calculés sans journal de facturation et rapprochement bancaire."],
+      "Prévision de trésorerie non calculée sans rapprochement bancaire ; le DSO est un indicateur distinct, servi par la vue d'ensemble analytique."],
   }
 }
 export function proposeTransferCandidates(data:Dataset,scope:AgencyScope,period:ReportPeriod={}){

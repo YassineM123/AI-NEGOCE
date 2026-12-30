@@ -188,7 +188,7 @@ function affinityIntelligence(sales:Dataset['sales'],window:AnchoredWindow){
   for(const r of list)if(r.qValue<=rules.falseDiscoveryRate)rows.push({...r,pValue:Number(r.pValue.toExponential(3)),qValue:Number(r.qValue.toExponential(3))})
  }
  rows.sort((a,b)=>b.count-a.count||b.lift-a.lift||sortText(a.a,b.a)||sortText(a.b,b.b))
- return {status:status(rows.length>0),baskets:[...byAgency.values()].reduce((a,b)=>a+b,0),excludedBaskets:excluded,missingProductRows:missing,rules:rows.length,testedPairs,hypotheses,rows:rows.slice(0,limit),window,
+ return {status:status(hypotheses>0),baskets:[...byAgency.values()].reduce((a,b)=>a+b,0),excludedBaskets:excluded,missingProductRows:missing,rules:rows.length,testedPairs,hypotheses,rows:rows.slice(0,limit),window,
   policy:{...policyRef,minBaskets:rules.minBaskets,minCooccurrences:rules.minCooccurrences,minSupport:rules.minSupport,minLift:rules.minLift,falseDiscoveryRate:rules.falseDiscoveryRate,test:'hypergeometric_upper_tail_benjamini_hochberg' as const},
   note:`Associations descriptives par facture et agence sur la fenêtre fixe ${window.from} → ${window.to} (≥${rules.minBaskets} paniers, ≥${rules.minCooccurrences} co-occurrences, support ≥${rules.minSupport*100} %, lift >${rules.minLift}). Chaque règle passe un test exact unilatéral avec contrôle du taux de fausses découvertes (Benjamini–Hochberg, ${rules.falseDiscoveryRate*100} %) sur toutes les paires possibles de l’agence ; sans association mesurable, aucune règle n’est publiée. Ne prouvent ni causalité ni achat futur. Vérifier stock et marge avant proposition.`}
 }

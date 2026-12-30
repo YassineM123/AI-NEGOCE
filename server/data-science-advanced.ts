@@ -167,7 +167,10 @@ export function backtestSupplierDocuments(dataset:Dataset,filters:Filters={},lim
    return {name:c.name,metric:"mae_days" as const,score:r3(mae(pred,lag.slice(-hold))),forecast:r3(c.calc(lag))}
   }).sort((a,b)=>a.score-b.score||a.name.localeCompare(b.name))
   const base=scored.find(s=>s.name==="historical_mean")!
-  const winner=scored[0],accept=winner.score<=30
+  // The historical mean is the naive reference: it is never admitted as a model, and a
+  // candidate must beat it by the same relative margin as every other pilot.
+  const winner=scored[0]
+  const accept=winner!==base&&winner.score<=30&&winner.score<=base.score*(1-DS_POLICY.forecast.minRelativeGain)
   results.push({agency:ordered[0].agency,supplierId:ordered[0].supplierId,
    supplier:ordered[0].supplier,documents:ordered.length,
    status:accept?"backtested_pilot" as const:"rejected_backtest" as const,

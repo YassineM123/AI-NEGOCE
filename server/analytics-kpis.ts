@@ -105,7 +105,8 @@ export function comparisonPeriods(from: string | undefined, to: string | undefin
  * Comparison block of the contract: the periods above plus the net HT revenue of each
  * reference period on the same agency scope.
  *   change % = (CA − CA de référence) / |CA de référence| × 100
- * A reference period without any posted sales row is N/D (history not provided ≠ zero).
+ * A reference period without any posted sales row is N/D (history not provided ≠ zero), and so is
+ * the change when the history starts after the reference period does: its revenue is then partial.
  */
 export function buildComparison(dataset: Dataset, filters: Filters) {
   const asOf = dataset.metadata.asOf ?? new Date().toISOString().slice(0, 10)
@@ -114,13 +115,17 @@ export function buildComparison(dataset: Dataset, filters: Filters) {
     const rows = filteredSales({ agencies: filters.agencies, from, to }, dataset)
     return rows.length ? rows.reduce((n, r) => n + toM(r.revenue), 0) : null
   }
+  const firstSale = filteredSales({ agencies: filters.agencies }, dataset)
+    .reduce<string | null>((min, r) => min === null || r.date < min ? r.date : min, null)
   const current = periods.current ? revenueOf(periods.current.from, periods.current.to) : null
   const withRevenue = (ref: ReferencePeriod | null) => {
     if (!ref) return null
     const reference = revenueOf(ref.from, ref.to)
     const reason = reference === null ? "no_sales_in_reference_period"
       : current === null ? "no_sales_in_current_period"
-      : reference === 0 ? "reference_revenue_zero" : null
+      : reference === 0 ? "reference_revenue_zero"
+      // One week of tolerance: a period rarely opens with a sale on its very first day.
+      : firstSale !== null && daysBetween(ref.from, firstSale) > 7 ? "reference_period_before_history" : null
     return {
       ...ref,
       revenue: reference === null ? null : fromM(reference),

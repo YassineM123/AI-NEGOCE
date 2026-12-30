@@ -80,6 +80,7 @@ export const policyValidationLabel = lookup({
 export const reasonLabel = lookup({
   line_gross_amount_not_in_dataset: "le montant brut avant remise des lignes n'est pas dans le jeu de données",
   no_sales_in_reference_period: "aucune vente sur la période de référence",
+  reference_period_before_history: "la période de référence commence avant l’historique disponible",
   no_sales_in_current_period: "aucune vente sur la période affichée",
   reference_revenue_zero: "chiffre d'affaires de référence nul",
   period_longer_than_one_year: "la période affichée dépasse un an",

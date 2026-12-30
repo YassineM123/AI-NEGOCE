@@ -75,7 +75,7 @@ function baskets(seed:number,count:number,products:number,planted:number){
  return {...data,sales:rows,inventory:[],receivables:[],collections:[]} as Dataset
 }
 test('DS-06: a dataset with no planted affinity publishes 0 rule; a planted one is found and nothing else',()=>{
- for(const seed of [1,2,3,4,5,6,7,8,9,10]){const x=buildDecisionIntelligence(baskets(seed,3000,150,0),f).affinity;assert.equal(x.baskets,3000);assert.ok(x.hypotheses>=11000);assert.equal(x.rules,0,`seed ${seed}: ${x.rules} rule(s) from independent baskets`);assert.equal(x.status,'not_available')}
+ for(const seed of [1,2,3,4,5,6,7,8,9,10]){const x=buildDecisionIntelligence(baskets(seed,3000,150,0),f).affinity;assert.equal(x.baskets,3000);assert.ok(x.hypotheses>=11000);assert.equal(x.rules,0,`seed ${seed}: ${x.rules} rule(s) from independent baskets`);assert.equal(x.status,'available')}
  const planted=buildDecisionIntelligence(baskets(11,3000,150,60),f).affinity
  assert.equal(planted.rules,1);assert.deepEqual([planted.rows[0].a,planted.rows[0].b,planted.rows[0].count],['X-LEFT','X-RIGHT',60]);assert.ok(planted.rows[0].qValue<=0.05)
  // The former rule (3 co-occurrences, lift > 1) is below the minimal absolute support.
