@@ -18,3 +18,6 @@ var/
 *.sqlite3
 *.db
 datasets/synthetic/
+
+# Crochets Git créés par erreur sous dev/null (chemin POSIX interprété sur Windows)
+/dev/
