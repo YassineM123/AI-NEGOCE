@@ -1,6 +1,6 @@
 # API locale
 
-> **Document partiel.** Il décrit 19 routes, avec leur corps de requête. L'inventaire complet extrait du code le 30 décembre 2026 (98 routes, gardes d'autorisation telles qu'écrites) se trouve dans [`docs/API_ROUTES.md`](docs/API_ROUTES.md).
+> **Document partiel.** Il décrit 19 routes, avec leur corps de requête. L'inventaire complet extrait du code le 30 décembre 2026 (99 routes, gardes d'autorisation telles qu'écrites) se trouve dans [`docs/API_ROUTES.md`](docs/API_ROUTES.md).
 
 - `GET /api/v1/livez` : liveness publique.
 - `GET /api/v1/readyz` : readiness des dépendances.

@@ -48,12 +48,12 @@ Lu dans le code le 2026-12-30 ; ces chiffres sont servis par la même vue d'ense
 
 | Sortie | Fichier | Règle réellement appliquée |
 |---|---|---|
-| `advancedModels.collections` (recouvrement) | `backtestCollections`, `server/data-science-advanced.ts` | **Ancienne règle** : quatre derniers mois retenus, meilleur de trois candidats (dernier mois, moyennes mobiles 3 et 6 mois) choisi sur ces mêmes quatre mois, prévision publiée si son WAPE est au plus 0,45. Aucun gain exigé sur une référence naïve, aucune fenêtre de sélection distincte, seuil écrit en dur hors de `DS_POLICY`. |
+| `advancedModels.collections` (recouvrement) | `backtestCollections`, `server/data-science-advanced.ts` | Même règle et mêmes méthodes que `server/decision-forecasts.ts` depuis le 30 décembre 2026 : prévision publiée seulement si un modèle bat la meilleure référence naïve, plafond `maxWapeRevenue` (0,35). |
 | `advancedModels.inactivity` (proxy d'inactivité client) | `backtestCustomerInactivity`, même fichier | Score de Brier comparé à la prévalence globale, amélioration minimale de 0,002 écrite en dur |
 | `advancedModels.suppliers` (délais de facturation fournisseur) | `backtestSupplierDocuments`, même fichier | Règle propre, hors de `DS_POLICY` |
 | Prévision de BI 360 (`GET /api/v1/bi/360/forecasting`) | `server/bi/forecasting.ts` | Projection naïve déclarée comme telle, avec une erreur mesurée sur des mois retenus ; ce n'est pas un modèle |
 
-Le recouvrement est donc évalué deux fois avec deux règles différentes : par `server/decision-forecasts.ts` (règle de ce document, plafond 0,35) et par `backtestCollections` (ancienne règle, plafond 0,45). L'affirmation « toute prévision publiée a battu une référence naïve » **n'est pas vraie pour `advancedModels.collections`**. Le message du commit `41eb380` qualifie d'ailleurs le regroupement des seuils de « partiel » (DS-08).
+Le recouvrement est évalué à deux endroits avec la même règle d'admission ; l'historique pris en compte peut différer (bornes de `backtestCollections` et de `buildDecisionForecasts`).
 
 ## Totaux et dénominateurs
 

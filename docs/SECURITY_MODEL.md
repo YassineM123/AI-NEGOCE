@@ -8,12 +8,12 @@
 
 | Mécanisme | Définition | Routes concernées au 2026-12-30 |
 |---|---|---|
-| Permission nommée, sans liste de rôles | `requirePermission("...")`, résolue par la table rôle → permissions de `server/permissions.ts` (y compris l'alias `bi` de `server/reporting/api.ts`) | 34 routes |
+| Permission nommée, sans liste de rôles | `requirePermission("...")`, résolue par la table rôle → permissions de `server/permissions.ts` (y compris l'alias `bi` de `server/reporting/api.ts`) | 35 routes |
 | Liste de rôles | `requireRoles(...)` de `server/auth.ts`, écrite route par route (y compris l'alias `allAgents`) | 47 routes, dont 3 vérifient aussi une permission |
 | Administrateur toutes agences | `adminOnly` de `server/reporting/api.ts` (`isGlobalAdmin`) | 12 routes |
 | Authentification seule ou route publique | `livez`, `readyz`, `auth/dev-session`, `me`, `platform/context` | 5 routes |
 
-Total : 98 routes, comptées dans [`API_ROUTES.md`](API_ROUTES.md). La commande `node scripts/gen-api-routes.mjs` régénère cet inventaire et affiche ces quatre décomptes. L'audit (SEC-02) demandait un modèle unique par permissions : **seules les routes `/api/v1/bi/360/*` ont été converties** ; les 47 routes de la deuxième ligne restent sur des listes de rôles (section 4).
+Total : 99 routes, comptées dans [`API_ROUTES.md`](API_ROUTES.md). La commande `node scripts/gen-api-routes.mjs` régénère cet inventaire et affiche ces quatre décomptes. L'audit (SEC-02) demandait un modèle unique par permissions : **seules les routes `/api/v1/bi/360/*` ont été converties** ; les 47 routes de la deuxième ligne restent sur des listes de rôles (section 4).
 
 Les quatre rôles sont `admin`, `manager`, `accountant` et `commercial` (`Role` dans `server/auth.ts`). Le rôle et la liste d'agences viennent du jeton vérifié (`OIDC_ROLE_CLAIM`, `OIDC_AGENCIES_CLAIM`), jamais de la requête.
 
@@ -33,7 +33,7 @@ Source : `ROLE_PERMISSIONS` dans `server/permissions.ts`. « oui » = permission
 | `bi.finance.read` | oui | oui | oui | — | Module Finances de BI 360 |
 | `documents.read` | oui | oui | oui | — | Lecture des documents Smart OCR |
 | `documents.upload` | oui | oui | oui | — | Dépôt d'un document |
-| `invoice.correct` | oui | oui | oui | — | Réouverture d'un document (`/documents/:id/reopen`) ; indicateurs `canCorrect` et `canReopen` |
+| `invoice.correct` | oui | oui | oui | — | Correction manuelle d'une extraction (`/documents/:id/corrections` ; la personne qui corrige ne peut pas approuver) et réouverture d'un document (`/documents/:id/reopen`) ; indicateurs `canCorrect` et `canReopen` |
 | `invoice.approve` | oui | — | oui | — | Approbation d'un document |
 | `mapping.approve` | oui | — | — | — | Aucune route ne l'utilise |
 | `erp.integrate` | oui | — | — | — | Intégration d'un document dans le bac à sable ERP |

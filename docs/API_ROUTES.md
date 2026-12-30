@@ -8,7 +8,7 @@
 >
 > Ce document complète `API_DOCUMENTATION.md`, qui ne décrit qu'une partie des routes, avec leur corps de requête, et [SECURITY_MODEL.md](SECURITY_MODEL.md), qui explique la matrice des permissions. Constat d'origine : DOC-01 dans [audit/AUDIT_COMPLET_2026-12-30.md](audit/AUDIT_COMPLET_2026-12-30.md).
 
-Total : **98 routes** (GET 54, POST 34, PATCH 1, DELETE 4, PUT 5).
+Total : **99 routes** (GET 54, POST 35, PATCH 1, DELETE 4, PUT 5).
 
 ## Règles communes (lues dans `server/app.ts`)
 
@@ -39,75 +39,75 @@ La colonne « Contrôles dans le gestionnaire » liste les appels `scopedAgencie
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/livez` | — | — | `server/app.ts:256` |
-| GET | `/api/v1/readyz` | — | — | `server/app.ts:257` |
-| POST | `/api/v1/auth/dev-session` | — | — | `server/app.ts:288` |
-| GET | `/api/v1/me` | — | — | `server/app.ts:432` |
-| GET | `/api/v1/platform/context` | — | `sandboxTenant` | `server/app.ts:536` |
+| GET | `/api/v1/livez` | — | — | `server/app.ts:257` |
+| GET | `/api/v1/readyz` | — | — | `server/app.ts:258` |
+| POST | `/api/v1/auth/dev-session` | — | — | `server/app.ts:289` |
+| GET | `/api/v1/me` | — | `permissionsForRole` | `server/app.ts:436` |
+| GET | `/api/v1/platform/context` | — | `sandboxTenant` | `server/app.ts:542` |
 
 ## Analytique gouvernée (contrat partagé BI / Data Science / Agentic)
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/demo/database/quality` | `requireRoles("admin")`, `requireErpData` | — | `server/app.ts:521` |
-| GET | `/api/v1/analytics/overview` | `requirePermission("analytics.bi.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:547` |
-| GET | `/api/v1/bi/overview` | `requirePermission("analytics.bi.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:581` |
+| GET | `/api/v1/demo/database/quality` | `requireRoles("admin")`, `requireErpData` | — | `server/app.ts:527` |
+| GET | `/api/v1/analytics/overview` | `requirePermission("analytics.bi.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:553` |
+| GET | `/api/v1/bi/overview` | `requirePermission("analytics.bi.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:587` |
 
 ## BI 360 de l'application historique (`server/bi/`)
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/bi/360` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:751` |
-| GET | `/api/v1/bi/360/cockpit` | `requirePermission(BI_MODULE_PERMISSION.cockpit)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/sales` | `requirePermission(BI_MODULE_PERMISSION.sales)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/profitability` | `requirePermission(BI_MODULE_PERMISSION.profitability)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/purchases` | `requirePermission(BI_MODULE_PERMISSION.purchases)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/inventory` | `requirePermission(BI_MODULE_PERMISSION.inventory)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/finance` | `requirePermission(BI_MODULE_PERMISSION.finance)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/diagnostics` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/forecasting` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:794` |
-| GET | `/api/v1/bi/360/alerts` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `scopedAgencies`, `hasPermission` | `server/app.ts:816` |
-| POST | `/api/v1/bi/360/alerts/:id/acknowledge` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | — | `server/app.ts:839` |
-| GET | `/api/v1/bi/360/export` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `hasPermission`, `agencyFilter` | `server/app.ts:861` |
+| GET | `/api/v1/bi/360` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:757` |
+| GET | `/api/v1/bi/360/cockpit` | `requirePermission(BI_MODULE_PERMISSION.cockpit)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/sales` | `requirePermission(BI_MODULE_PERMISSION.sales)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/profitability` | `requirePermission(BI_MODULE_PERMISSION.profitability)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/purchases` | `requirePermission(BI_MODULE_PERMISSION.purchases)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/inventory` | `requirePermission(BI_MODULE_PERMISSION.inventory)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/finance` | `requirePermission(BI_MODULE_PERMISSION.finance)`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/diagnostics` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/forecasting` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `agencyFilter` | `server/app.ts:800` |
+| GET | `/api/v1/bi/360/alerts` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `scopedAgencies`, `hasPermission` | `server/app.ts:822` |
+| POST | `/api/v1/bi/360/alerts/:id/acknowledge` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `scopedAgencies`, `hasPermission` | `server/app.ts:845` |
+| GET | `/api/v1/bi/360/export` | `requirePermission("analytics.bi.read")`, `requireErpData`, `erpGuard` | `hasPermission`, `agencyFilter` | `server/app.ts:874` |
 
 ## Application historique : tableau de bord et ERP bac à sable
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/dashboard` | `requireRoles("admin", "manager", "accountant", "commercial")`, `requireErpData` | `agencyFilter` | `server/app.ts:608` |
-| GET | `/api/v1/erp/pages/:module` | `requireRoles("admin", "manager", "accountant", "commercial")`, `erpGuard` | `agencyFilter` | `server/app.ts:706` |
-| GET | `/api/v1/erp/lookups` | `requireRoles("admin", "manager", "accountant", "commercial")`, `erpGuard` | `scopedAgencies` | `server/app.ts:720` |
-| POST | `/api/v1/erp/sales-invoices` | `requireRoles("admin", "manager", "commercial")`, `erpGuard` | — | `server/app.ts:907` |
-| POST | `/api/v1/erp/purchase-orders` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:913` |
-| POST | `/api/v1/erp/purchase-orders/:id/receive` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:919` |
-| POST | `/api/v1/erp/stock-movements` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:929` |
-| POST | `/api/v1/erp/payments` | `requireRoles("admin", "manager", "accountant")`, `erpGuard` | — | `server/app.ts:935` |
+| GET | `/api/v1/dashboard` | `requireRoles("admin", "manager", "accountant", "commercial")`, `requireErpData` | `agencyFilter` | `server/app.ts:614` |
+| GET | `/api/v1/erp/pages/:module` | `requireRoles("admin", "manager", "accountant", "commercial")`, `erpGuard` | `agencyFilter` | `server/app.ts:712` |
+| GET | `/api/v1/erp/lookups` | `requireRoles("admin", "manager", "accountant", "commercial")`, `erpGuard` | `scopedAgencies` | `server/app.ts:726` |
+| POST | `/api/v1/erp/sales-invoices` | `requireRoles("admin", "manager", "commercial")`, `erpGuard` | — | `server/app.ts:920` |
+| POST | `/api/v1/erp/purchase-orders` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:926` |
+| POST | `/api/v1/erp/purchase-orders/:id/receive` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:932` |
+| POST | `/api/v1/erp/stock-movements` | `requireRoles("admin", "manager")`, `erpGuard` | — | `server/app.ts:942` |
+| POST | `/api/v1/erp/payments` | `requireRoles("admin", "manager", "accountant")`, `erpGuard` | — | `server/app.ts:948` |
 
 ## Copilot et conversations
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/conversations` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:941` |
-| POST | `/api/v1/conversations` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:953` |
-| GET | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:977` |
-| PATCH | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:990` |
-| DELETE | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1017` |
-| GET | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1038` |
-| PUT | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1046` |
-| DELETE | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1065` |
-| POST | `/api/v1/copilot/query` | `requireRoles("admin", "manager", "accountant", "commercial")`, `copilotLimiter`, `requireErpData` | `agencyFilter` | `server/app.ts:1231` |
-| POST | `/api/v1/copilot/query/stream` | `requireRoles("admin", "manager", "accountant", "commercial")`, `copilotLimiter`, `requireErpData` | `agencyFilter` | `server/app.ts:1315` |
+| GET | `/api/v1/conversations` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:954` |
+| POST | `/api/v1/conversations` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:966` |
+| GET | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:990` |
+| PATCH | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1003` |
+| DELETE | `/api/v1/conversations/:id` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1030` |
+| GET | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1051` |
+| PUT | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1059` |
+| DELETE | `/api/v1/copilot/preferences` | `requireRoles("admin", "manager", "accountant", "commercial")` | — | `server/app.ts:1078` |
+| POST | `/api/v1/copilot/query` | `requireRoles("admin", "manager", "accountant", "commercial")`, `copilotLimiter`, `requireErpData` | `agencyFilter` | `server/app.ts:1244` |
+| POST | `/api/v1/copilot/query/stream` | `requireRoles("admin", "manager", "accountant", "commercial")`, `copilotLimiter`, `requireErpData` | `agencyFilter` | `server/app.ts:1328` |
 
 ## Agents spécialisés (lecture seule)
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| POST | `/api/v1/agentic/simulations/explain` | `requirePermission("agentic.read")`, `requireErpData` | `scopedAgencies` | `server/app.ts:490` |
-| GET | `/api/v1/agentic/financial-strategy/analysis` | `requireRoles("admin", "manager", "accountant")`, `requireErpData` | `agencyFilter` | `server/app.ts:1106` |
-| GET | `/api/v1/agentic/supply-chain/recommendations` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1106` |
-| GET | `/api/v1/agentic/business-strategy/scenarios` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1106` |
-| POST | `/api/v1/agentic/ai-director/investigate` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1132` |
-| GET | `/api/v1/agentic/revenue-growth/opportunities` | `requirePermission("agentic.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:1174` |
+| POST | `/api/v1/agentic/simulations/explain` | `requirePermission("agentic.read")`, `requireErpData` | `scopedAgencies` | `server/app.ts:496` |
+| GET | `/api/v1/agentic/financial-strategy/analysis` | `requireRoles("admin", "manager", "accountant")`, `requireErpData` | `agencyFilter` | `server/app.ts:1119` |
+| GET | `/api/v1/agentic/supply-chain/recommendations` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1119` |
+| GET | `/api/v1/agentic/business-strategy/scenarios` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1119` |
+| POST | `/api/v1/agentic/ai-director/investigate` | `requireRoles("admin", "manager")`, `requireErpData` | `agencyFilter` | `server/app.ts:1145` |
+| GET | `/api/v1/agentic/revenue-growth/opportunities` | `requirePermission("agentic.read")`, `requireErpData` | `agencyFilter` | `server/app.ts:1187` |
 
 ## Espace de travail Agentic (missions, approbations, signaux, chat)
 
@@ -142,19 +142,20 @@ La colonne « Contrôles dans le gestionnaire » liste les appels `scopedAgencie
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| POST | `/api/v1/documents` | `requirePermission("documents.upload")`, `uploadLimiter`, `upload.single("file")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1418` |
-| GET | `/api/v1/documents` | `requirePermission("documents.read")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1547` |
-| GET | `/api/v1/documents/:id` | `requirePermission("documents.read")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1575` |
-| POST | `/api/v1/documents/:id/retry` | `requirePermission("documents.upload")`, `uploadLimiter` | `scopedAgencies` | `server/app.ts:1614` |
-| GET | `/api/v1/documents/:id/validation` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1641` |
-| GET | `/api/v1/documents/:id/history` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1656` |
-| POST | `/api/v1/documents/:id/reject` | `requirePermission("invoice.approve")` | `scopedAgencies` | `server/app.ts:1667` |
-| POST | `/api/v1/documents/:id/reopen` | `requirePermission("invoice.correct")` | `scopedAgencies` | `server/app.ts:1684` |
-| GET | `/api/v1/documents/:id/file` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1702` |
-| POST | `/api/v1/documents/:id/approve` | `requirePermission("invoice.approve")` | `scopedAgencies` | `server/app.ts:1736` |
-| POST | `/api/v1/documents/:id/purchases` | `requirePermission("erp.integrate")`, `erpGuard` | `scopedAgencies` | `server/app.ts:1821` |
-| GET | `/api/v1/settings/financial-rules` | `requirePermission("documents.read")` | — | `server/app.ts:1865` |
-| PUT | `/api/v1/settings/financial-rules` | `requirePermission("settings.manage")` | — | `server/app.ts:1875` |
+| POST | `/api/v1/documents` | `requirePermission("documents.upload")`, `uploadLimiter`, `upload.single("file")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1431` |
+| GET | `/api/v1/documents` | `requirePermission("documents.read")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1560` |
+| GET | `/api/v1/documents/:id` | `requirePermission("documents.read")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1588` |
+| POST | `/api/v1/documents/:id/retry` | `requirePermission("documents.upload")`, `uploadLimiter` | `scopedAgencies` | `server/app.ts:1627` |
+| GET | `/api/v1/documents/:id/validation` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1654` |
+| GET | `/api/v1/documents/:id/history` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1669` |
+| POST | `/api/v1/documents/:id/reject` | `requirePermission("invoice.approve")` | `scopedAgencies` | `server/app.ts:1680` |
+| POST | `/api/v1/documents/:id/reopen` | `requirePermission("invoice.correct")` | `scopedAgencies` | `server/app.ts:1697` |
+| POST | `/api/v1/documents/:id/corrections` | `requirePermission("invoice.correct")` | `scopedAgencies`, `sandboxTenant` | `server/app.ts:1714` |
+| GET | `/api/v1/documents/:id/file` | `requirePermission("documents.read")` | `scopedAgencies` | `server/app.ts:1755` |
+| POST | `/api/v1/documents/:id/approve` | `requirePermission("invoice.approve")` | `scopedAgencies` | `server/app.ts:1789` |
+| POST | `/api/v1/documents/:id/purchases` | `requirePermission("erp.integrate")`, `erpGuard` | `scopedAgencies` | `server/app.ts:1880` |
+| GET | `/api/v1/settings/financial-rules` | `requirePermission("documents.read")` | — | `server/app.ts:1924` |
+| PUT | `/api/v1/settings/financial-rules` | `requirePermission("settings.manage")` | — | `server/app.ts:1934` |
 
 ## Reporting
 
