@@ -1,4 +1,5 @@
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
@@ -10,23 +11,19 @@ import {
 } from "react"
 import {
   api,
+  devIdentity,
   type ApiState,
-  type BiData,
-  type BiPeriod,
-  type CopilotQueryResult,
   type CopilotSource,
   type CopilotTable,
-  type ConversationDetail,
   type ConversationSummary,
-  type ConversationTurn,
   type DashboardData,
   type DashboardPeriod,
   type FinancialRulesResponse,
   type Lookups,
   type PageData,
   type Session,
-  type Tone,
 } from "./api"
+import { DEFAULT_FOLLOW_UPS, SUGGESTED_PROMPTS } from "./copilotPrompts"
 import SmartOcrModule from "./features/smart-ocr/SmartOcrModule"
 import Bi360Module from "./features/bi-360/Bi360Module"
 
@@ -330,7 +327,7 @@ const navGroups: {
       },
       {
         id: "copilot" as Module,
-        label: "AI Copilot",
+        label: "Assistant à règles",
         icon: "spark" as IconName,
         fresh: true,
       },
@@ -362,9 +359,9 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark">NX</div>
+        <div className="brand-mark">AN</div>
         <div>
-          <strong>Nexora</strong>
+          <strong>AI-NÉGOCE (démo)</strong>
           <span>Gestion commerciale</span>
         </div>
       </div>
@@ -410,11 +407,11 @@ const moduleTitles: Record<Module, { title: string; breadcrumb: string }> = {
   finance: { title: "Finance", breadcrumb: "Gestion / Finance" },
   ocr: { title: "Smart OCR", breadcrumb: "Achats / Smart OCR" },
   bi: { title: "BI 360", breadcrumb: "Pilotage / BI 360" },
-  copilot: { title: "AI Copilot", breadcrumb: "Intelligence / AI Copilot" },
+  copilot: { title: "Assistant à règles", breadcrumb: "Intelligence / Assistant à règles" },
   settings: { title: "Paramètres", breadcrumb: "Administration / Paramètres" },
 }
 
-function Topbar({ module }: { module: Module }) {
+function Topbar({ module, onIdentityChange }: { module: Module; onIdentityChange: (identity: string) => void }) {
   const session = useSession()
   const org = session.data?.organization
   return (
@@ -427,6 +424,25 @@ function Topbar({ module }: { module: Module }) {
         <div className="demo-pill" title={session.data?.dataSource.label}>
           <span /> {environmentLabel(session)}
         </div>
+        {import.meta.env.DEV && devIdentity.enabled && (
+          <label
+            className="dev-identity"
+            title="Développement local uniquement : change l'identité de test pour essayer la validation par une seconde personne. Rien n'est conservé après rechargement."
+          >
+            Identité de test
+            <select
+              aria-label="Identité de test (développement)"
+              value={devIdentity.current() ?? ""}
+              onChange={(e) => onIdentityChange(e.target.value)}
+            >
+              {devIdentity.choices.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button className="icon-btn" aria-label="Rechercher">
           <Icon name="search" />
         </button>
@@ -693,8 +709,8 @@ function Dashboard({ navigate }: { navigate: (module: Module) => void }) {
               <Icon name="spark" />
             </span>
             <span>
-              <strong>AI Copilot</strong>
-              <small>Interroger vos données ERP</small>
+              <strong>Assistant à règles</strong>
+              <small>Questions prédéfinies sur vos données autorisées</small>
             </span>
             <Badge>Disponible</Badge>
             <Icon name="arrow" />
@@ -918,620 +934,6 @@ function AlertItem({
   )
 }
 
-function TabBar({
-  tabs,
-  active,
-  setActive,
-}: {
-  tabs: { id: string; label: string; count?: number }[]
-  active: string
-  setActive: (id: string) => void
-}) {
-  return (
-    <div className="tabs">
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          className={active === tab.id ? "active" : ""}
-          onClick={() => setActive(tab.id)}
-        >
-          {tab.label}
-          {tab.count !== undefined && <span>{tab.count}</span>}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-const biPeriodLabels: Record<BiPeriod, string> = {
-  month: "Mois en cours",
-  quarter: "Trimestre en cours",
-  year: "Année en cours",
-  all: "Toutes les dates",
-}
-
-function exportMetrics(data: BiData, agency: string) {
-  const k = data.kpis
-  const rows = [
-    ["indicateur", "valeur"],
-    ["agence", agency],
-    ["periode", `${data.range.from} -> ${data.range.to}`],
-    ["chiffre_affaires_ht", k.revenue],
-    ["marge_brute", k.grossMargin],
-    ["taux_marge_pct", k.grossMarginPct ?? ""],
-    ["creances", k.receivables],
-    ["creances_echues", k.overdueReceivables],
-    ["valeur_stock", k.inventoryValue],
-    ["stock_dormant", k.dormantInventory],
-    ["factures", k.invoiceCount],
-    ...data.agencies.map((a) => [`ca_${a.agency}`, a.revenue]),
-  ]
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n")
-  const link = document.createElement("a")
-  link.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }))
-  link.download = `bi360-${data.period}-${agency.replace(/\s+/g, "-").toLowerCase()}.csv`
-  link.click()
-  URL.revokeObjectURL(link.href)
-}
-
-function BIModule() {
-  const [tab, setTab] = useState("overview")
-  const [agency, setAgency] = useState("all")
-  const [period, setPeriod] = useState<BiPeriod>("year")
-  const [focus, setFocus] = useState<{ categoryId: string; agency: string } | undefined>()
-  const [data, setData] = useState<BiData | null>(null)
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(true)
-  useEffect(() => {
-    let cancelled = false
-    setError("")
-    setLoading(true)
-    api
-      .bi360(period, agency, focus)
-      .then((d) => !cancelled && setData(d))
-      .catch((e) => !cancelled && setError(e instanceof TypeError ? "API injoignable : lancez npm run dev:api" : e.message))
-      .finally(() => !cancelled && setLoading(false))
-    return () => {
-      cancelled = true
-    }
-  }, [agency, period, focus])
-  return (
-    <div className="page">
-      <div className="page-heading">
-        <div>
-          <h1>Vue exécutive</h1>
-          <p>Rentabilité, performance commerciale et santé du stock.</p>
-        </div>
-        <div className="heading-actions">
-          <Button
-            variant="secondary"
-            icon="download"
-            disabled={!data}
-            onClick={() => data && exportMetrics(data, agency === "all" ? "toutes" : agency)}
-          >
-            Exporter le rapport
-          </Button>
-        </div>
-      </div>
-      <div className="bi-filterbar">
-        <label className="field compact">
-          <span>Période</span>
-          <select
-            value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value as BiPeriod)
-              setFocus(undefined)
-            }}
-          >
-            {(Object.keys(biPeriodLabels) as BiPeriod[]).map((p) => (
-              <option key={p} value={p}>
-                {biPeriodLabels[p]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field compact">
-          <span>Agence</span>
-          <select
-            value={agency}
-            onChange={(e) => {
-              setAgency(e.target.value)
-              setFocus(undefined)
-            }}
-          >
-            <option value="all">Toutes les agences</option>
-            {(data?.agencyNames ?? []).map((a) => (
-              <option key={a}>{a}</option>
-            ))}
-          </select>
-        </label>
-        <span className="refresh">
-          {loading
-            ? "Chargement des données…"
-            : data
-              ? `Du ${frDate(data.range.from)} au ${frDate(data.range.to)}${data.previousRange ? " · comparé à N-1" : ""}`
-              : ""}
-        </span>
-      </div>
-      <TabBar
-        active={tab}
-        setActive={setTab}
-        tabs={[
-          { id: "overview", label: "Vue d’ensemble" },
-          { id: "margin", label: "Analyse de marge", count: data?.marginDrops.length ?? 0 },
-          { id: "invoices", label: "Détail factures" },
-        ]}
-      />
-      {error && (
-        <div className="warning-box">
-          <Icon name="warning" size={17} />
-          <div>
-            <strong>API BI indisponible</strong>
-            <span>{error}</span>
-          </div>
-        </div>
-      )}
-      {tab === "overview" && <BIOverview data={data} goMargin={() => setTab("margin")} />}
-      {tab === "margin" && (
-        <MarginAnalysis
-          data={data}
-          onPick={(f) => setFocus(f)}
-          goInvoices={() => setTab("invoices")}
-        />
-      )}
-      {tab === "invoices" && <InvoiceDrilldown data={data} />}
-    </div>
-  )
-}
-
-function BIOverview({ data, goMargin }: { data: BiData | null; goMargin: () => void }) {
-  const k = data?.kpis
-  const v = (x?: number) => (x === undefined ? "…" : dt(x))
-  const aging = data?.stockAging
-  const stockTotal = aging ? aging.active + aging.watch + aging.dormant : 0
-  const share = (x: number) => (stockTotal ? (x / stockTotal) * 100 : 0)
-  return (
-    <>
-      <section className="stats-grid five">
-        <StatCard
-          label="Chiffre d’affaires HT"
-          value={v(k?.revenue)}
-          delta={k ? signed(k.revenueChangePct, "%") : ""}
-          note={k ? `${fmtInt.format(k.invoiceCount)} document(s)` : ""}
-          icon="chart"
-        />
-        <StatCard
-          label="Marge brute"
-          value={v(k?.grossMargin)}
-          delta={k ? signed(k.grossMarginChangePts, "pts") : ""}
-          note={k?.grossMarginPct != null ? `${fmt1.format(k.grossMarginPct)} % du CA` : "taux non défini (CA nul)"}
-          icon="finance"
-          tone="green"
-        />
-        <StatCard
-          label="Créances"
-          value={v(k?.receivables)}
-          delta={k ? `${dt(k.overdueReceivables)} échus` : ""}
-          deltaTone="down"
-          note="soldes clients ouverts"
-          icon="sales"
-          tone="amber"
-        />
-        <StatCard
-          label="Valeur du stock"
-          value={v(k?.inventoryValue)}
-          delta=""
-          note="au coût unitaire"
-          icon="stock"
-          tone="purple"
-        />
-        <StatCard
-          label="Stock dormant > 180 j"
-          value={v(k?.dormantInventory)}
-          delta={k?.inventoryValue ? `${fmt1.format((k.dormantInventory / k.inventoryValue) * 100)} %` : ""}
-          deltaTone="down"
-          note="sans vente ou jamais vendu"
-          icon="warning"
-          tone="red"
-        />
-      </section>
-      <div className="bi-grid">
-        <section className="panel wide">
-          <div className="panel-head">
-            <div>
-              <h2>CA et marge brute</h2>
-              <p>12 derniers mois — milliers de DT</p>
-            </div>
-            <div className="legend">
-              <span className="blue-dot" />
-              Chiffre d’affaires <span className="green-dot" />
-              Marge brute
-            </div>
-          </div>
-          <BarLineChart months={data?.monthly ?? []} />
-        </section>
-        <section className="panel anomaly-panel">
-          <div className="panel-head">
-            <div>
-              <h2>Alertes & anomalies</h2>
-              <p>Détectées sur la période</p>
-            </div>
-            <Badge tone={data?.anomalies.length ? "danger" : "success"}>
-              {data?.anomalies.length ?? 0} active{(data?.anomalies.length ?? 0) > 1 ? "s" : ""}
-            </Badge>
-          </div>
-          {data?.anomalies.length === 0 && <p className="erp-hint pad">Aucune anomalie détectée.</p>}
-          {data?.anomalies.map((a) => (
-            <button key={a.kind} className="anomaly" onClick={a.kind === "margin" ? goMargin : undefined}>
-              <span className={`severity ${a.severity}`} />
-              <div>
-                <strong>{a.title}</strong>
-                <p>{a.subject}</p>
-                <small>{a.detail}</small>
-              </div>
-              <Icon name="arrow" />
-            </button>
-          ))}
-        </section>
-        <section className="panel">
-          <div className="panel-head">
-            <div>
-              <h2>Performance par agence</h2>
-              <p>Classement par chiffre d’affaires</p>
-            </div>
-          </div>
-          <AgencyTable rows={data?.agencies ?? []} />
-        </section>
-        <section className="panel stock-panel">
-          <div className="panel-head">
-            <div>
-              <h2>Structure du stock</h2>
-              <p>Ancienneté depuis la dernière vente</p>
-            </div>
-          </div>
-          <Donut active={share(aging?.active ?? 0)} watch={share(aging?.watch ?? 0)} total={stockTotal} />
-          <div className="stock-legend">
-            {(
-              [
-                ["d1", "Actif (< 90 j)", aging?.active ?? 0],
-                ["d2", "À surveiller (90–180 j)", aging?.watch ?? 0],
-                ["d3", "Dormant (> 180 j)", aging?.dormant ?? 0],
-              ] as const
-            ).map(([cls, label, value]) => (
-              <div key={cls}>
-                <span className={`dot ${cls}`} />
-                <p>
-                  <b>{label}</b>
-                  <small>
-                    {dt(value)} · {fmt1.format(share(value))} %
-                  </small>
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </div>
-    </>
-  )
-}
-
-function BarLineChart({ months }: { months: BiData["monthly"] }) {
-  const step = niceStep(Math.max(0, ...months.map((m) => m.revenue / 1000)) / 4)
-  const top = step * 4
-  const h = (x: number) => `${Math.max(0, (x / 1000 / top) * 194)}px`
-  return (
-    <div className="bar-chart">
-      <div className="chart-scale">
-        {[4, 3, 2, 1, 0].map((n) => (
-          <span key={n}>{fmtInt.format(step * n)}</span>
-        ))}
-      </div>
-      <div className="bars">
-        {months.map((m) => (
-          <div className="bar-column" key={m.month} title={`${shortMonth(m.month)} ${m.month.slice(0, 4)} : CA ${dt(m.revenue)} · marge ${dt(m.margin)}`}>
-            <div className="bar" style={{ height: h(m.revenue), minHeight: 0, maxHeight: "none" }}>
-              <span className="margin-bar" style={{ height: h(m.margin) }} />
-            </div>
-            <small>{shortMonth(m.month)}</small>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function AgencyTable({ rows }: { rows: BiData["agencies"] }) {
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th>Agence</th>
-          <th>CA HT</th>
-          <th>Évolution</th>
-          <th>Marge brute</th>
-          <th>Taux de marge</th>
-          <th>Part du CA</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((a, i) => (
-          <tr key={a.agency}>
-            <td>
-              <span className="rank">{i + 1}</span>
-              <strong>{a.agency}</strong>
-            </td>
-            <td className="number">{dt(a.revenue)}</td>
-            <td className={a.changePct === null ? "" : a.changePct < 0 ? "down" : "up"}>{signed(a.changePct, "%")}</td>
-            <td className="number">{dt(a.margin)}</td>
-            <td>{a.marginPct === null ? "—" : `${fmt1.format(a.marginPct)} %`}</td>
-            <td>
-              <Progress value={a.sharePct} />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-function Progress({ value }: { value: number }) {
-  return (
-    <div className="progress">
-      <span style={{ width: `${Math.min(value, 100)}%` }} />
-      <b>{fmt1.format(value)} %</b>
-    </div>
-  )
-}
-function Donut({ active, watch, total }: { active: number; watch: number; total: number }) {
-  return (
-    <div
-      className="donut"
-      style={{
-        background: total
-          ? `conic-gradient(var(--blue) 0 ${active}%, var(--amber) ${active}% ${active + watch}%, var(--red) ${active + watch}% 100%)`
-          : "var(--line)",
-      }}
-    >
-      <div>
-        <strong>{total >= 1000 ? `${fmt1.format(total / 1000)} k` : fmtInt.format(total)}</strong>
-        <span>DT en stock</span>
-      </div>
-    </div>
-  )
-}
-
-function MarginAnalysis({
-  data,
-  onPick,
-  goInvoices,
-}: {
-  data: BiData | null
-  onPick: (focus: { categoryId: string; agency: string }) => void
-  goInvoices: () => void
-}) {
-  const f = data?.marginFocus
-  if (!data) return <section className="panel empty-state"><h2>Chargement…</h2></section>
-  if (!f)
-    return (
-      <section className="panel empty-state">
-        <div className="empty-icon">
-          <Icon name="chart" size={26} />
-        </div>
-        <h2>Pas assez de données pour analyser la marge</h2>
-        <p>
-          L’analyse compare la période choisie à la même période de l’année précédente. Elle apparaît dès que des
-          ventes existent sur les deux périodes{data.period === "all" ? " (choisissez une période autre que « Toutes les dates »)" : ""}.
-        </p>
-      </section>
-    )
-  const maxFactor = Math.max(1, ...f.factors.map((x) => Math.abs(x.value)))
-  return (
-    <div className="margin-layout">
-      <section className="panel margin-summary">
-        <div className="analysis-title">
-          <div>
-            <Badge tone={f.gap < 0 ? "danger" : "success"}>{f.gap < 0 ? "Marge en baisse" : "Marge stable ou en hausse"}</Badge>
-            <h2>
-              {f.category} — {f.agency}
-            </h2>
-            <p>
-              Du {frDate(data.range.from)} au {frDate(data.range.to)} · {f.invoiceCount} facture(s)
-            </p>
-            {data.marginDrops.length > 0 && (
-              <label className="field compact">
-                <span>Autres baisses détectées</span>
-                <select
-                  value={`${f.categoryId}|${f.agency}`}
-                  onChange={(e) => {
-                    const [categoryId, agency] = e.target.value.split("|")
-                    onPick({ categoryId, agency })
-                  }}
-                >
-                  {!data.marginDrops.some((d) => d.categoryId === f.categoryId && d.agency === f.agency) && (
-                    <option value={`${f.categoryId}|${f.agency}`}>
-                      {f.category} · {f.agency}
-                    </option>
-                  )}
-                  {data.marginDrops.map((d) => (
-                    <option key={`${d.categoryId}|${d.agency}`} value={`${d.categoryId}|${d.agency}`}>
-                      {d.category} · {d.agency} ({fmt1.format(d.deltaPts)} pts)
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
-          <div className="metric-large">
-            <span>Taux de marge</span>
-            <strong>{f.marginPct === null ? "—" : `${fmt1.format(f.marginPct)} %`}</strong>
-            <small>
-              {f.marginPct === null ? "" : signed(f.marginPct - f.previousMarginPct, "pts")} vs {fmt1.format(f.previousMarginPct)} % en N-1
-            </small>
-          </div>
-        </div>
-        <div className="margin-kpis">
-          <div>
-            <span>CA de la sélection</span>
-            <b>{dt(f.revenue)}</b>
-          </div>
-          <div>
-            <span>Marge réalisée</span>
-            <b>{dt(f.margin)}</b>
-          </div>
-          <div>
-            <span>Marge attendue (taux N-1)</span>
-            <b>{dt(f.expectedMargin)}</b>
-          </div>
-          <div className={f.gap < 0 ? "negative" : ""}>
-            <span>Écart de marge</span>
-            <b>{dt(f.gap)}</b>
-          </div>
-        </div>
-      </section>
-      <section className="panel factor-panel">
-        <div className="panel-head">
-          <div>
-            <h2>Facteurs contributifs</h2>
-            <p>Impact estimé sur la marge vs même période N-1</p>
-          </div>
-        </div>
-        {f.factors.map((x, i) => (
-          <div className="factor" key={x.label}>
-            <span className="factor-rank">{i + 1}</span>
-            <div>
-              <div className="factor-label">
-                <b>{x.label}</b>
-                <strong className={x.value < 0 ? "negative" : "positive"}>
-                  {x.value > 0 ? "+" : ""}
-                  {dt(x.value)}
-                </strong>
-              </div>
-              <div className="factor-track">
-                <span className={x.value < 0 ? "negative" : "positive"} style={{ width: `${(Math.abs(x.value) / maxFactor) * 100}%` }} />
-              </div>
-            </div>
-          </div>
-        ))}
-      </section>
-      <section className="panel products-panel">
-        <div className="panel-head">
-          <div>
-            <h2>Produits les plus contributeurs à l’écart</h2>
-            <p>Triés par écart de marge vs taux N-1</p>
-          </div>
-          <Button variant="ghost" onClick={goInvoices}>
-            Voir les factures <Icon name="arrow" size={15} />
-          </Button>
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Produit</th>
-              <th>Qté vendue</th>
-              <th>CA HT</th>
-              <th>Coût moyen</th>
-              <th>Taux marge</th>
-              <th>Écart</th>
-            </tr>
-          </thead>
-          <tbody>
-            {f.products.map((p) => (
-              <tr key={p.sku}>
-                <td>
-                  <strong>{p.sku}</strong>
-                  <small>{p.name}</small>
-                </td>
-                <td>{fmtInt.format(p.qty)}</td>
-                <td className="number">{dt(p.revenue)}</td>
-                <td className="number">{dt(p.averageCost)}</td>
-                <td>{fmt1.format(p.marginPct)} %</td>
-                <td className={p.gap < 0 ? "down" : "up"}>{dt(p.gap)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-    </div>
-  )
-}
-
-function InvoiceDrilldown({ data }: { data: BiData | null }) {
-  const f = data?.marginFocus
-  if (!f)
-    return (
-      <section className="panel empty-state">
-        <div className="empty-icon">
-          <Icon name="file" size={26} />
-        </div>
-        <h2>Aucune sélection</h2>
-        <p>Le détail des factures suit la famille analysée dans « Analyse de marge ».</p>
-      </section>
-    )
-  const exportCsv = () => {
-    const rows = [["facture", "date", "client", "ca_ht", "cout", "marge", "taux"], ...f.invoices.map((i) => [i.number, i.date, i.customer, i.revenue, i.cost, i.margin, i.marginPct ?? ""])]
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n")
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }))
-    link.download = `factures-${f.category}-${f.agency}.csv`.replace(/\s+/g, "-").toLowerCase()
-    link.click()
-    URL.revokeObjectURL(link.href)
-  }
-  return (
-    <section className="panel history-panel">
-      <div className="drill-head">
-        <div>
-          <Badge tone="info">Drill-down actif</Badge>
-          <h2>
-            Factures — {f.category} · {f.agency}
-          </h2>
-          <p>
-            {f.invoiceCount} facture(s) · {dt(f.revenue)} de CA HT · {f.invoices.length < f.invoiceCount ? `${f.invoices.length} plus faibles marges affichées` : "triées par taux de marge"}
-          </p>
-        </div>
-        <Button variant="secondary" icon="download" disabled={!f.invoices.length} onClick={exportCsv}>
-          Exporter
-        </Button>
-      </div>
-      <table>
-        <thead>
-          <tr>
-            <th>N° facture</th>
-            <th>Date</th>
-            <th>Client</th>
-            <th>CA HT</th>
-            <th>Coût</th>
-            <th>Marge</th>
-            <th>Taux</th>
-          </tr>
-        </thead>
-        <tbody>
-          {f.invoices.map((r) => (
-            <tr key={r.number}>
-              <td>
-                <strong>{r.number}</strong>
-              </td>
-              <td>{frDate(r.date)}</td>
-              <td>{r.customer}</td>
-              <td className="number">{fmt3.format(r.revenue)} DT</td>
-              <td className="number">{fmt3.format(r.cost)} DT</td>
-              <td className="number">{fmt3.format(r.margin)} DT</td>
-              <td>
-                <Badge tone={r.marginPct === null ? "neutral" : r.marginPct < f.previousMarginPct - 2 ? "danger" : r.marginPct < f.previousMarginPct ? "warning" : "success"}>
-                  {r.marginPct === null ? "—" : `${fmt1.format(r.marginPct)} %`}
-                </Badge>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="definition">
-        <Icon name="info" size={16} />
-        Marge brute = CA HT – coût de revient des lignes. Les avoirs sont déduits sur leur date de comptabilisation.
-      </div>
-    </section>
-  )
-}
-
 function renderFormattedText(text: string): ReactNode {
   if (!text) return null
   const lines = text.split("\n")
@@ -1620,6 +1022,11 @@ function CopilotModule({
   const [streamingText, setStreamingText] = useState("")
   const [streamingStatus, setStreamingStatus] = useState("")
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  // Date filters sent with each question: the only way to restrict the period, since the
+  // assistant does not interpret a period written in the question.
+  const [periodFrom, setPeriodFrom] = useState("")
+  const [periodTo, setPeriodTo] = useState("")
+  const periodFilters = periodFrom || periodTo ? { from: periodFrom || undefined, to: periodTo || undefined } : undefined
   const abortRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
 
@@ -1771,7 +1178,7 @@ function CopilotModule({
         id: `asst-${Date.now()}`,
         role: "assistant",
         content:
-          "Veuillez formuler une question d'au moins 3 caractères pour que je puisse interroger votre base ERP (ex. : *Bonjour*, *Quel est le CA ?*, *Marge brute*, *Clients impayés*).",
+          "Formulez une question d'au moins 3 caractères (ex. : Quelle est la marge brute ? Quelles sont les créances clients ?).",
         status: "ok",
         createdAt: new Date().toISOString(),
       }
@@ -1785,13 +1192,14 @@ function CopilotModule({
     if (streamMode) {
       setIsStreaming(true)
       setStreamingText("")
-      setStreamingStatus("Analyse des écritures de ventes et des coûts…")
+      setStreamingStatus("Calcul en cours…")
       const controller = new AbortController()
       abortRef.current = controller
 
       try {
         const result = await api.askStream(queryToSend, {
           conversationId: activeConversationId || undefined,
+          filters: periodFilters,
           signal: controller.signal,
           callbacks: {
             onInit: (data) => {
@@ -1800,8 +1208,9 @@ function CopilotModule({
                 loadConversations()
               }
             },
-            onStatus: (data) => {
-              setStreamingStatus(data.message || "")
+            // The server status text is not shown: it names ERP entries the sandbox does not hold.
+            onStatus: () => {
+              setStreamingStatus("Calcul en cours…")
             },
             onDelta: (delta) => {
               setStreamingText((prev) => prev + delta)
@@ -1826,7 +1235,7 @@ function CopilotModule({
         }
         loadConversations()
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "Erreur Copilot"
+        const msg = e instanceof Error ? e.message : "Erreur de l'assistant"
         setError(msg)
         const errTurn: CopilotTurn = {
           id: `err-${Date.now()}`,
@@ -1845,7 +1254,7 @@ function CopilotModule({
       }
     } else {
       try {
-        const result = await api.ask(queryToSend, activeConversationId || undefined)
+        const result = await api.ask(queryToSend, activeConversationId || undefined, periodFilters)
         const asstTurn: CopilotTurn = {
           id: `asst-${Date.now()}`,
           role: "assistant",
@@ -1863,7 +1272,7 @@ function CopilotModule({
         }
         loadConversations()
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "Erreur Copilot"
+        const msg = e instanceof Error ? e.message : "Erreur de l'assistant"
         setError(msg)
         const errTurn: CopilotTurn = {
           id: `err-${Date.now()}`,
@@ -1937,7 +1346,6 @@ function CopilotModule({
   }
 
   const lastTurn = turns[turns.length - 1]
-  const lastRestricted = lastTurn?.status === "denied"
 
   return (
     <div className="copilot-shell">
@@ -1980,21 +1388,27 @@ function CopilotModule({
         </div>
         <div className="chat-note">
           <Icon name="lock" size={15} />
-          <span>Les réponses respectent vos droits d’accès ERP.</span>
+          <span>Le serveur applique votre rôle et votre périmètre d’agences à chaque réponse.</span>
         </div>
       </aside>
       <section className="chat-main">
         <div className="chat-top">
           <div>
             <span className="ai-status">
-              <i /> AI Copilot
+              <i /> Assistant à règles (réponses déterministes)
             </span>
             <small>Source : {session.data?.dataSource.label ?? "chargement…"}</small>
           </div>
           <div className="chat-top-actions">
+            <label className="stream-toggle" title="Période appliquée au calcul. Sans dates, la réponse porte sur toutes les dates.">
+              <span className="toggle-label">Période du</span>
+              <input type="date" aria-label="Période : date de début" value={periodFrom} max={periodTo || undefined} onChange={(e) => setPeriodFrom(e.target.value)} />
+              <span className="toggle-label">au</span>
+              <input type="date" aria-label="Période : date de fin" value={periodTo} min={periodFrom || undefined} onChange={(e) => setPeriodTo(e.target.value)} />
+            </label>
             <label
               className="stream-toggle"
-              title="Activer le streaming SSE événementiel pour voir la réponse mot par mot"
+              title="La réponse est calculée en une fois par le serveur, puis affichée par fragments : ce n'est pas une génération en direct."
             >
               <input
                 type="checkbox"
@@ -2006,7 +1420,7 @@ function CopilotModule({
                   } catch {}
                 }}
               />
-              <span className="toggle-label">Streaming SSE</span>
+              <span className="toggle-label">Affichage progressif</span>
             </label>
             <div className="segmented mini">
               <button
@@ -2024,6 +1438,15 @@ function CopilotModule({
             </div>
           </div>
         </div>
+        {error && mode === "chat" && (
+          <div className="warning-box" role="alert">
+            <Icon name="warning" size={17} />
+            <div>
+              <strong>Action non effectuée</strong>
+              <span>{error}</span>
+            </div>
+          </div>
+        )}
         {mode === "access" ? (
           <AccessState />
         ) : (
@@ -2133,7 +1556,7 @@ function CopilotModule({
                                 <span>
                                   {turn.metadata?.asOf
                                     ? `Données arrêtées au ${turn.metadata.asOf}`
-                                    : "Réponse fondée sur les données ERP autorisées"}
+                                    : "Réponse calculée par des règles sur les données autorisées"}
                                 </span>
                                 <button
                                   type="button"
@@ -2162,7 +1585,7 @@ function CopilotModule({
                     <div className="answer-card">
                       <div className="streaming-status-bar">
                         <span className="streaming-indicator" />
-                        <small>{streamingStatus || "Analyse en cours…"}</small>
+                        <small>{streamingStatus || "Calcul en cours…"}</small>
                         <button
                           type="button"
                           className="btn-stop"
@@ -2191,25 +1614,17 @@ function CopilotModule({
                         <span />
                         <span />
                       </div>
-                      <small>Analyse des écritures de ventes et des coûts…</small>
+                      <small>Calcul en cours…</small>
                     </div>
                   </div>
                 )}
 
                 <div className="followups">
                   <span>Approfondir</span>
+                  {/* Only questions the router answers (src/copilotPrompts.ts). */}
                   {((lastTurn?.followups && lastTurn.followups.length > 0)
                     ? lastTurn.followups
-                    : lastRestricted
-                    ? [
-                        "Quelles données puis-je consulter ?",
-                        "Afficher mes droits d’accès",
-                      ]
-                    : [
-                        "Afficher les factures concernées",
-                        "Comparer les agences",
-                        "Comment améliorer la marge ?",
-                      ]
+                    : DEFAULT_FOLLOW_UPS.map((prompt) => prompt.question)
                   ).map((q) => (
                     <button onClick={() => ask(q)} key={q}>
                       {q}
@@ -2223,7 +1638,7 @@ function CopilotModule({
             <div className="composer-wrap">
               <div className="composer">
                 <textarea
-                  aria-label="Question pour AI Copilot"
+                  aria-label="Question pour l'assistant à règles"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -2232,7 +1647,7 @@ function CopilotModule({
                       ask(input)
                     }
                   }}
-                  placeholder="Posez une question sur vos ventes, marges, stocks ou créances…"
+                  placeholder="Question en français sur le chiffre d'affaires, la marge, les créances ou le stock…"
                   disabled={loading}
                 />
                 <button
@@ -2246,7 +1661,7 @@ function CopilotModule({
               </div>
               <div className="composer-foot">
                 <span>
-                  <Icon name="spark" size={13} /> Réponse fondée sur vos données ERP
+                  <Icon name="spark" size={13} /> Assistant à règles : réponses calculées, sans modèle génératif pour les chiffres
                 </span>
                 <span>Entrée pour envoyer · Maj+Entrée pour une ligne</span>
               </div>
@@ -2259,88 +1674,41 @@ function CopilotModule({
 }
 
 function CopilotEmpty({ ask }: { ask: (q: string) => void }) {
-  const [langTab, setLangTab] = useState<"fr" | "tn" | "ar">("fr")
-
-  const frPrompts = [
-    { text: "Quelle est la marge brute ?", icon: "chart" as IconName },
-    { text: "Pourquoi notre marge a-t-elle baissé en février ?", icon: "sales" as IconName },
-    { text: "Quels clients présentent un risque de paiement ?", icon: "finance" as IconName },
-    { text: "Quels articles sont dormants depuis plus de 180 jours ?", icon: "stock" as IconName },
-  ]
-
-  const tnPrompts = [
-    { text: "chnowa a7sen produit tbé3 fi Tunis ?", icon: "sales" as IconName },
-    { text: "3tini créances mta3 Société Commerciale du Sud", icon: "finance" as IconName },
-    { text: "chkoun akber fournisseur 3andna fi 2025 ?", icon: "cart" as IconName },
-    { text: "a3tini les articles eli ma tba3ouch men 6 chhour", icon: "stock" as IconName },
-  ]
-
-  const arPrompts = [
-    { text: "أعطيني ملخص المبيعات حسب الوكالة", icon: "grid" as IconName },
-    { text: "ما هي المنتجات الأكثر بطئاً في الحركة؟", icon: "stock" as IconName },
-    { text: "كم بلغ رقم المعاملات الإجمالي؟", icon: "chart" as IconName },
-    { text: "من هم العملاء الأكثر تأخراً في السداد؟", icon: "finance" as IconName },
-  ]
-
-  const activeList = langTab === "fr" ? frPrompts : langTab === "tn" ? tnPrompts : arPrompts
-
+  const icons: IconName[] = ["chart", "finance", "stock", "grid"]
   return (
     <div className="copilot-empty">
       <div className="copilot-mark">
         <Icon name="spark" size={26} />
       </div>
-      <h1>Que souhaitez-vous analyser ?</h1>
+      <h1>Assistant à règles (réponses déterministes)</h1>
       <p>
-        Je peux explorer les ventes, achats, marges, stocks et créances
-        accessibles dans votre ERP.
+        Il reconnaît un nombre limité de questions en français sur le chiffre
+        d’affaires, la marge, les créances et le stock, et calcule la réponse
+        sur les données de votre périmètre. Il n’explique pas les causes, ne
+        prévoit rien et n’interprète pas les périodes écrites en toutes lettres.
       </p>
 
-      <div className="copilot-lang-tabs" role="tablist" aria-label="Langue des suggestions">
-        <button
-          role="tab"
-          aria-selected={langTab === "fr"}
-          className={langTab === "fr" ? "active" : ""}
-          onClick={() => setLangTab("fr")}
-        >
-          Français
-        </button>
-        <button
-          role="tab"
-          aria-selected={langTab === "tn"}
-          className={langTab === "tn" ? "active" : ""}
-          onClick={() => setLangTab("tn")}
-        >
-          Tunisien (Derja)
-        </button>
-        <button
-          role="tab"
-          aria-selected={langTab === "ar"}
-          className={langTab === "ar" ? "active" : ""}
-          onClick={() => setLangTab("ar")}
-        >
-          العربية
-        </button>
-      </div>
-
       <div className="prompt-grid">
-        {activeList.map((p, i) => (
-          <button key={p.text} onClick={() => ask(p.text)}>
+        {SUGGESTED_PROMPTS.map((prompt, i) => (
+          <button key={prompt.question} onClick={() => ask(prompt.question)}>
             <span className={`prompt-icon p${i + 1}`}>
-              <Icon name={p.icon} size={18} />
+              <Icon name={icons[i % icons.length]} size={18} />
             </span>
-            <span>{p.text}</span>
+            <span>{prompt.question}</span>
             <Icon name="arrow" size={15} />
           </button>
         ))}
       </div>
       <div className="sample-label">
-        Questions suggérées en Français, Derja et Arabe · Données de démonstration
+        Questions prises en charge · le derja et l’arabe ne sont pas pris en charge
       </div>
     </div>
   )
 }
 
 function AccessState() {
+  const { data } = useSession()
+  const agencies = !data ? "—" : data.agencies.includes("*") ? "Toutes les agences" : data.agencies.join(", ") || "Aucune agence"
   return (
     <div className="access-page">
       <div className="access-head">
@@ -2350,49 +1718,38 @@ function AccessState() {
         <div>
           <h1>Accès aux données & confidentialité</h1>
           <p>
-            Copilot applique les autorisations de votre profil ERP à chaque
-            réponse.
+            Le serveur applique votre rôle et votre périmètre d’agences à
+            chaque réponse ; cette page n’accorde aucun droit.
           </p>
         </div>
       </div>
       <section className="panel permissions">
         <div className="panel-head">
           <div>
-            <h2>Vos périmètres autorisés</h2>
-            <p>Profil : Administratrice commerciale</p>
+            <h2>Votre session</h2>
+            <p>Profil : {data ? `${displayName(data.name)} — ${roleLabels[data.role]}` : "chargement…"}</p>
           </div>
-          <Badge tone="success">Profil actif</Badge>
         </div>
         <div className="permission-grid">
           <div>
             <Icon name="check" />
             <span>
-              <strong>Ventes & clients</strong>
-              <small>Toutes les agences</small>
+              <strong>Périmètre d’agences</strong>
+              <small>{agencies}</small>
             </span>
-            <Badge tone="success">Autorisé</Badge>
           </div>
           <div>
-            <Icon name="check" />
+            <Icon name="info" />
             <span>
-              <strong>Achats & fournisseurs</strong>
-              <small>Toutes les agences</small>
+              <strong>Source des réponses</strong>
+              <small>{data?.dataSource.label ?? "—"}</small>
             </span>
-            <Badge tone="success">Autorisé</Badge>
-          </div>
-          <div>
-            <Icon name="check" />
-            <span>
-              <strong>Stocks & articles</strong>
-              <small>Toutes les agences</small>
-            </span>
-            <Badge tone="success">Autorisé</Badge>
           </div>
           <div className="denied">
             <Icon name="lock" />
             <span>
               <strong>Paie & salaires</strong>
-              <small>Données confidentielles</small>
+              <small>Toujours refusé par l’assistant</small>
             </span>
             <Badge tone="danger">Restreint</Badge>
           </div>
@@ -2401,12 +1758,12 @@ function AccessState() {
       <div className="privacy-note">
         <Icon name="lock" />
         <div>
-          <strong>
-            Vos données restent dans l’environnement de démonstration
-          </strong>
+          <strong>Traitement des questions</strong>
           <p>
-            Cette interface simule les contrôles d’accès. Aucune donnée réelle
-            n’est transmise à un service externe.
+            Les chiffres sont calculés par le serveur à partir de règles. Si un
+            modèle de langage est configuré sur le serveur, la question et les
+            derniers messages de la conversation lui sont transmis pour choisir
+            un calcul de lecture ; il n’écrit aucun chiffre.
           </p>
         </div>
       </div>
@@ -2771,7 +2128,8 @@ function ErpModal({
   const [date, setDate] = useState("")
   const [dueDays, setDueDays] = useState("30")
   const [lines, setLines] = useState<LineDraft[]>([{ ...emptyLine }])
-  const [received, setReceived] = useState(true)
+  // "Goods already received" posts a supplier invoice and a stock receipt: never ticked by default.
+  const [received, setReceived] = useState(false)
   const [invoiceNumber, setInvoiceNumber] = useState("")
   const [moveType, setMoveType] = useState<"receipt" | "adjustment">("receipt")
   const [reorderPoint, setReorderPoint] = useState("")
@@ -3210,7 +2568,7 @@ function SettingsPage() {
                 </div>
                 {r && (
                   <Badge tone={r.verified ? "success" : "warning"}>
-                    {r.verified ? "Validées par l’expert-comptable" : "Non vérifiées"}
+                    {r.verified ? "Vérifiées par une seconde personne" : "Non vérifiées"}
                   </Badge>
                 )}
               </div>
@@ -3308,6 +2666,14 @@ export default function App() {
   const [managementTab, setManagementTab] = useState<string>("")
   const [session, setSession] = useState<ApiState<Session>>({})
   const [copilotInitialPrompt, setCopilotInitialPrompt] = useState<string>("")
+  // Incremented when the development identity changes: the session is read again and the
+  // screens are remounted so nothing loaded under the previous identity stays displayed.
+  const [identityVersion, setIdentityVersion] = useState(0)
+  const handleIdentityChange = useCallback((identity: string) => {
+    devIdentity.set(identity)
+    setSession({})
+    setIdentityVersion((version) => version + 1)
+  }, [])
 
   const handleNavigate = useCallback(
     (targetModule: string, options?: { search?: string; tab?: string }) => {
@@ -3332,7 +2698,7 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [identityVersion])
   const content = useMemo(() => {
     if (
       module === "sales" ||
@@ -3347,12 +2713,20 @@ export default function App() {
           initialTab={managementTab}
         />
       )
-    if (module === "ocr") return <SmartOcrModule onNavigate={handleNavigate} />
+    if (module === "ocr")
+      return (
+        <SmartOcrModule
+          onNavigate={handleNavigate}
+          userId={session.data?.id}
+          userAgencies={session.data?.agencies}
+        />
+      )
     if (module === "bi")
       return (
         <Bi360Module
           onNavigateCopilot={handleNavigateCopilot}
           userAgencies={session.data?.agencies}
+          role={session.data?.role}
         />
       )
     if (module === "copilot")
@@ -3364,14 +2738,14 @@ export default function App() {
       )
     if (module === "settings") return <SettingsPage />
     return <Dashboard navigate={(mod) => handleNavigate(mod)} />
-  }, [module, managementSearch, managementTab, handleNavigate, handleNavigateCopilot, copilotInitialPrompt, session.data?.agencies])
+  }, [module, managementSearch, managementTab, handleNavigate, handleNavigateCopilot, copilotInitialPrompt, session.data?.agencies, session.data?.id, session.data?.role])
   return (
     <SessionContext.Provider value={session}>
       <div className="app-shell">
         <Sidebar active={module} navigate={(mod) => handleNavigate(mod)} />
         <main className="main">
-          <Topbar module={module} />
-          {content}
+          <Topbar module={module} onIdentityChange={handleIdentityChange} />
+          <Fragment key={identityVersion}>{content}</Fragment>
         </main>
       </div>
     </SessionContext.Provider>

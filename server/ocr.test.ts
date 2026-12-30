@@ -210,4 +210,28 @@ describe("local invoice field extraction", () => {
     })
     expect(result.missingFields).toEqual([])
   })
+
+  it("leaves the VAT rate unread when the invoice legend does not give the rate of a VAT code", () => {
+    const document: OcrDocument = {
+      provider: "local", engine: "pdf-text-layer", languages: ["fra"], warnings: [], durationMs: 1,
+      pages: [{
+        page: 1, width: 595, height: 842, unit: "pt", source: "native_text", granularity: "text_run", rotationApplied: 0, meanConfidence: null,
+        lines: [
+          line("Description Référence Prix unitaire H.T. Prix remisé H.T. Quantité Code T.V.A. Total H.T. (EUR)"),
+          line("1 SAC 10 POCH PLAN PERF S/RABAT 98067292 14,07 12,67 1,00 A 12,67"),
+          line("1 CLAS A LEVIER A4 EXA D8 GRIS 98025976 3,41 3,07 4,00 B 12,27"),
+          line("Taux T.V.A. Montant T.V.A. Total H.T. Total T.T.C."),
+          line("A 20.00 % 2,53 12,67 15,20"),
+        ],
+      }],
+    }
+    const result = extractInvoiceFields(document)
+    const lines = result.fields.lines as Array<Record<string, unknown>>
+    // Code A is in the legend; code B is not: no rate and no VAT amount are assumed for it.
+    expect(lines[0]).toMatchObject({ vatCode: "A", vatRate: "20.00", lineVat: "2.53" })
+    expect(lines[1]).toMatchObject({ vatCode: "B", lineHt: "12.27" })
+    expect(lines[1]).not.toHaveProperty("vatRate")
+    expect(lines[1]).not.toHaveProperty("lineVat")
+    expect(result.missingFields).toContain("lines.1.vatRate")
+  })
 })

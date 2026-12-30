@@ -67,6 +67,9 @@ h1, h2, h3, p { margin: 0; }
 .top-actions { display: flex; align-items: center; gap: 9px; }
 .demo-pill { height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid #d8e6fa; background: #f4f8fe; color: #4e6892; border-radius: 20px; font-size: 9.5px; }
 .demo-pill span { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); }
+/* Development-only identity switch (never rendered in a production build). */
+.dev-identity { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px dashed #c9b27a; background: #fffaf0; color: #7a5b12; border-radius: 20px; font-size: 9.5px; }
+.dev-identity select { border: none; background: transparent; font: inherit; color: inherit; }
 .icon-btn { width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--line); color: var(--muted); background: white; display: grid; place-items: center; position: relative; }
 .icon-btn:hover { border-color: var(--blue); color: var(--blue); }
 .notification > span { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--red); top: 7px; right: 7px; border: 1px solid white; }
@@ -329,6 +332,7 @@ td small { color: var(--muted-2); font-size: 8px; margin-top: 3px; }
 
 .stream-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
 .stream-toggle input { accent-color: var(--blue); cursor: pointer; }
+.stream-toggle input[type="date"] { font-size: 9px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; color: inherit; background: transparent; }
 .stream-toggle .toggle-label { font-size: 9px; font-weight: 600; color: #4e596b; }
 
 .conversation { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -457,12 +461,14 @@ td small { color: var(--muted-2); font-size: 8px; margin-top: 3px; }
   .stats-grid.five .stat-icon { display: none; }
   .stats-grid.five .stat-value { font-size: 14px; }
   .demo-pill { display: none; }
+  .dev-identity { display: none; }
 }
 
 @media (max-width: 900px) {
   .copilot-shell { grid-template-columns: 1fr; }
   .chat-history { display: none; }
   .chat-top { height: auto; min-height: 60px; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+  .chat-top-actions, .stream-toggle { flex-wrap: wrap; }
   .copilot-empty { width: min(100% - 28px, 690px); padding-bottom: 110px; }
   .prompt-grid { grid-template-columns: 1fr; }
   .messages { width: calc(100% - 28px); }

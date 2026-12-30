@@ -312,15 +312,19 @@ export function extractInvoiceFields(document: import("./ocr/types.js").OcrDocum
   }
 
   let lineIndex = 0
+  // Line fields that were seen but could not be read (e.g. "lines.2.vatRate").
+  const unreadLineFields: string[] = []
   const lines: Array<{
     supplierReference?: string
     description: string
     quantity: string
     unitPrice: string
     discountPct?: string
-    vatRate: string
+    /** Absent when the invoice gives a VAT code whose rate is not printed in its legend. */
+    vatRate?: string
+    vatCode?: string
     lineHt: string
-    lineVat: string
+    lineVat?: string
   }> = observed.flatMap(entry => {
     const match = /^(\S+)\s+(.+?)\s+(\d+(?:[.,]\d+)?)\s+(\d+[.,]\d{3})\s+(?:(\d+(?:[.,]\d+)?)\s*%\s+)?(\d+(?:[.,]\d+)?)\s*%\s+(\d+[.,]\d{3})$/.exec(entry.line.text)
     if (!match) return []
@@ -388,16 +392,18 @@ export function extractInvoiceFields(document: import("./ocr/types.js").OcrDocum
       const quantity = decimal(match[5])
       const vatCode = match[6].toUpperCase()
       const lineHt = decimal(match[7])
-      const vatRate = vatRatesByCode[vatCode] ?? "20.00"
-      const lineVat = dec(lineHt).percent(dec(vatRate)).round(2, "half_up").toString()
+      // A code without a rate in the invoice's own VAT legend stays unread: no rate is assumed,
+      // no VAT is computed, and the missing field blocks approval until a person reads it.
+      const vatRate: string | undefined = vatRatesByCode[vatCode]
+      if (vatRate === undefined) unreadLineFields.push(`lines.${lineIndex}.vatRate`)
       lines.push({
         supplierReference: ref,
         description: desc,
         quantity,
         unitPrice,
-        vatRate,
+        vatCode,
+        ...(vatRate === undefined ? {} : { vatRate, lineVat: dec(lineHt).percent(dec(vatRate)).round(2, "half_up").toString() }),
         lineHt,
-        lineVat,
       })
       sources[`lines.${lineIndex++}`] = { page: entry.page, bbox: entry.line.bbox }
     }
@@ -405,5 +411,5 @@ export function extractInvoiceFields(document: import("./ocr/types.js").OcrDocum
   if (lines.length) fields.lines = lines
 
   const required = ["supplier", "invoiceNumber", "invoiceDate", "currency", "lines", "totals"]
-  return { fields, sources, missingFields: required.filter(key => !(key in fields)) }
+  return { fields, sources, missingFields: [...required.filter(key => !(key in fields)), ...unreadLineFields] }
 }

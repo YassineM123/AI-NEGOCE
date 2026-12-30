@@ -62,7 +62,7 @@ export function toolGetSalesSummary(input: SalesSummaryInput, ctx: ToolContext):
   return {
     tool: "get_sales_summary",
     status: "ok",
-    summary: `Chiffre d'affaires HT : ${tnd(toM(ov.revenue))} TND ; Marge brute : ${tnd(toM(ov.grossMargin))} TND (${ov.grossMarginPercent !== null ? ov.grossMarginPercent.toFixed(1) : "0.0"} %) sur ${invoiceIds.length} facture(s).`,
+    summary: `Chiffre d'affaires HT : ${tnd(toM(ov.revenue))} TND ; Marge brute : ${tnd(toM(ov.grossMargin))} TND (${ov.grossMarginPercent !== null ? `${ov.grossMarginPercent.toFixed(1)} %` : "taux N/D : coût inconnu"}) sur ${invoiceIds.length} facture(s).`,
     data: {
       revenue: ov.revenue,
       cost: ov.cost,
@@ -139,44 +139,47 @@ export function toolGetMarginAnalysis(input: MarginAnalysisInput, ctx: ToolConte
   const ds = ctx.dataset ?? defaultDataset()
   const rows = filteredSales({ agencies: activeScope, from: input.from, to: input.to }, ds)
 
-  // Group by product category / family
-  const families = new Map<string, { revenue: number; cost: number; records: string[] }>()
+  // Group by product category / family. A line without a known cost is excluded from the
+  // margin (never read as a zero cost), exactly as in the deterministic router (services.ts).
+  const families = new Map<string, { revenue: number; costedRevenue: number; cost: number; missingCost: number; records: string[] }>()
   for (const r of rows) {
-    const f = r.family ?? "Autre"
-    const current = families.get(f) ?? { revenue: 0, cost: 0, records: [] }
+    const f = r.family ?? "Famille non renseignée"
+    const current = families.get(f) ?? { revenue: 0, costedRevenue: 0, cost: 0, missingCost: 0, records: [] }
     current.revenue += toM(r.revenue)
     if (r.cost !== null && r.cost !== undefined) {
       current.cost += toM(r.cost)
-    }
+      current.costedRevenue += toM(r.revenue)
+    } else current.missingCost++
     current.records.push(r.invoiceId)
     families.set(f, current)
   }
 
   const table = [...families.entries()]
     .map(([family, stats]) => {
-      const margin = stats.revenue - stats.cost
-      const marginPct = stats.revenue > 0 ? (margin / stats.revenue) * 100 : 0
+      const margin = stats.costedRevenue - stats.cost
       return {
         category: family,
         revenue: fromM(stats.revenue),
         cost: fromM(stats.cost),
         margin: fromM(margin),
-        marginPercent: Number(marginPct.toFixed(1)),
+        marginPercent: stats.costedRevenue > 0 ? Number(((margin / stats.costedRevenue) * 100).toFixed(1)) : null,
+        linesWithoutCost: stats.missingCost,
         recordsCount: new Set(stats.records).size,
       }
     })
     .sort((a, b) => b.revenue - a.revenue)
 
   const invoiceIds = [...new Set(rows.map((r) => r.invoiceId))]
+  const missingCost = table.reduce((n, family) => n + family.linesWithoutCost, 0)
 
   return {
     tool: "get_margin_analysis",
     status: "ok",
-    summary: `Analyse de marge décomposée sur ${table.length} famille(s) de produits pour un total de ${invoiceIds.length} facture(s).`,
-    data: { families: table },
+    summary: `Marge décomposée sur ${table.length} famille(s) de produits pour ${invoiceIds.length} facture(s)${missingCost ? ` ; ${missingCost} ligne(s) sans coût exclue(s) de la marge` : ""}.`,
+    data: { families: table, linesWithoutCost: missingCost },
     table,
     sources: invoiceIds,
-    explanation: "Chaque famille présente le CA HT, le coût de revient, la marge dégagée en DT et le taux de marge en pourcentage.",
+    explanation: "Chaque famille présente le CA HT, le coût de revient connu, la marge en DT et le taux de marge calculé sur les lignes dont le coût est connu.",
   }
 }
 
@@ -275,31 +278,31 @@ export function toolGetSupplierPurchases(input: SupplierPurchasesInput, ctx: Too
   if (ctx.erpDb) {
     const inScope = ctx.erpDb.scopeFilter(activeScope)
     const limit = input.limit ?? 20
-    let sql = `
-      SELECT f.id, f.supplier_invoice_number AS number, f.invoice_date AS date,
-             p.name AS supplier, a.name AS agency, f.total_ht AS totalHt,
-             f.total_ttc AS totalTtc, f.status
+    const from = `
       FROM supplier_invoices f
       JOIN suppliers p ON p.id = f.supplier_id
       JOIN agencies a ON a.id = f.agency_id
-      WHERE ${inScope("f.agency_id")}
     `
+    let where = `WHERE ${inScope("f.agency_id")}`
     const params: (string | number)[] = []
     if (input.from) {
-      sql += " AND f.invoice_date >= ?"
+      where += " AND f.invoice_date >= ?"
       params.push(input.from)
     }
     if (input.to) {
-      sql += " AND f.invoice_date <= ?"
+      where += " AND f.invoice_date <= ?"
       params.push(input.to)
     }
     if (input.supplierName) {
-      sql += " AND p.name LIKE ?"
+      where += " AND p.name LIKE ?"
       params.push(`%${input.supplierName}%`)
     }
-    sql += " ORDER BY f.invoice_date DESC LIMIT ?"
-    params.push(limit)
 
+    // The count and the total cover every matching invoice; only the listing is limited.
+    const totals = ctx.erpDb.one<{ count: number; totalHt: number | null }>(
+      `SELECT count(*) AS count, sum(f.total_ht) AS totalHt ${from} ${where}`,
+      ...params,
+    )
     const rows = ctx.erpDb.all<{
       id: string
       number: string
@@ -309,22 +312,31 @@ export function toolGetSupplierPurchases(input: SupplierPurchasesInput, ctx: Too
       totalHt: number
       totalTtc: number
       status: string
-    }>(sql, ...params)
+    }>(
+      `SELECT f.id, f.supplier_invoice_number AS number, f.invoice_date AS date,
+              p.name AS supplier, a.name AS agency, f.total_ht AS totalHt,
+              f.total_ttc AS totalTtc, f.status
+       ${from} ${where}
+       ORDER BY f.invoice_date DESC, f.id LIMIT ?`,
+      ...params,
+      limit,
+    )
 
-    const totalHt = rows.reduce((acc, r) => acc + (r.totalHt ?? 0), 0)
+    const totalHt = totals.totalHt ?? 0
     const sources = rows.map((r) => r.number || r.id)
 
     return {
       tool: "get_supplier_purchases",
       status: "ok",
-      summary: `Achats fournisseurs trouvés : ${rows.length} facture(s) pour un total HT de ${totalHt.toFixed(3)} TND.`,
+      summary: `Achats fournisseurs : ${totals.count} facture(s) pour un total HT de ${totalHt.toFixed(3)} TND${totals.count > rows.length ? ` ; les ${rows.length} plus récentes sont listées` : ""}.`,
       data: {
         totalHt,
-        count: rows.length,
+        count: totals.count,
+        displayed: rows.length,
       },
       table: rows,
       sources,
-      explanation: "Données issues des factures d'achat fournisseurs enregistrées dans l'ERP.",
+      explanation: "Factures d'achat fournisseurs lues dans le bac à sable ERP de démonstration (SQLite).",
     }
   }
 
@@ -340,7 +352,7 @@ export function toolGetSupplierPurchases(input: SupplierPurchasesInput, ctx: Too
 // 5. Tool: get_slow_moving_inventory
 export const slowMovingInventoryInputSchema = z.object({
   agency: z.string().optional(),
-  daysThreshold: z.number().int().positive().default(90),
+  daysThreshold: z.number().int().positive().default(180),
   limit: z.number().int().positive().default(20),
 })
 export type SlowMovingInventoryInput = z.input<typeof slowMovingInventoryInputSchema>
@@ -357,53 +369,63 @@ export function toolGetSlowMovingInventory(input: SlowMovingInventoryInput, ctx:
     }
   }
 
-  const threshold = input.daysThreshold ?? 90
+  // Same rule as the BI 360 inventory module: no sale for more than 180 days, or never sold.
+  const threshold = input.daysThreshold ?? 180
   const limit = input.limit ?? 20
 
   if (ctx.erpDb) {
     const asOf = ctx.erpDb.asOf()
     const inScope = ctx.erpDb.scopeFilter(activeScope)
-    const sql = `
-      SELECT p.sku, p.name AS product, a.name AS agency,
-             i.current_quantity AS quantity, i.unit_cost AS unitCost,
-             (i.current_quantity * i.unit_cost) AS stockValue,
-             CAST(julianday(?) - julianday(COALESCE(
-               (SELECT max(m.date) FROM stock_movements m WHERE m.product_id = i.product_id AND m.agency_id = i.agency_id AND m.type = 'sale'),
-               '2024-01-01'
-             )) AS INTEGER) AS daysSinceLastSale
-      FROM inventory i
-      JOIN products p ON p.id = i.product_id
-      JOIN agencies a ON a.id = i.agency_id
-      WHERE i.current_quantity > 0 AND ${inScope("i.agency_id")}
-      HAVING daysSinceLastSale >= ?
-      ORDER BY stockValue DESC
-      LIMIT ?
-    `
-    const rows = ctx.erpDb.all<{
+    // A line never sold has no last-sale date: it stays null (no assumed date) and is counted apart.
+    const all = ctx.erpDb.all<{
       sku: string
       product: string
       agency: string
       quantity: number
       unitCost: number
       stockValue: number
-      daysSinceLastSale: number
-    }>(sql, asOf, threshold, limit)
-
-    const totalValue = rows.reduce((sum, r) => sum + r.stockValue, 0)
+      lastSaleDate: string | null
+      daysSinceLastSale: number | null
+    }>(
+      `SELECT sku, product, agency, quantity, unitCost, stockValue, lastSaleDate,
+              CAST(julianday(?) - julianday(lastSaleDate) AS INTEGER) AS daysSinceLastSale
+         FROM (
+           SELECT p.sku, p.name AS product, a.name AS agency,
+                  i.current_quantity AS quantity, i.unit_cost AS unitCost,
+                  (i.current_quantity * i.unit_cost) AS stockValue,
+                  (SELECT max(m.date) FROM stock_movements m
+                    WHERE m.product_id = i.product_id AND m.agency_id = i.agency_id AND m.type = 'sale') AS lastSaleDate
+             FROM inventory i
+             JOIN products p ON p.id = i.product_id
+             JOIN agencies a ON a.id = i.agency_id
+            WHERE i.current_quantity > 0 AND ${inScope("i.agency_id")}
+         )
+        WHERE lastSaleDate IS NULL OR julianday(?) - julianday(lastSaleDate) > ?
+        ORDER BY stockValue DESC, sku, agency`,
+      asOf,
+      asOf,
+      threshold,
+    )
+    const rows = all.slice(0, limit)
+    const neverSold = all.filter((r) => r.lastSaleDate === null).length
+    const totalValue = all.reduce((sum, r) => sum + r.stockValue, 0)
     const sources = rows.map((r) => r.sku)
 
     return {
       tool: "get_slow_moving_inventory",
       status: "ok",
-      summary: `${rows.length} article(s) en stock dormant (> ${threshold} jours sans vente), représentant ${totalValue.toFixed(3)} TND de valeur immobilisée.`,
+      summary: `${all.length} ligne(s) de stock sans vente depuis plus de ${threshold} jours au ${asOf}${neverSold ? ` (dont ${neverSold} sans aucune vente enregistrée)` : ""}, soit ${totalValue.toFixed(3)} TND au coût unitaire${all.length > rows.length ? ` ; les ${rows.length} premières par valeur sont listées` : ""}.`,
       data: {
-        itemCount: rows.length,
+        itemCount: all.length,
+        neverSoldCount: neverSold,
+        displayed: rows.length,
         immobilizedValue: totalValue,
         thresholdDays: threshold,
+        asOf,
       },
       table: rows,
       sources,
-      explanation: `Stock dormant : articles ayant un stock positif et dont la dernière sortie pour vente remonte à plus de ${threshold} jours par rapport à la date de référence (${asOf}).`,
+      explanation: `Stock dormant : lignes de stock positives dont la dernière sortie pour vente remonte à plus de ${threshold} jours avant la date d'arrêté (${asOf}), ou sans aucune vente enregistrée.`,
     }
   }
 
@@ -489,32 +511,35 @@ export function toolCompareBranches(input: CompareBranchesInput, ctx: ToolContex
   const rows = filteredSales({ agencies: ctx.scope, from: input.from, to: input.to }, ds)
   const metric = input.metric ?? "revenue"
 
-  const agenciesMap = new Map<string, { revenue: number; cost: number; docs: Set<string> }>()
+  // Lines without a known cost are excluded from the margin, never read as a zero cost.
+  const agenciesMap = new Map<string, { revenue: number; costedRevenue: number; cost: number; docs: Set<string> }>()
   for (const r of rows) {
-    const cur = agenciesMap.get(r.agency) ?? { revenue: 0, cost: 0, docs: new Set() }
+    const cur = agenciesMap.get(r.agency) ?? { revenue: 0, costedRevenue: 0, cost: 0, docs: new Set() }
     cur.revenue += toM(r.revenue)
-    if (r.cost !== null && r.cost !== undefined) cur.cost += toM(r.cost)
+    if (r.cost !== null && r.cost !== undefined) {
+      cur.cost += toM(r.cost)
+      cur.costedRevenue += toM(r.revenue)
+    }
     cur.docs.add(r.invoiceId)
     agenciesMap.set(r.agency, cur)
   }
 
   const table = [...agenciesMap.entries()]
     .map(([agency, stats]) => {
-      const margin = stats.revenue - stats.cost
-      const marginPct = stats.revenue > 0 ? (margin / stats.revenue) * 100 : 0
+      const margin = stats.costedRevenue - stats.cost
       return {
         agency,
         revenue: fromM(stats.revenue),
         cost: fromM(stats.cost),
         margin: fromM(margin),
-        marginPercent: Number(marginPct.toFixed(1)),
+        marginPercent: stats.costedRevenue > 0 ? Number(((margin / stats.costedRevenue) * 100).toFixed(1)) : null,
         documentsCount: stats.docs.size,
       }
     })
     .sort((a, b) => (input.metric === "margin" ? b.margin - a.margin : b.revenue - a.revenue))
 
   const lines = table.map(
-    (r, i) => `${i + 1}. ${r.agency} — CA ${r.revenue.toFixed(3)} TND, marge ${r.margin.toFixed(3)} TND (${r.marginPercent} %)`,
+    (r, i) => `${i + 1}. ${r.agency} — CA ${r.revenue.toFixed(3)} TND, marge ${r.margin.toFixed(3)} TND${r.marginPercent === null ? "" : ` (${r.marginPercent} %)`}`,
   )
   const sources = [...new Set(rows.map((r) => r.invoiceId))]
 

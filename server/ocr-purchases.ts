@@ -57,7 +57,11 @@ export function importPurchase(db: ErpDatabase, scope: AgencyScope, org: string,
     const totals = invoice.totals!
     const amounts = [totals?.ht, totals?.vat, totals?.ttc].map(Number)
     if (amounts.some(v => !Number.isFinite(v))) throw new ErpError("Totaux incomplets")
-    // This schema has no stamp column: preserve TTC, without inventing a VAT line.
+    // Stamp duty read on the invoice. supplier_invoices has no stamp column: the amount stays
+    // inside the stored TTC (no VAT line is invented for it) and is returned in the import
+    // result, which the route writes to the audit trail, so it is never dropped silently.
+    const stampRead = totals.stamp === undefined || totals.stamp === null || totals.stamp === "" ? undefined : Number(totals.stamp)
+    if (stampRead !== undefined && (!Number.isFinite(stampRead) || stampRead < 0)) throw new ErpError("Timbre fiscal illisible")
     db.run(`INSERT INTO supplier_invoices (id, supplier_invoice_number, supplier_id, purchase_order_id, agency_id, invoice_date, due_date, currency, total_ht, total_vat, total_ttc, status) VALUES (?, ?, ?, NULL, ?, ?, ?, 'TND', ?, ?, ?, 'posted')`, id, invoice.invoiceNumber, supplierId, agencyKey, invoice.invoiceDate, shiftDays(invoice.invoiceDate, supplier.payment_terms_days ?? 0), ...amounts)
     invoice.lines.forEach((line, i) => {
       const [quantity, price, rate, ht, vat] = [line.quantity, line.unitPrice, line.vatRate, line.lineHt, line.lineVat].map(Number)
@@ -79,6 +83,9 @@ export function importPurchase(db: ErpDatabase, scope: AgencyScope, org: string,
       invoiceNumber: invoice.invoiceNumber,
       supplierName: supplier.name,
       totalTtc: amounts[2],
+      ...(stampRead
+        ? { stampDuty: stampRead, stampDutyStorage: "Inclus dans le TTC enregistré ; la table des factures fournisseurs du bac à sable n'a pas de colonne timbre." }
+        : {}),
     }
   })
 }

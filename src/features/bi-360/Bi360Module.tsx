@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react"
-import { api } from "../../api"
+import { api, ApiError } from "../../api"
+import { BI_EXPORT_MODULES, biTabAllowed } from "../../apiErrors"
+import { BI_TAB_QUESTIONS } from "../../copilotPrompts"
 import type {
   BiUniversalFilters,
   BiUniversalPeriod,
@@ -29,7 +31,23 @@ import "./bi-360.css"
 interface Bi360ModuleProps {
   onNavigateCopilot?: (prompt: string) => void
   userAgencies?: string[]
+  /** Session role: tabs the role cannot read are not offered (the server still decides). */
+  role?: string
 }
+
+const TAB_LABELS: Record<string, string> = {
+  cockpit: "Cockpit Direction",
+  sales: "Ventes & Clients",
+  profitability: "Rentabilité & Marges",
+  purchases: "Achats & Fournisseurs",
+  inventory: "Stocks & Appro",
+  finance: "Finances & Créances",
+  diagnostics: "Diagnostics Causes",
+  alerts: "Centre d'Alertes",
+  forecasting: "Prévisions & Simulations",
+}
+const EXPORT_UNAVAILABLE = "Export non disponible pour cet onglet"
+const ENTITY_LABELS = { agency: "Agence", customer: "Client", product: "Article", category: "Famille", supplier: "Fournisseur" } as const
 
 type BiTab =
   | "cockpit"
@@ -42,8 +60,10 @@ type BiTab =
   | "alerts"
   | "forecasting"
 
-export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, userAgencies = [] }) => {
+export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, userAgencies = [], role }) => {
   const [activeTab, setActiveTab] = useState<BiTab>("cockpit")
+  const exportable = BI_EXPORT_MODULES.includes(activeTab)
+  const assistantQuestion = BI_TAB_QUESTIONS[activeTab]
 
   // Universal Filter State
   const [period, setPeriod] = useState<BiUniversalPeriod>("year")
@@ -135,7 +155,13 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
       }
     } catch (err: unknown) {
       console.error("Erreur chargement BI 360 :", err)
-      setError(err instanceof Error ? err.message : "Erreur de chargement des données BI")
+      setError(
+        err instanceof ApiError && err.status === 403 && err.code === "FORBIDDEN"
+          ? `Accès refusé : votre rôle ne donne pas accès à l'onglet « ${TAB_LABELS[activeTab]} ». Aucune donnée de cet onglet n'est affichée.`
+          : err instanceof Error
+            ? err.message
+            : "Erreur de chargement des données BI",
+      )
     } finally {
       setLoading(false)
     }
@@ -144,6 +170,17 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
   useEffect(() => {
     loadActiveTabData()
   }, [loadActiveTabData])
+
+  // A tab the role cannot read is never left active (e.g. after the session role is known).
+  useEffect(() => {
+    if (!biTabAllowed(role, activeTab)) setActiveTab("cockpit")
+  }, [role, activeTab])
+
+  /** Navigation asked by a view (KPI card, alert): refused for a tab outside the role. */
+  const goToTab = (tab: string) => {
+    if (biTabAllowed(role, tab)) setActiveTab(tab as BiTab)
+    else setError(`Accès refusé : votre rôle ne donne pas accès à l'onglet « ${TAB_LABELS[tab] ?? tab} ».`)
+  }
 
   // Periodic check or initial load for alerts count badge
   useEffect(() => {
@@ -160,15 +197,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
     )
   }
 
-  const handleCopilotAnalyze = (subject: string, context: Record<string, unknown>) => {
-    if (onNavigateCopilot) {
-      const prompt = `Peux-tu analyser en détail ce sujet BI 360 : "${subject}" avec les données suivantes : ${JSON.stringify(
-        context
-      )} et me donner les recommandations d'action concrètes ?`
-      onNavigateCopilot(prompt)
-    }
-  }
-
   const handleResetFilters = () => {
     setPeriod("year")
     setFrom("2026-01-01")
@@ -177,6 +205,8 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
   }
 
   const handleExport = async (format: "csv" | "json") => {
+    // The export route only knows the six data modules.
+    if (!exportable) return
     setExporting(format)
     setError(null)
     try {
@@ -218,7 +248,8 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           <button
             type="button"
             onClick={() => { void handleExport("csv") }}
-            disabled={exporting !== null}
+            disabled={exporting !== null || !exportable}
+            title={exportable ? undefined : EXPORT_UNAVAILABLE}
             className="bi-btn bi-btn-secondary"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -232,7 +263,8 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           <button
             type="button"
             onClick={() => { void handleExport("json") }}
-            disabled={exporting !== null}
+            disabled={exporting !== null || !exportable}
+            title={exportable ? undefined : EXPORT_UNAVAILABLE}
             className="bi-btn bi-btn-secondary"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -242,20 +274,24 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
             {exporting === "json" ? "Export en cours…" : "Export JSON"}
           </button>
 
-          {onNavigateCopilot && (
+          {!exportable && (
+            <span role="note" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+              {EXPORT_UNAVAILABLE}
+            </span>
+          )}
+
+          {/* The assistant only answers a fixed list of questions: the button pre-fills the one
+              that matches this tab, instead of a free-text request it would decline. */}
+          {onNavigateCopilot && assistantQuestion && (
             <button
               className="bi-btn bi-btn-copilot"
-              onClick={() =>
-                handleCopilotAnalyze("Revue globale de performance BI 360", {
-                  activeTab,
-                  filters: currentFilters,
-                })
-              }
+              title={`Pré-remplit la question : « ${assistantQuestion.question} »`}
+              onClick={() => onNavigateCopilot(assistantQuestion.question)}
             >
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z" />
               </svg>
-              Assistant Copilot
+              Assistant à règles
             </button>
           )}
         </div>
@@ -351,28 +387,32 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           Ventes & Clients
         </button>
 
-        <button
-          className={`bi-tab-btn ${activeTab === "profitability" ? "active" : ""}`}
-          onClick={() => setActiveTab("profitability")}
-        >
-          <svg className="bi-tab-icon" viewBox="0 0 24 24">
-            <line x1="12" y1="1" x2="12" y2="23" />
-            <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-          </svg>
-          Rentabilité & Marges
-        </button>
+        {biTabAllowed(role, "profitability") && (
+          <button
+            className={`bi-tab-btn ${activeTab === "profitability" ? "active" : ""}`}
+            onClick={() => setActiveTab("profitability")}
+          >
+            <svg className="bi-tab-icon" viewBox="0 0 24 24">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+            Rentabilité & Marges
+          </button>
+        )}
 
-        <button
-          className={`bi-tab-btn ${activeTab === "purchases" ? "active" : ""}`}
-          onClick={() => setActiveTab("purchases")}
-        >
-          <svg className="bi-tab-icon" viewBox="0 0 24 24">
-            <circle cx="8" cy="21" r="1" />
-            <circle cx="19" cy="21" r="1" />
-            <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
-          </svg>
-          Achats & Fournisseurs
-        </button>
+        {biTabAllowed(role, "purchases") && (
+          <button
+            className={`bi-tab-btn ${activeTab === "purchases" ? "active" : ""}`}
+            onClick={() => setActiveTab("purchases")}
+          >
+            <svg className="bi-tab-icon" viewBox="0 0 24 24">
+              <circle cx="8" cy="21" r="1" />
+              <circle cx="19" cy="21" r="1" />
+              <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+            </svg>
+            Achats & Fournisseurs
+          </button>
+        )}
 
         <button
           className={`bi-tab-btn ${activeTab === "inventory" ? "active" : ""}`}
@@ -386,16 +426,18 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           Stocks & Appro
         </button>
 
-        <button
-          className={`bi-tab-btn ${activeTab === "finance" ? "active" : ""}`}
-          onClick={() => setActiveTab("finance")}
-        >
-          <svg className="bi-tab-icon" viewBox="0 0 24 24">
-            <rect width="20" height="14" x="2" y="5" rx="2" />
-            <line x1="2" x2="22" y1="10" y2="10" />
-          </svg>
-          Finances & Créances
-        </button>
+        {biTabAllowed(role, "finance") && (
+          <button
+            className={`bi-tab-btn ${activeTab === "finance" ? "active" : ""}`}
+            onClick={() => setActiveTab("finance")}
+          >
+            <svg className="bi-tab-icon" viewBox="0 0 24 24">
+              <rect width="20" height="14" x="2" y="5" rx="2" />
+              <line x1="2" x2="22" y1="10" y2="10" />
+            </svg>
+            Finances & Créances
+          </button>
+        )}
 
         <button
           className={`bi-tab-btn ${activeTab === "diagnostics" ? "active" : ""}`}
@@ -459,8 +501,7 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
             setAgency(ag)
             setActiveTab("sales")
           }}
-          onNavigateTab={(t) => setActiveTab(t as BiTab)}
-          onCopilotAnalyze={handleCopilotAnalyze}
+          onNavigateTab={goToTab}
         />
       )}
 
@@ -470,7 +511,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           loading={loading}
           onDrillDownCustomer={(id, name) => setDrillDownTarget({ type: "customer", id, name })}
           onDrillDownProduct={(id, name) => setDrillDownTarget({ type: "product", id, name })}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -479,7 +519,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           data={profitabilityData}
           loading={loading}
           onDrillDownCategory={(id, name) => setDrillDownTarget({ type: "category", id, name })}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -488,7 +527,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           data={purchasesData}
           loading={loading}
           onDrillDownSupplier={(id, name) => setDrillDownTarget({ type: "supplier", id, name })}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -497,7 +535,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           data={inventoryData}
           loading={loading}
           onDrillDownProduct={(id, name) => setDrillDownTarget({ type: "product", id, name })}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -506,7 +543,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           data={financeData}
           loading={loading}
           onDrillDownCustomer={(id, name) => setDrillDownTarget({ type: "customer", id, name })}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -514,7 +550,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
         <DiagnosticsView
           data={diagnosticsData}
           loading={loading}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -523,8 +558,7 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
           alerts={alertsList}
           loading={loading}
           onAcknowledgeAlert={handleAcknowledgeAlert}
-          onNavigateTab={(t) => setActiveTab(t as BiTab)}
-          onCopilotAnalyze={handleCopilotAnalyze}
+          onNavigateTab={goToTab}
         />
       )}
 
@@ -532,7 +566,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
         <ForecastingView
           data={forecastingData}
           loading={loading}
-          onCopilotAnalyze={handleCopilotAnalyze}
         />
       )}
 
@@ -576,8 +609,8 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
             </div>
 
             <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginBottom: "1.2rem" }}>
-              Type d'entité : <strong>{drillDownTarget.type.toUpperCase()}</strong>
-              {drillDownTarget.id ? ` (ID: ${drillDownTarget.id})` : ""}
+              Type d'entité : <strong>{ENTITY_LABELS[drillDownTarget.type]}</strong>
+              {drillDownTarget.id ? ` (identifiant : ${drillDownTarget.id})` : ""}
             </p>
 
             <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
@@ -587,21 +620,6 @@ export const Bi360Module: React.FC<Bi360ModuleProps> = ({ onNavigateCopilot, use
               >
                 Fermer
               </button>
-
-              {onNavigateCopilot && (
-                <button
-                  className="bi-btn bi-btn-copilot"
-                  onClick={() => {
-                    handleCopilotAnalyze(`Analyse approfondie de l'entité ${drillDownTarget.name}`, {
-                      drillDown: drillDownTarget,
-                      currentFilters,
-                    })
-                    setDrillDownTarget(null)
-                  }}
-                >
-                  ✨ Analyser avec Copilot
-                </button>
-              )}
             </div>
           </div>
         </div>

@@ -222,7 +222,9 @@ describe("Copilot Persistence & API", () => {
     expect(tnAhwelRes.status).toBe(200)
     expect(tnAhwelRes.body.status).toBe("ok")
     expect(tnAhwelRes.body.tool).toBe("conversation")
-    expect(tnAhwelRes.body.answer).toContain("Labes el hamdullah")
+    // Derja is not supported: the greeting is the fixed French text that says what the assistant is.
+    expect(tnAhwelRes.body.answer).toContain("assistant à règles (réponses déterministes)")
+    expect(tnAhwelRes.body.answer).not.toContain("Labes")
     expect(tnAhwelRes.body.sources).toEqual([])
   })
 

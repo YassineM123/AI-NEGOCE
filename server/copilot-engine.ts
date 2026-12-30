@@ -3,7 +3,7 @@ import { ErpDatabase } from "./erp-db.js"
 import type { Conversation } from "./store.js"
 import type { Dataset } from "./services.js"
 import { defaultDataset, groundedAnswer } from "./services.js"
-import { createLlmProvider, type LlmMessage, type LlmProvider } from "./llm/index.js"
+import { createLlmProvider, type LlmProvider } from "./llm/index.js"
 import {
   toolGetSalesSummary,
   toolGetMarginAnalysis,
@@ -36,15 +36,63 @@ export type CopilotTurnContext = {
   language?: "fr" | "ar" | "tn"
 }
 
-// Multilingual keywords and intent patterns
+// Keyword patterns for Tunisian Derja (Arabizi and Arabic script). This is keyword spotting,
+// not language understanding: a match only selects one of the French questions the router
+// knows, and the answer always states which question was understood.
 const ARABIC_PATTERNS = {
-  // Tunisian Derja in Arabizi & Arabic script
   sales_tn: /\b(ca|chiffre|vente|ventes|mbi3at|9addech bi3na|9adech bi3na|ch7al bi3na|9addech el ca|9adech el ca|el ca)\b|قد[اإ]ش (بعنا|المبيعات|رقم المعاملات)/i,
   margin_tn: /\b(marge|marj|reb7|faida|chbiha el marge|chbih el marj|tay7a|habtat)\b|علاش (طاحت|هبطت) المارج|شنو سبب هبوط المارج|هامش الربح/i,
   receivables_tn: /\b(doyon|kriyat|impayes|chkon makhallasch|flousna|retard|mou7assala)\b|شكون ما خلصش|الديون|الفلوس اللي عند الكليونات/i,
   suppliers_tn: /\b(fournisseur|fournisseurs|fournissourat|mouzawidin|chrina min 3and chkon|chkon eli chrina min 3andou)\b|المزودين|الفورنيسورات|شكون المزود/i,
-  stock_tn: /\b(stock|sel3a|stok|ra9da|dormant|naghes|rupture|chfama fel stock)\b|السلعة الراقدة|المخزون|شنوة اللي ناقص/i,
+  // Dormant stock and stock below the reorder point are two different questions.
+  dormant_tn: /\b(ra9da|dormant|dormants)\b|الراقدة/i,
+  stock_tn: /\b(stock|sel3a|stok|naghes|rupture|chfama fel stock)\b|المخزون|شنوة اللي ناقص/i,
   best_customer_tn: /\b(a7sen client|top client|chkon yechri akther)\b|أحسن كليون|أكبر حريف/i,
+}
+
+/**
+ * Follow-up questions offered after an answer. Every entry is a question the deterministic
+ * router answers with status "ok" on the analytical dataset alone, with the tool named here
+ * (checked by server/copilot-suggestions.test.ts). Nothing else may be suggested.
+ */
+export const COPILOT_FOLLOWUPS = {
+  revenue: { question: "Quel est le chiffre d'affaires global ?", tool: "kpi_overview" },
+  margin: { question: "Quelle est la marge brute ?", tool: "kpi_overview" },
+  receivables: { question: "Quelles sont les créances clients ?", tool: "receivables" },
+  overdue: { question: "Quels clients ont des paiements en retard ?", tool: "receivables" },
+  lowStock: { question: "Quels produits sont à réapprovisionner ?", tool: "low_stock" },
+  inventoryValue: { question: "Quelle est la valeur du stock ?", tool: "inventory_value" },
+  agencies: { question: "Compare les agences", tool: "agency_comparison" },
+  bestMarginAgency: { question: "Quelle agence a la meilleure marge ?", tool: "agency_comparison" },
+  topCustomer: { question: "Quel est le meilleur client ?", tool: "top_customers" },
+} as const
+const ask = (...keys: (keyof typeof COPILOT_FOLLOWUPS)[]) => keys.map((key) => COPILOT_FOLLOWUPS[key].question)
+const DEFAULT_FOLLOWUPS = ask("revenue", "margin", "receivables", "lowStock")
+const FOLLOWUPS_BY_TOOL: Record<string, string[]> = {
+  kpi_overview: ask("agencies", "topCustomer", "bestMarginAgency"),
+  receivables: ask("overdue", "agencies", "topCustomer"),
+  low_stock: ask("inventoryValue", "revenue", "margin"),
+  inventory_value: ask("lowStock", "revenue", "margin"),
+  agency_comparison: ask("bestMarginAgency", "receivables", "topCustomer"),
+  top_customers: ask("overdue", "agencies", "margin"),
+}
+
+/** States the agencies and the period an answer really covers (same wording as the router). */
+const scopeNote = (agencies: AgencyScope, from?: string, to?: string) =>
+  `Périmètre : ${agencies === "*" ? "toutes les agences" : agencies.join(", ") || "aucune agence"} ; période : ${
+    from || to ? `${from ?? "début"} → ${to ?? "fin"}` : "toutes dates"
+  }.`
+/** Stock and receivable positions are a situation at the as-of date, not a period total. */
+const positionNote = (agencies: AgencyScope) =>
+  `Périmètre : ${agencies === "*" ? "toutes les agences" : agencies.join(", ") || "aucune agence"} ; situation à la date d'arrêté (aucun filtre de période appliqué).`
+/** Period words a user may type. The router does not interpret them: it only says so. */
+const PERIOD_WORDS =
+  /\b(janvier|fevrier|février|mars|avril|mai|juin|juillet|aout|août|septembre|octobre|novembre|decembre|décembre|trimestres?|semestres?|mois (?:dernier|precedent|précédent|en cours)|ce mois|cette annee|cette année|an dernier|annee derniere|année dernière|semaine|hier|aujourd'hui|20\d{2})\b/i
+const periodNotInterpreted = (question: string, from?: string, to?: string) => {
+  const word = from || to ? undefined : question.match(PERIOD_WORDS)?.[0]
+  return word
+    ? ` La période citée dans la question (« ${word} ») n'est pas interprétée : le calcul porte sur toutes les dates. Utilisez les filtres de date.`
+    : ""
 }
 
 // Normalize text for token analysis (handles Arabic, Arabizi, and French)
@@ -83,8 +131,8 @@ export async function processConversationalQuery(
     const userMsgs = conversation.messages.filter((m) => m.role === "user")
     const lastUserMsg = userMsgs.at(-1)?.content ?? ""
 
-    // Check last agencies
-    const knownAgencies = ["Tunis Centre", "Sfax", "Sousse", "Bizerte", "Nabeul"]
+    // Agency named in the previous question, among the agencies of the dataset (no fixed list).
+    const knownAgencies = [...new Set([...dataset.sales, ...dataset.inventory, ...dataset.receivables].map((row) => row.agency))]
     for (const a of knownAgencies) {
       if (lastUserMsg.toLowerCase().includes(a.toLowerCase())) {
         contextTurn.activeAgency = a
@@ -103,7 +151,7 @@ export async function processConversationalQuery(
     }
   }
 
-  // 1.5 Conversational Greetings & Capabilities (ChatGPT-style enterprise assistant)
+  // 1.5 Refusals and greetings. Greetings are fixed texts: no model writes them.
   const HR_REGEX = /\b(salaires?|paie|fiches? de paie|bulletins?|remunerat|personnel|employes?|recrutement|embauche)\b/i
   if (HR_REGEX.test(normQ)) {
     return {
@@ -112,7 +160,7 @@ export async function processConversationalQuery(
       answer: "Cette demande concerne des données RH non autorisées pour votre rôle.",
       sources: [],
       filters: { agencies: scope, from, to },
-      followups: ["Quelles agences puis-je consulter ?", "Afficher mes permissions ERP"],
+      followups: ask("agencies", "revenue"),
     }
   }
 
@@ -120,182 +168,48 @@ export async function processConversationalQuery(
     /^(hi|hello|hey|bonjour|bonsoir|salut|slt|coucou|yo|qui es-tu|qui es tu|tu es qui|que peux-tu faire|que sais-tu faire|aide|help)\b/i.test(normQ) ||
     /\b(comme\s+cv|ca\s+va|ça\s+va|comment\s+vas-tu|kifesh\s+rak|cv\b)/i.test(normQ) ||
     /\b(chnowa\s+ahwelek|chnawa\s+a7welek|ahwelik)\b/i.test(normQ) ||
-    /^(مرحبا|أهلا|اهلين|السلام عليكم|صباح الخير|مساء الخير|من أنت|شكون إنت|عسلامة|أهلين|شنو تنجم تعمل|ساعدني|مساعدة|شنوة أحوالك|شنو أحوالك)\b/i.test(normQ) ||
-    /^(ahla|ahla bik|aslema|3asslema|slm|salam|chkoun enti|chnawa tnejem taamel|chnowa tnejem taamel)\b/i.test(normQ) ||
-    /^(merci|thanks|thank you|يعطيك الصحة|شكرا)\b/i.test(normQ) ||
+    /^(مرحبا|أهلا|اهلين|السلام عليكم|صباح الخير|مساء الخير|من أنت|شكون إنت|عسلامة|أهلين|شنو تنجم تعمل|ساعدني|مساعدة|شنوة أحوالك|شنو أحوالك)/i.test(normQ) ||
+    // Whole message only: "chfama fel stock ?" is a question, not a greeting.
+    /^(ahla|ahla bik|aslema|3asslema|slm|salam|chkoun enti|chbik|chfama|chnawa tnejem taamel|chnowa tnejem taamel|3awani)[\s?!.]*$/i.test(normQ) ||
+    /^(merci|thanks|thank you|يعطيك الصحة|شكرا)/i.test(normQ) ||
+    /^(ok|d'accord|super|parfait)[\s.!]*$/i.test(normQ) ||
     (normQ.length <= 3 && /^(hi|yo|cv|slm)$/i.test(normQ))
 
   if (isGreetingOrSmallTalk) {
-    // 1. How are you / small talk
-    if (/\b(comme\s+cv|ca\s+va|ça\s+va|kifesh\s+rak|cv\b)\b/i.test(normQ)) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer: "Ça va très bien, merci ! Comment puis-je vous aider aujourd'hui ?",
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "Quel est le chiffre d'affaires global ?",
-          "Quelle est la marge brute ?",
-          "Quelles sont les créances clients ?",
-          "Quels produits sont à réapprovisionner ?",
-        ],
-      }
-    }
+    const reply = (answer: string): CopilotAnswer => ({
+      status: "ok",
+      tool: "conversation",
+      answer,
+      sources: [],
+      filters: { agencies: scope, from, to },
+      followups: DEFAULT_FOLLOWUPS,
+    })
+    // What the assistant really is and does, stated the same way in every greeting.
+    const CAPABILITIES =
+      "Je suis **AI-NÉGOCE Copilot**, un assistant à règles (réponses déterministes) : je reconnais un nombre limité de questions en français et je calcule la réponse sur les données autorisées de votre périmètre.\n\n" +
+      "Questions prises en charge :\n" +
+      "- **Chiffre d'affaires et marge brute** : total, par agence, sur la période des filtres de date.\n" +
+      "- **Créances clients** : encours et part échue à la date d'arrêté.\n" +
+      "- **Stock** : valeur du stock et articles sous le seuil de réapprovisionnement.\n" +
+      "- **Clients et agences** : premier client, comparaison des agences.\n\n" +
+      "Je ne calcule ni explication causale (« pourquoi »), ni tendance, ni prévision, et je n'interprète pas les périodes écrites en toutes lettres."
 
-    if (/\b(chnowa\s+ahwelek|chnawa\s+a7welek|ahwelik)\b/i.test(normQ) || /شنو(ا)? أحوالك/i.test(normQ)) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer:
-          lang === "ar"
-            ? "الحمد لله، كل شيء بخير! كيف يمكنني مساعدتك اليوم بخصوص شركتك أو معطيات الـ ERP؟"
-            : "Labes el hamdullah ! Kifesh n3awnek lyoum bikhsous el société mte3ek ou les données ERP ?",
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "قداش الـ CA متاعنا ؟",
-          "علاش طاحت المارج ؟",
-          "شكون ما خلصش مالكليونات ؟",
-          "شنوة السلعة الراقدة في الستوك ؟",
-        ],
-      }
-    }
-
-    const THANKS_PATTERN = /^(merci|thanks|thank you|ok|d'accord|super|parfait|يعطيك الصحة|شكرا)\b/i
-    if (THANKS_PATTERN.test(normQ)) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer:
-          lang === "tn" || lang === "ar"
-            ? "على الرحب والسعة ! أنا في خدمتك دائماً لمتابعة وتحليل أي معطيات من الـ ERP."
-            : "Je vous en prie ! Je reste à votre entière disposition pour analyser vos données ERP (ventes, marges, créances ou stocks).",
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "Quel est le chiffre d'affaires global ?",
-          "Quelle est la marge brute ?",
-          "Quelles sont les créances clients ?",
-          "Quels produits sont à réapprovisionner ?",
-        ],
-      }
-    }
-
-    const AR_GREETING_PATTERN = /^(مرحبا|أهلا|اهلين|السلام عليكم|صباح الخير|مساء الخير|من أنت|شكون إنت|عسلامة|أهلين|شنو تنجم تعمل|ساعدني|مساعدة)\b/i
-    if (AR_GREETING_PATTERN.test(normQ) || (lang === "ar" && normQ.length <= 15)) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer: `أهلاً بك! أنا **AI-NÉGOCE Copilot**، المساعد الذكي المرتبط بنظام الـ ERP الخاص بشركتكم.\n\nيمكنني مساعدتك في الإجابة بدقة وموثوقية عن:\n- 📊 **المبيعات والإيرادات**: حجم المبيعات الإجمالي وحسب الفروع، وأكبر العملاء.\n- 📈 **هوامش الربح**: نسبة المارج وأسباب تغيرها.\n- 💳 **الذمم المدينة والديون**: المبالغ المستحقة والفواتير المتأخرة.\n- 📦 **المخزون**: المنتجات دون حد الطلب والسلع الراكدة.\n- 🤝 **الموردون والمشتريات**: تفاصيل المشتريات والموردين الرئيسيين.\n\nكيف يمكنني مساعدتك اليوم؟`,
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "ما هو رقم المعاملات الإجمالي؟",
-          "ما هي نسبة هامش الربح؟",
-          "ما هي مستحقات الديون غير المستخلصة؟",
-          "ما هي المنتجات التي يجب إعادة طلبها؟",
-        ],
-      }
-    }
-
-    const TN_GREETING_PATTERN = /^(ahla|ahla bik|aslema|3asslema|slm|salam|chkoun enti|chbik|chfama|chnawa tnejem taamel|chnowa tnejem taamel|3awani)\b/i
-    if (TN_GREETING_PATTERN.test(normQ) || (lang === "tn" && normQ.length <= 15)) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer: `عسلامة وبك في **AI-NÉGOCE Copilot** ! أنا المساعد الذكي لمتابعة نشاط شركتك مباشرة من الـ ERP.\n\nنجم نجاوبك بالتونسي ولا بالفرنسية على :\n- 📊 **المبيعات و الـ CA** (قداش بعنا، شكون أحسن كليون)\n- 📈 **الـ Marge والأرباح** (علاش طاحت المارج، مقارنة الفروع)\n- 💳 **الكريديات والديون** (شكون ما خلصش، الفلوس اللي لبرا)\n- 📦 **السلعة والمخزون** (السلعة الراقدة، شنوة اللي ناقص)\n- 🤝 **الفورنيسورات ومصاريف الشراء**\n\nشنوة تحb تعرف توا ؟`,
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "قداش الـ CA متاعنا ؟",
-          "علاش طاحت المارج ؟",
-          "شكون ما خلصش مالكليونات ؟",
-          "شنوة السلعة الراقدة في الستوك ؟",
-        ],
-      }
-    }
-
-    const GREETING_PATTERN = /^(hi|hello|hey|bonjour|bonsoir|salut|slt|coucou|yo|qui es-tu|qui es tu|tu es qui|que peux-tu faire|que sais-tu faire|aide|help)\b/i
-    if (GREETING_PATTERN.test(normQ) || normQ.length <= 3) {
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer: `Bonjour ! Je suis **AI-NÉGOCE Copilot**, votre assistant d'intelligence d'entreprise connecté directement à votre ERP.\n\nJe peux analyser vos données financières et opérationnelles certifiées :\n- 📊 **Ventes & Chiffre d'affaires** : CA global, par agence, analyse des tendances et meilleurs clients.\n- 📈 **Rentabilité & Marges** : Taux de marge brute, explication des hausses et baisses de marge.\n- 💳 **Créances & Trésorerie** : Encours clients, retards de paiement et factures échues.\n- 📦 **Stocks & Logistique** : Articles sous le seuil de réapprovisionnement et stocks dormants.\n- 🤝 **Achats & Fournisseurs** : Dépenses d'achats, principaux fournisseurs et coûts.\n\nPosez-moi votre question en français, en arabe tunisien (Derja / Arabizi) ou en arabe classique !`,
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "Quel est le chiffre d'affaires global ?",
-          "Quelle est la marge brute ?",
-          "Quelles sont les créances clients ?",
-          "Quels produits sont à réapprovisionner ?",
-        ],
-      }
-    }
-
-    // Call LLM Provider for general conversational or assistance queries
-    const llm = opts.llm ?? createLlmProvider()
-    const llmMessages: LlmMessage[] = []
-    if (conversation && conversation.messages.length > 0) {
-      for (const m of conversation.messages.slice(-8)) {
-        llmMessages.push({
-          role: m.role as "user" | "assistant",
-          content: m.content,
-        })
-      }
-    }
-    if (!llmMessages.some((m) => m.role === "user" && m.content === question)) {
-      llmMessages.push({ role: "user", content: question })
-    }
-
-    try {
-      const llmRes = await llm.chat(llmMessages, {
-        systemInstruction:
-          "Tu es AI-NÉGOCE Copilot, assistant d'intelligence d'entreprise ERP. Réponds de façon polie, claire et concise en français ou arabe selon la langue de l'utilisateur. Ne fabrique aucune fausse source ni fausse donnée comptable pour la conversation générale.",
-        temperature: 0.3,
-      })
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer: llmRes.content,
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "Quel est le chiffre d'affaires global ?",
-          "Quelle est la marge brute ?",
-          "Quelles sont les créances clients ?",
-          "Quels produits sont à réapprovisionner ?",
-        ],
-      }
-    } catch {
-      // Fallback if LLM call fails
-      return {
-        status: "ok",
-        tool: "conversation",
-        answer:
-          lang === "tn"
-            ? "3aslema ! Kifesh n3awnek lyoum bikhsous el société mte3ek ou les données ERP ?"
-            : lang === "ar"
-              ? "أهلاً بك! كيف يمكنني مساعدتك اليوم في متابعة مؤشرات ونشاط شركتك؟"
-              : "Bonjour ! Comment puis-je vous aider aujourd'hui ?",
-        sources: [],
-        filters: { agencies: scope, from, to },
-        followups: [
-          "Quel est le chiffre d'affaires global ?",
-          "Quelle est la marge brute ?",
-          "Quelles sont les créances clients ?",
-          "Quels produits sont à réapprovisionner ?",
-        ],
-      }
-    }
+    if (/\b(comme\s+cv|ca\s+va|ça\s+va|kifesh\s+rak|cv\b)/i.test(normQ))
+      return reply("Ça va très bien, merci ! Comment puis-je vous aider aujourd'hui ?")
+    if (/^(merci|thanks|thank you|ok|d'accord|super|parfait|يعطيك الصحة|شكرا)/i.test(normQ))
+      return reply("Je vous en prie ! Vous pouvez poser une autre question sur le chiffre d'affaires, la marge, les créances ou le stock.")
+    if (lang !== "fr")
+      // Derja and Arabic are not understood: say so instead of answering as if they were.
+      return reply(
+        `Bonjour ! ${CAPABILITIES}\n\nLe derja et l'arabe ne sont pas pris en charge : seuls quelques mots-clés sont reconnus, et la question comprise est alors rappelée en français dans la réponse.`,
+      )
+    return reply(`Bonjour ! ${CAPABILITIES}`)
   }
 
-  // 2. Multilingual question resolution:
-  // If query is in Arabic or Tunisian Darija, translate the intent to standard tool query
+  // 2. Keyword spotting for Derja / Arabic: a match selects one French question of the router.
+  // The answer then states which question was understood (see `interpreted` below).
   let resolvedQuestion = question
-  let isTunisian = lang === "tn" || lang === "ar"
-
-  if (isTunisian) {
+  if (lang !== "fr") {
     if (ARABIC_PATTERNS.sales_tn.test(normQ)) {
       resolvedQuestion = "Quel est le chiffre d'affaires ?"
     } else if (ARABIC_PATTERNS.margin_tn.test(normQ)) {
@@ -304,51 +218,60 @@ export async function processConversationalQuery(
       resolvedQuestion = "Quel est le montant total des créances clients ?"
     } else if (ARABIC_PATTERNS.best_customer_tn.test(normQ)) {
       resolvedQuestion = "Quel est le meilleur client ?"
+    } else if (ARABIC_PATTERNS.dormant_tn.test(normQ)) {
+      resolvedQuestion = "Quels articles sont en stock dormant ?"
     } else if (ARABIC_PATTERNS.stock_tn.test(normQ)) {
       resolvedQuestion = "Quels produits sont sous le seuil de réapprovisionnement ?"
     } else if (ARABIC_PATTERNS.suppliers_tn.test(normQ)) {
       resolvedQuestion = "Quels sont nos principaux achats fournisseurs ?"
     }
   }
+  const routedQ = resolvedQuestion.trim().toLowerCase()
+  const interpreted =
+    resolvedQuestion === question
+      ? ""
+      : `Question comprise par mots-clés comme : « ${resolvedQuestion} » (le derja et l'arabe ne sont pas pris en charge). `
+  // A "why" question only gets figures: say that no cause is computed.
+  const noCausalAnalysis = /\b(pourquoi|causes?|expliqu\w*|raisons?)\b/i.test(routedQ)
+    ? "Aucune analyse causale n'est calculée : seuls les chiffres ci-dessous sont établis. "
+    : ""
 
-  // 3. Follow-up handling for multi-turn parameters
-  const isFollowUpMonth = /^(et\s+pour\s+|et\s+en\s+)?(janvier|fevrier|février|mars|avril|mai|juin|juillet|aout|août|septembre|octobre|novembre|decembre|décembre)\b/i.test(normQ)
-  const isFollowUpSupplier = /\b(fournisseurs?|achats?|fournisseur)\b/i.test(normQ) && (contextTurn.activeTopic === "margin" || contextTurn.activeTopic === "sales")
+  const effectiveAgencies = (agency?: string): AgencyScope => (!agency || agency === "all" || agency === "*" ? scope : [agency])
+  /** Answer of a read-only tool, with the scope and the period really used. */
+  const toolAnswer = (
+    res: BusinessToolResult,
+    used: { agency?: string; from?: string; to?: string; position?: boolean; lead?: string; metadata?: Record<string, unknown> } = {},
+  ): CopilotAnswer => ({
+    status: res.status,
+    tool: res.tool,
+    answer:
+      res.status === "ok"
+        ? `${interpreted}${used.lead ?? ""}${res.summary} ${
+            used.position
+              ? positionNote(effectiveAgencies(used.agency))
+              : scopeNote(effectiveAgencies(used.agency), used.from, used.to) + periodNotInterpreted(question, used.from, used.to)
+          }`
+        : res.summary,
+    table: res.table,
+    sources: res.sources,
+    filters: { agencies: scope, from: used.from, to: used.to },
+    explanation: res.explanation,
+    ...(used.metadata ? { metadata: used.metadata } : {}),
+    followups: DEFAULT_FOLLOWUPS,
+  })
+  const ctx = { scope, erpDb, dataset }
+  // The sandbox only holds the list of purchase invoices: no price, delay or balance analysis.
+  const PURCHASES_LEAD = "Seule la liste des factures d'achat est disponible (aucune analyse de prix, de délai ou de solde fournisseur). "
+
+  // 3. Follow-up on suppliers after a sales or margin question
+  const isFollowUpSupplier = /\b(fournisseurs?|achats?|fournisseur)\b/i.test(routedQ) && (contextTurn.activeTopic === "margin" || contextTurn.activeTopic === "sales")
 
   if (isFollowUpSupplier) {
-    const toolRes = toolGetSupplierPurchases(
-      {
-        agency: explicitAgency ?? contextTurn.activeAgency,
-        from,
-        to,
-        limit: 10,
-      },
-      { scope, erpDb, dataset },
-    )
-
-    const answerText =
-      toolRes.status === "ok"
-        ? `Concernant les fournisseurs sur cette période : ${toolRes.summary} Les coûts d'achat de ces fournisseurs ont un impact direct sur la baisse de marge brute constatée.`
-        : toolRes.summary
-
-    return {
-      status: toolRes.status,
-      tool: toolRes.tool,
-      answer: answerText,
-      table: toolRes.table,
-      sources: toolRes.sources,
-      filters: { agencies: scope, from, to },
-      explanation: toolRes.explanation,
-      followups: [
-        "Afficher le détail de la facture fournisseur",
-        "Comparer avec les achats de l'an dernier",
-        "Voir le stock acheté chez ces fournisseurs",
-      ],
-    }
+    const agency = explicitAgency ?? contextTurn.activeAgency
+    return toolAnswer(toolGetSupplierPurchases({ agency, from, to, limit: 10 }, ctx), { agency, from, to, lead: PURCHASES_LEAD })
   }
 
-  // 4. Fallback & Baseline: run grounded deterministic router first
-  // This guarantees 100% adherence to all 108 benchmark tests
+  // 4. Deterministic router first: it is the reference implementation graded by the benchmark.
   const previousQuestion = conversation?.messages.filter((m) => m.role === "user").at(-1)?.content
   const baseResult = groundedAnswer(
     resolvedQuestion,
@@ -362,43 +285,24 @@ export async function processConversationalQuery(
     { previousQuestion },
   )
 
-  // 5. If base result handled it with status 'ok' or 'denied', return it or enrich it
+  // 5. A router answer ("ok" or "denied") is returned as is, with supported follow-ups only.
   if (baseResult.status === "denied") {
     return {
       ...baseResult,
-      followups: ["Quelles agences puis-je consulter ?", "Afficher mes permissions ERP"],
+      followups: ask("agencies", "revenue"),
     }
   }
 
   if (baseResult.status === "ok") {
-    // Determine context-aware follow-ups based on the tool
-    const followups: string[] = []
-    if (baseResult.tool === "kpi_overview") {
-      followups.push("Pourquoi notre marge a-t-elle évolué ?", "Comparer les agences", "Quels clients contribuent le plus au CA ?")
-    } else if (baseResult.tool === "receivables") {
-      followups.push("Quels clients ont plus de 60 jours de retard ?", "Afficher les factures concernées", "Exporter la liste des impayés")
-    } else if (baseResult.tool === "low_stock") {
-      followups.push("Voir la valeur totale du stock", "Quels articles sont en stock dormant ?", "Afficher les fournisseurs pour réapprovisionner")
-    } else if (baseResult.tool === "agency_comparison") {
-      followups.push("Quelle agence a la meilleure marge ?", "Détail des ventes de la première agence", "Afficher les créances par agence")
-    } else if (baseResult.tool === "top_customers") {
-      followups.push("Quelles factures sont impayées pour ce client ?", "Afficher les produits achetés", "Comparer avec le deuxième client")
-    }
-
-    let finalAnswer = baseResult.answer
-    if (isTunisian && lang === "ar") {
-      finalAnswer = `${finalAnswer}\n\n(ملاحظة: تمت الإجابة بالاعتماد على بيانات الـ ERP المعتمدة).`
-    }
-
     return {
       ...baseResult,
-      answer: finalAnswer,
-      followups,
-      explanation: "Chiffres extraits et vérifiés directement depuis la base ERP sans extrapolation.",
+      answer: `${interpreted}${noCausalAnalysis}${baseResult.answer}${periodNotInterpreted(question, from, to)}`,
+      followups: FOLLOWUPS_BY_TOOL[baseResult.tool] ?? DEFAULT_FOLLOWUPS,
+      explanation: "Calcul déterministe sur le jeu de données autorisé ; aucun modèle de langage n'écrit les chiffres.",
     }
   }
 
-  // 5.5 Gemini resolves natural language into one allowlisted, read-only tool call.
+  // 5.5 A configured language model may only choose one allowlisted, read-only tool call.
   // Explicit UI filters always win; tool functions enforce the authenticated scope again.
   const llm = opts.llm ?? createLlmProvider()
   const plan = await planCopilotQuery({
@@ -411,100 +315,56 @@ export async function processConversationalQuery(
     const agency = explicitAgency ?? plan.agency
     const planFrom = from ?? plan.from
     const planTo = to ?? plan.to
-    const ctx = { scope, erpDb, dataset }
-    let result: BusinessToolResult | null = null
+    const metadata = { planner: llm.name, language: plan.language }
+    const period = { agency, from: planFrom, to: planTo, metadata }
+    const position = { agency, position: true, metadata }
     switch (plan.intent) {
       case "sales_invoices":
-        result = toolListSalesInvoices({ agency, from: planFrom, to: planTo, limit: 50 }, ctx)
-        break
+        return toolAnswer(toolListSalesInvoices({ agency, from: planFrom, to: planTo, limit: 50 }, ctx), period)
       case "sales_summary":
-        result = toolGetSalesSummary({ agency, from: planFrom, to: planTo }, ctx)
-        break
+        return toolAnswer(toolGetSalesSummary({ agency, from: planFrom, to: planTo }, ctx), period)
       case "margin_analysis":
-        result = toolGetMarginAnalysis({ agency, from: planFrom, to: planTo }, ctx)
-        break
+        return toolAnswer(toolGetMarginAnalysis({ agency, from: planFrom, to: planTo }, ctx), period)
       case "customer_receivables":
-        result = toolGetCustomerReceivables({ agency, overdueOnly: plan.overdueOnly, limit: 20 }, ctx)
-        break
+        return toolAnswer(toolGetCustomerReceivables({ agency, overdueOnly: plan.overdueOnly, limit: 20 }, ctx), position)
       case "supplier_purchases":
-        result = toolGetSupplierPurchases({ agency, from: planFrom, to: planTo, limit: 20 }, ctx)
-        break
+        return toolAnswer(toolGetSupplierPurchases({ agency, from: planFrom, to: planTo, limit: 20 }, ctx), { ...period, lead: PURCHASES_LEAD })
       case "slow_inventory":
-        result = toolGetSlowMovingInventory({ agency, limit: 20 }, ctx)
-        break
+        return toolAnswer(toolGetSlowMovingInventory({ agency, limit: 20 }, ctx), position)
       case "product_stock":
-        result = toolGetProductStock({ agency, query: plan.query, lowStockOnly: plan.lowStockOnly, limit: 25 }, ctx)
-        break
+        return toolAnswer(toolGetProductStock({ agency, query: plan.query, lowStockOnly: plan.lowStockOnly, limit: 25 }, ctx), position)
       case "compare_branches":
-        result = toolCompareBranches({ metric: plan.metric ?? "revenue", from: planFrom, to: planTo }, ctx)
-        break
-    }
-    if (result) {
-      return {
-        status: result.status,
-        tool: result.tool,
-        answer: result.summary,
-        table: result.table,
-        sources: result.sources,
-        filters: { agencies: scope, from: planFrom, to: planTo },
-        explanation: result.explanation,
-        metadata: { planner: llm.name, language: plan.language },
-        followups: ["Afficher le détail", "Comparer avec une autre période", "Filtrer par agence"],
-      }
+        // This tool compares every agency of the authenticated scope.
+        return toolAnswer(toolCompareBranches({ metric: plan.metric ?? "revenue", from: planFrom, to: planTo }, ctx), { from: planFrom, to: planTo, metadata })
     }
   }
 
-  // 6. If unsupported by base router, try our new secure tools (e.g. suppliers, dormant stock, why questions)
-  if (/\b(fournisseurs?|achats?)\b/i.test(normQ) || ARABIC_PATTERNS.suppliers_tn.test(normQ)) {
-    const res = toolGetSupplierPurchases({ agency: explicitAgency, from, to }, { scope, erpDb, dataset })
-    return {
-      status: res.status,
-      tool: res.tool,
-      answer: res.summary,
-      table: res.table,
-      sources: res.sources,
-      filters: { agencies: scope, from, to },
-      explanation: res.explanation,
-      followups: ["Quelles sont les factures fournisseurs en attente ?", "Comparer les agences en volume d'achats"],
-    }
+  // 6. Questions the router declines but a read-only tool can answer from the ERP sandbox.
+  if (/\b(fournisseurs?|achats?)\b/i.test(routedQ)) {
+    return toolAnswer(toolGetSupplierPurchases({ agency: explicitAgency, from, to }, ctx), { agency: explicitAgency, from, to, lead: PURCHASES_LEAD })
   }
 
-  if (/\b(dormants?|inactifs?|lent)\b/i.test(normQ) || ARABIC_PATTERNS.stock_tn.test(normQ)) {
-    const res = toolGetSlowMovingInventory({ agency: explicitAgency }, { scope, erpDb, dataset })
-    return {
-      status: res.status,
-      tool: res.tool,
-      answer: res.summary,
-      table: res.table,
-      sources: res.sources,
-      filters: { agencies: scope, from, to },
-      explanation: res.explanation,
-      followups: ["Articles sous le seuil de réapprovisionnement", "Valeur globale du stock"],
-    }
+  if (/\b(dormants?|inactifs?)\b/i.test(routedQ)) {
+    // "depuis plus de 180 jours": the threshold of the question is the one applied.
+    const days = Number(routedQ.match(/\b(\d{2,4})\s*(?:jours|j)\b/)?.[1])
+    return toolAnswer(
+      toolGetSlowMovingInventory({ agency: explicitAgency, ...(days > 0 ? { daysThreshold: days } : {}) }, ctx),
+      { agency: explicitAgency, position: true },
+    )
   }
 
-  if (/\b(pourquoi|cause|baisse|chute)\b/i.test(normQ) && /\bmarges?\b/i.test(normQ)) {
-    const res = toolGetMarginAnalysis({ agency: explicitAgency, from, to }, { scope, erpDb, dataset })
-    return {
-      status: res.status,
-      tool: res.tool,
-      answer: `Explication de la variation de marge : ${res.summary} La marge brute varie selon le mix produit vendu, le niveau de remises accordées aux clients et l'évolution des coûts unitaires d'achat.`,
-      table: res.table,
-      sources: res.sources,
-      filters: { agencies: scope, from, to },
-      explanation: res.explanation,
-      followups: ["Quels fournisseurs ont augmenté leurs prix ?", "Et pour le mois précédent ?", "Voir les remises par client"],
-    }
+  if (/\b(pourquoi|cause|baisse|chute)\b/i.test(routedQ) && /\bmarges?\b/i.test(routedQ)) {
+    return toolAnswer(toolGetMarginAnalysis({ agency: explicitAgency, from, to }, ctx), {
+      agency: explicitAgency,
+      from,
+      to,
+      lead: "Aucune explication causale n'est calculée ; voici la marge décomposée par famille sur le périmètre demandé. ",
+    })
   }
 
   // Fallback to base result unsupported message
   return {
     ...baseResult,
-    followups: [
-      "Quel est le chiffre d'affaires global ?",
-      "Quelle est la marge brute ?",
-      "Quelles sont les créances clients ?",
-      "Quels produits sont à réapprovisionner ?",
-    ],
+    followups: DEFAULT_FOLLOWUPS,
   }
 }

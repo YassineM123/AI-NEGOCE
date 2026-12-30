@@ -1,3 +1,5 @@
+import { readableApiError } from "./apiErrors"
+
 export type ApiState<T> = { data?: T; error?: string }
 export * from "./features/bi-360/types"
 export type ValidationIssue = { code: string; message: string; severity: "blocking" | "warning"; field?: string; line?: number }
@@ -273,6 +275,9 @@ export type DocumentResponse = {
   mimeType: string
   size: number
   status: string
+  /** User who uploaded the document: that person cannot approve it (segregation of duties). */
+  ownerId?: string
+  agency?: string
   extraction: Extraction | null
   processing?: {
     status: "pending" | "succeeded" | "failed"
@@ -335,9 +340,16 @@ export class ApiError extends Error {
 // dropped from the bundle; without a token the API answers 401 (no implicit fallback).
 function createDevSession() {
   let session: Promise<string | null> | null = null
+  // Identity chosen with the development switch. Kept in memory only: a reload returns to
+  // VITE_DEV_IDENTITY, and neither the name nor the token is written to storage or to a URL.
+  let identity: string | undefined = import.meta.env.VITE_DEV_IDENTITY || undefined
   return {
+    identity: () => identity,
+    setIdentity(next: string) {
+      identity = next
+      session = null
+    },
     token() {
-      const identity = import.meta.env.VITE_DEV_IDENTITY
       if (!identity) return Promise.resolve(null)
       session ??= fetch(`${API_URL}/auth/dev-session`, {
         method: "POST",
@@ -359,7 +371,35 @@ function createDevSession() {
 }
 const devSession = import.meta.env.DEV
   ? createDevSession()
-  : { token: () => Promise.resolve(null), reset() {} }
+  : { identity: () => undefined as string | undefined, setIdentity(_next: string) {}, token: () => Promise.resolve(null), reset() {} }
+
+/**
+ * Development-only identity switch (API started with AUTH_MODE=local-dev). It exists so the
+ * four-eyes rules can be tried locally: a document uploaded as one person must be approved as
+ * another. Disabled in production builds and when no development identity is configured.
+ */
+export const devIdentity = {
+  enabled: import.meta.env.DEV && Boolean(import.meta.env.VITE_DEV_IDENTITY),
+  // Written behind import.meta.env.DEV so a production bundle carries no identity name.
+  choices: import.meta.env.DEV
+    ? [
+        { id: "admin", label: "Administrateur" },
+        { id: "accountant", label: "Comptable" },
+        { id: "manager-sfax", label: "Responsable Sfax" },
+        { id: "commercial-tunis", label: "Commercial Tunis" },
+      ]
+    : [],
+  current: () => devSession.identity(),
+  set: (identity: string) => devSession.setIdentity(identity),
+}
+
+const apiError = (response: Response, body: any) =>
+  new ApiError(
+    readableApiError(response.status, body?.error?.code, body?.error?.message, body?.error?.details),
+    response.status,
+    body?.error?.code,
+    body?.error?.details,
+  )
 
 async function request<T>(
   path: string,
@@ -376,13 +416,7 @@ async function request<T>(
     return request<T>(path, init, true)
   }
   const body = await response.json().catch(() => ({}))
-  if (!response.ok)
-    throw new ApiError(
-      body?.error?.message || `Erreur API ${response.status}`,
-      response.status,
-      body?.error?.code,
-      body?.error?.details,
-    )
+  if (!response.ok) throw apiError(response, body)
   return body as T
 }
 
@@ -395,15 +429,7 @@ async function requestBlob(path: string, retried = false): Promise<Blob> {
     devSession.reset()
     return requestBlob(path, true)
   }
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}))
-    throw new ApiError(
-      body?.error?.message || `Erreur API ${response.status}`,
-      response.status,
-      body?.error?.code,
-      body?.error?.details,
-    )
-  }
+  if (!response.ok) throw apiError(response, await response.json().catch(() => ({})))
   return response.blob()
 }
 
@@ -640,15 +666,7 @@ export const api = {
       signal: options?.signal,
     })
 
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}))
-      throw new ApiError(
-        body?.error?.message || `Erreur API ${response.status}`,
-        response.status,
-        body?.error?.code,
-        body?.error?.details,
-      )
-    }
+    if (!response.ok) throw apiError(response, await response.json().catch(() => ({})))
 
     if (!response.body) {
       throw new Error("Flux non disponible")
@@ -704,10 +722,11 @@ export const api = {
     }
     return finalResult
   },
-  upload: (file: File) => {
+  /** `agency` is the agency chosen by the user within their scope: never a default name. */
+  upload: (file: File, agency: string) => {
     const form = new FormData()
     form.append("file", file)
-    form.append("agency", "Tunis Centre")
+    form.append("agency", agency)
     return request<DocumentResponse>("/documents", { method: "POST", body: form })
   },
   document: (id: string) =>
@@ -735,7 +754,7 @@ export const api = {
       receiptConfirmed: true
     },
   ) =>
-    post<{ status: string; adapter: string; invoiceId: string }>(`/documents/${encodeURIComponent(id)}/purchases`, body),
+    post<{ status: string; adapter: string; invoiceId: string; stampDuty?: number; stampDutyStorage?: string }>(`/documents/${encodeURIComponent(id)}/purchases`, body),
   documents: (agency = "all") =>
     request<{ documents: DocumentSummary[] }>(
       `/documents?${new URLSearchParams({ agency })}`,

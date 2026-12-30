@@ -12,6 +12,7 @@ import {
 import {
   ApiError,
   api,
+  devIdentity,
   type DocumentHistoryEvent,
   type DocumentResponse,
   type DocumentSummary,
@@ -20,7 +21,33 @@ import {
   type Tone,
   type ValidationIssue,
 } from "../../api"
+import { SELF_APPROVAL_MESSAGE } from "../../apiErrors"
 import "./smart-ocr.css"
+
+/** Where an approved invoice is recorded: the local demonstration database, never an ERP. */
+const SANDBOX = "bac à sable de démonstration"
+const SANDBOX_RECORDED = `enregistré dans le ${SANDBOX} (aucune écriture ERP)`
+const NOT_READ = "non lu"
+
+const FIELD_LABELS: Record<string, string> = {
+  supplier: "Fournisseur",
+  supplierTaxId: "Matricule fiscal du fournisseur",
+  invoiceNumber: "Numéro de facture",
+  invoiceDate: "Date de facture",
+  dueDate: "Date d’échéance",
+  currency: "Devise",
+  lines: "Lignes d’articles",
+  totals: "Totaux",
+  purchaseOrderId: "Bon de commande",
+}
+const TOTAL_LABELS: Record<string, string> = { ht: "HT", vat: "TVA", ttc: "TTC", stamp: "Timbre fiscal" }
+const LINE_FIELD_LABELS: Record<string, string> = { vatRate: "Taux de TVA", quantity: "Quantité", unitPrice: "Prix unitaire", lineHt: "Total HT" }
+/** "lines.1.vatRate" -> "Taux de TVA de la ligne 2" */
+function fieldLabel(key: string) {
+  const line = /^lines\.(\d+)\.(\w+)$/.exec(key)
+  if (line) return `${LINE_FIELD_LABELS[line[2]] ?? line[2]} de la ligne ${Number(line[1]) + 1}`
+  return FIELD_LABELS[key] ?? key
+}
 
 type TabId = "import" | "review" | "history"
 type ReviewTabId = "extraction" | "articles" | "validations" | "activity"
@@ -168,7 +195,10 @@ function formatSize(bytes: number) {
 }
 
 function erpLabel(status: string) {
-  return status === "not_submitted" ? "Non soumis" : status
+  if (status === "not_submitted") return "Non soumis"
+  // The purchase import writes to the local demonstration database only.
+  if (status === "integrated") return "Enregistrée dans le bac à sable (aucune écriture ERP)"
+  return status
 }
 
 function processingStageLabel(stage: string) {
@@ -256,9 +286,18 @@ function Tabs({
 function UploadPanel({
   uploading,
   onUpload,
+  agencies,
+  agenciesError,
+  agency,
+  onAgency,
 }: {
   uploading: boolean
   onUpload: (file?: File) => void
+  /** Agencies of the user's scope; undefined while loading. */
+  agencies?: string[]
+  agenciesError?: string
+  agency: string
+  onAgency: (agency: string) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const helpId = useId()
@@ -311,6 +350,25 @@ function UploadPanel({
           Glissez-déposez un PDF, JPG ou PNG, ou choisissez un fichier depuis
           votre ordinateur.
         </p>
+        <label className="so-dropzone-copy" style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "center" }}>
+          <span>Agence du document</span>
+          <select
+            aria-label="Agence du document"
+            value={agency}
+            disabled={uploading || !agencies?.length}
+            onChange={(event) => onAgency(event.target.value)}
+          >
+            {(agencies?.length ?? 0) !== 1 && (
+              <option value="">{agencies ? "Choisir une agence…" : agenciesError ? "Agences indisponibles" : "Chargement…"}</option>
+            )}
+            {agencies?.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {agenciesError && <small role="alert">Liste des agences indisponible : {agenciesError}</small>}
         <Button
           type="button"
           variant="secondary"
@@ -376,13 +434,13 @@ function ExtractedValue({ name, value, currency }: { name: string; value: unknow
           <thead><tr><th>Référence</th><th>Désignation</th><th>Qté</th><th>Prix HT</th><th>TVA</th><th>Total HT</th></tr></thead>
           <tbody>{value.map((raw, index) => {
             const line = raw as Record<string, unknown>
-            return <tr key={String(line.supplierReference ?? index)}><td>{displayValue(line.supplierReference)}</td><td>{displayValue(line.description)}</td><td>{displayValue(line.quantity)}</td><td>{displayValue(line.unitPrice)}</td><td>{displayValue(line.vatRate)} %</td><td>{displayValue(line.lineHt)}</td></tr>
+            return <tr key={String(line.supplierReference ?? index)}><td>{displayValue(line.supplierReference)}</td><td>{displayValue(line.description)}</td><td>{displayValue(line.quantity)}</td><td>{displayValue(line.unitPrice)}</td><td>{line.vatRate === undefined || line.vatRate === null || line.vatRate === "" ? `${NOT_READ}${line.vatCode ? ` (code ${displayValue(line.vatCode)})` : ""}` : `${displayValue(line.vatRate)} %`}</td><td>{displayValue(line.lineHt)}</td></tr>
           })}</tbody>
         </table>
       </div>
     )
   if (name === "totals" && value && typeof value === "object")
-    return <dl className="so-extracted-totals">{Object.entries(value as Record<string, unknown>).map(([key, amount]) => <div key={key}><dt>{key.toUpperCase()}</dt><dd>{displayValue(amount)} {currency || "TND"}</dd></div>)}</dl>
+    return <dl className="so-extracted-totals">{Object.entries(value as Record<string, unknown>).map(([key, amount]) => <div key={key}><dt>{TOTAL_LABELS[key] ?? key}</dt><dd>{displayValue(amount)} {currency || "(devise non lue)"}</dd></div>)}</dl>
   return <>{displayValue(value)}</>
 }
 
@@ -466,7 +524,7 @@ function ValidationTab({ state }: { state: Loaded<DocumentValidation> }) {
         <Icon name="info" size={16} />
         <p>
           {rules
-            ? `Règles financières, révision ${rules.revision} : ${rules.verified ? "validées par l’expert-comptable." : "non validées par un expert-comptable (tolérées uniquement pour l’organisation de démonstration)."}`
+            ? `Règles financières, révision ${rules.revision} : ${rules.verified ? "vérifiées par une seconde personne habilitée." : "non validées par un expert-comptable (tolérées uniquement pour l’organisation de démonstration)."}`
             : "Aucune règle financière n’est configurée pour cette organisation."}
         </p>
       </div>
@@ -483,11 +541,15 @@ const auditActionLabels: Record<string, string> = {
   "document.approved": "Facture approuvée",
   "document.rejected": "Facture rejetée",
   "document.reopened": "Document réouvert",
+  "document.purchases_integrated": "Facture enregistrée dans le bac à sable (aucune écriture ERP)",
 }
 
 function auditDetail(event: DocumentHistoryEvent) {
-  const { reason } = event.metadata
-  return typeof reason === "string" ? `Motif : ${reason}` : null
+  const { reason, stampDuty } = event.metadata
+  if (typeof reason === "string") return `Motif : ${reason}`
+  // Recorded by the purchase import: the stamp stays inside the TTC (no stamp column).
+  if (typeof stampDuty === "number") return `Timbre fiscal lu : ${stampDuty.toFixed(3)} TND, inclus dans le TTC`
+  return null
 }
 
 function HistoryTab({ state }: { state: Loaded<DocumentHistoryEvent[]> }) {
@@ -533,11 +595,14 @@ function ReviewPanel({
   onUpload,
   onChanged,
   onNavigate,
+  userId,
 }: {
   item: DocumentResponse | null
   onUpload: () => void
   onChanged: (document: DocumentResponse) => void
   onNavigate?: (module: string, options?: { search?: string; tab?: string }) => void
+  /** Session user: the uploader of a document cannot approve it. */
+  userId?: string
 }) {
   const [zoom, setZoom] = useState(1)
   const [reviewTab, setReviewTab] = useState<ReviewTabId>("extraction")
@@ -626,6 +691,8 @@ function ReviewPanel({
   const workflow = item as WorkflowDocument
   const fields = Object.entries(item.extraction?.fields ?? {})
   const missing = item.extraction?.missingFields ?? []
+  const isUploader = Boolean(userId && item.ownerId && item.ownerId === userId)
+  const selfApprovalBlocked = item.status === "needs_review" && isUploader
   const extractedLines = Array.isArray(item.extraction?.fields?.lines)
     ? (item.extraction.fields.lines as Array<Record<string, unknown>>)
     : []
@@ -805,7 +872,7 @@ function ReviewPanel({
                 const source = item.extraction?.sources?.[key] ?? Object.entries(item.extraction?.sources ?? {}).find(([sourceKey]) => sourceKey.startsWith(`${key}.`))?.[1]
                 return (
                 <div key={key} className={key === "lines" ? "so-field-wide" : undefined}>
-                  <dt>{key}</dt>
+                  <dt>{fieldLabel(key)}</dt>
                   <dd><ExtractedValue name={key} value={value} currency={item.extraction?.fields?.currency as string | undefined} /></dd>
                   <button
                     type="button"
@@ -816,6 +883,13 @@ function ReviewPanel({
                   >Voir dans le document</button>
                 </div>
               )})}
+              {/* A field the extraction did not read stays empty: no value is assumed. */}
+              {missing.filter((key) => !key.includes(".") && !(key in (item.extraction?.fields ?? {}))).map((key) => (
+                <div key={`missing-${key}`}>
+                  <dt>{fieldLabel(key)}</dt>
+                  <dd><span className="so-badge so-badge--warning">{NOT_READ}</span></dd>
+                </div>
+              ))}
             </dl>
           ) : (
             <div className="so-inline-empty">
@@ -839,14 +913,14 @@ function ReviewPanel({
                   <p className="so-eyebrow">Lignes extraites</p>
                   <h3>Articles de la facture</h3>
                 </div>
-                <span className="so-badge so-badge--neutral">Non rapprochés avec l’ERP</span>
+                <span className="so-badge so-badge--neutral">Non rapprochés avec le catalogue</span>
               </div>
               <ExtractedValue name="lines" value={extractedLines} />
               <div className="so-honesty-note">
                 <Icon name="info" size={16} />
                 <p>
                   Ces lignes proviennent de l’extraction OCR. Le rapprochement avec le
-                  catalogue ERP n’a pas encore été effectué : aucune correspondance
+                  catalogue du bac à sable n’a pas encore été effectué : aucune correspondance
                   produit n’est proposée.
                 </p>
               </div>
@@ -863,16 +937,23 @@ function ReviewPanel({
           {missing.length > 0 ? (
             <>
               <p className="so-aside-copy">
-                Champs signalés comme manquants par le serveur :
+                Champs non lus sur le document. Ils restent vides (aucune valeur
+                n’est supposée) et bloquent l’approbation tant qu’ils ne sont pas
+                renseignés :
               </p>
               <ul>
                 {missing.map((field) => (
                   <li key={field}>
                     <Icon name="warning" size={15} />
-                    {field}
+                    {fieldLabel(field)} — {NOT_READ}
                   </li>
                 ))}
               </ul>
+              <p className="so-aside-copy">
+                La saisie manuelle d’un champ non lu n’est pas encore disponible
+                (le serveur n’expose pas de correction d’extraction) : relancez
+                l’extraction ou rejetez le document.
+              </p>
             </>
           ) : (
             <div className="so-inline-empty so-inline-empty--compact">
@@ -884,7 +965,7 @@ function ReviewPanel({
             </div>
           )}
           <div className={`so-erp-state ${item.erpSubmission.status === "integrated" ? "so-erp-state--success" : ""}`}>
-            <span>Soumission ERP</span>
+            <span>{item.erpSubmission.status === "integrated" ? "Enregistrement" : "Soumission ERP"}</span>
             <strong style={item.erpSubmission.status === "integrated" ? { color: "#0b8a65" } : undefined}>
               {item.erpSubmission.status === "integrated" ? "✓ " : ""}{erpLabel(item.erpSubmission.status)}
             </strong>
@@ -916,17 +997,25 @@ function ReviewPanel({
           <h3>Actions disponibles</h3>
           {item.status === "approved" && item.erpSubmission.status === "not_submitted" && (
             <div className="so-alert so-alert--info" role="status">
-              Facture approuvée, prête pour l’intégration ERP dans le journal des achats et les stocks.
+              Facture approuvée : elle peut être enregistrée dans le {SANDBOX} (achats et stock fictifs ; aucune écriture ERP).
             </div>
           )}
           {item.erpSubmission.status === "integrated" && (
             <div className="so-alert" style={{ background: "#f0fdf4", borderColor: "#bbf7d0", color: "#166534" }} role="status">
-              Facture transmise avec succès à l’ERP sous le N° <strong>{item.erpSubmission.invoiceNumber || item.erpSubmission.invoiceId}</strong>
+              Facture {SANDBOX_RECORDED} sous le N° <strong>{item.erpSubmission.invoiceNumber || item.erpSubmission.invoiceId}</strong>
               {item.erpSubmission.supplierName ? <> chez <strong>{item.erpSubmission.supplierName}</strong></> : ""}.
-              Les stocks ont été automatiquement réceptionnés dans l’agence.
+              La réception a été enregistrée dans le stock du bac à sable.
             </div>
           )}
           <p className="so-aside-copy">Les actions restent verrouillées tant que le serveur ne les autorise pas explicitement.</p>
+          {selfApprovalBlocked && (
+            <div className="so-alert so-alert--info" role="status" data-testid="self-approval-note">
+              <span>
+                {SELF_APPROVAL_MESSAGE}.
+                {import.meta.env.DEV && devIdentity.enabled && " En développement local, changez l’identité de test dans la barre supérieure (par exemple « Comptable »), puis rouvrez le document depuis l’historique."}
+              </span>
+            </div>
+          )}
           {item.status === "needs_review" && blockingIssues > 0 && !item.capabilities?.canApprove && (
             <div className="so-alert so-alert--info" role="status">
               <span>
@@ -966,7 +1055,7 @@ function ReviewPanel({
               catch (failure) { fail(failure, "Nouvelle extraction impossible") }
               finally { setActing(false) }
             }}>Relancer l’extraction</Button>
-            <Button disabled={acting || !item.capabilities?.canApprove} onClick={async () => {
+            <Button disabled={acting || !item.capabilities?.canApprove} title={selfApprovalBlocked ? SELF_APPROVAL_MESSAGE : undefined} onClick={async () => {
               if (!window.confirm(remarks > 0 ? `Approuver cette facture malgré ${remarks} remarque${remarks > 1 ? "s" : ""} ?` : "Confirmer l’approbation humaine de cette facture ?")) return
               setActing(true); setActionError("")
               try { await api.approveDocument(item.id); onChanged(await api.document(item.id)) }
@@ -994,7 +1083,7 @@ function ReviewPanel({
                 disabled={acting}
                 onClick={() => setIntegrationOpen(true)}
               >
-                Transmettre à l’ERP
+                Enregistrer dans le bac à sable
               </Button>
             ) : item.erpSubmission.status === "integrated" && onNavigate ? (
               <Button
@@ -1006,7 +1095,7 @@ function ReviewPanel({
                   })
                 }
               >
-                Voir dans les Achats ERP
+                Voir dans les achats (bac à sable)
               </Button>
             ) : (
               <Button
@@ -1014,7 +1103,7 @@ function ReviewPanel({
                 disabled={acting || !item.capabilities?.canIntegrate || item.erpSubmission.status !== "not_submitted"}
                 onClick={() => setIntegrationOpen(true)}
               >
-                Transmettre à l’ERP
+                Enregistrer dans le bac à sable
               </Button>
             )}
           </div>
@@ -1024,18 +1113,18 @@ function ReviewPanel({
         {item.erpSubmission.status === "integrated" ? (
           <p style={{ color: "#0b7959", fontWeight: 600 }}>
             <Icon name="check" size={16} />
-            Facture transmise avec succès à l’ERP : N° {item.erpSubmission.invoiceNumber || item.erpSubmission.invoiceId}
+            Facture {SANDBOX_RECORDED} : N° {item.erpSubmission.invoiceNumber || item.erpSubmission.invoiceId}
             {item.erpSubmission.totalTtc ? ` (${item.erpSubmission.totalTtc.toFixed(3)} DT TTC)` : ""}.
           </p>
         ) : item.status === "approved" ? (
           <p style={{ color: "var(--so-blue-dark)", fontWeight: 600 }}>
             <Icon name="check" size={16} />
-            Facture approuvée : prête pour la transmission contrôlée vers les achats et le stock ERP.
+            Facture approuvée : elle peut être enregistrée dans le {SANDBOX} (aucune écriture ERP).
           </p>
         ) : (
           <p>
             <Icon name="shield" size={16} />
-            Vérification et approbation requises avant intégration dans l’ERP.
+            Vérification et approbation requises avant tout enregistrement dans le {SANDBOX}.
           </p>
         )}
         <Button variant="secondary" icon="upload" onClick={onUpload}>
@@ -1056,7 +1145,7 @@ function ReviewPanel({
   )
 }
 
-/** Sentinel select value: create this supplier/article in the ERP on confirmation. */
+/** Sentinel select value: create this supplier/article in the sandbox on confirmation. */
 const CREATE_NEW = "__new__"
 /** Minimum share of a line's significant words a catalogue entry must contain to be auto-matched. */
 const MATCH_THRESHOLD = 0.6
@@ -1161,23 +1250,14 @@ function IntegrationDialog({
     | undefined
   // Memoized so applyAutoMatch keeps a stable identity; otherwise the lookup
   // effect re-runs every render and wipes the user's manual article choices.
-  const lines = useMemo(() => {
-    const rawLines = Array.isArray(item.extraction?.fields?.lines)
-      ? (item.extraction.fields.lines as Array<Record<string, unknown>>)
-      : []
-    return rawLines.length > 0
-      ? rawLines
-      : [
-          {
-            description: "Prestation / Total facture globale",
-            quantity: "1",
-            unitPrice: String(totals?.ht ?? "100.000"),
-            lineHt: String(totals?.ht ?? "100.000"),
-            lineVat: String(totals?.vat ?? "19.000"),
-            vatRate: "19",
-          },
-        ]
-  }, [item, totals])
+  // Only the lines really read on the document: no substitute line, amount or rate is made up.
+  const lines = useMemo(
+    () =>
+      Array.isArray(item.extraction?.fields?.lines)
+        ? (item.extraction.fields.lines as Array<Record<string, unknown>>)
+        : [],
+    [item],
+  )
 
   const [productIds, setProductIds] = useState<string[]>(() =>
     lines.map(() => ""),
@@ -1188,12 +1268,13 @@ function IntegrationDialog({
   const [autoMatched, setAutoMatched] = useState<boolean[]>(() =>
     lines.map(() => false),
   )
-  // Articles to create in the ERP for lines with no catalogue match (productIds[i] === CREATE_NEW).
+  // Articles to create in the sandbox for lines with no catalogue match (productIds[i] === CREATE_NEW).
   const [newProducts, setNewProducts] = useState<{ name: string; categoryId: string }[]>(() =>
     lines.map(() => ({ name: "", categoryId: "" })),
   )
   const [newSupplier, setNewSupplier] = useState({ name: "", taxId: "" })
-  const [confirmed, setConfirmed] = useState(true)
+  // The physical receipt is a statement of the user: never ticked for them.
+  const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [createdInvoiceId, setCreatedInvoiceId] = useState<string | null>(null)
@@ -1241,7 +1322,7 @@ function IntegrationDialog({
           setError(
             reason instanceof Error
               ? reason.message
-              : "Catalogue ERP indisponible",
+              : "Catalogue du bac à sable indisponible",
           )
       })
     return () => {
@@ -1257,12 +1338,14 @@ function IntegrationDialog({
       : Boolean(productIds[index])
   const readyLines = lines.filter((_, index) => lineReady(index)).length
   const newLineCount = productIds.filter((id) => id === CREATE_NEW).length
-  const readyToSubmit = Boolean(lookups && supplierReady && readyLines === lines.length && confirmed)
+  const readyToSubmit = Boolean(lookups && supplierReady && lines.length > 0 && readyLines === lines.length && confirmed)
 
   const submit = async () => {
     if (!readyToSubmit) {
       setError(
-        "Choisissez ou créez le fournisseur et un article ERP pour chaque ligne, puis confirmez la réception.",
+        lines.length === 0
+          ? "Aucune ligne d’article n’a été lue sur ce document : l’enregistrement est impossible."
+          : "Choisissez ou créez le fournisseur et un article du catalogue pour chaque ligne, puis cochez la confirmation de réception.",
       )
       return
     }
@@ -1284,7 +1367,7 @@ function IntegrationDialog({
       await onIntegrated()
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "Transmission ERP impossible",
+        reason instanceof Error ? reason.message : "Enregistrement impossible",
       )
     } finally {
       setSaving(false)
@@ -1316,7 +1399,9 @@ function IntegrationDialog({
   const extractedSupplier = item.extraction?.fields?.supplier ? String(item.extraction.fields.supplier) : null
   const invoiceNum = item.extraction?.fields?.invoiceNumber ? String(item.extraction.fields.invoiceNumber) : null
   const totalTtc = totals?.ttc ? String(totals.ttc) : null
-  const agencyName = (item as WorkflowDocument).agency ?? "Tunis Centre"
+  const stampDuty = totals?.stamp !== undefined && totals.stamp !== null && totals.stamp !== "" ? String(totals.stamp) : null
+  // The agency is the one the document was uploaded for; it is never assumed.
+  const agencyName = item.agency ?? null
 
   if (createdInvoiceId) {
     return (
@@ -1332,35 +1417,41 @@ function IntegrationDialog({
             <div className="so-success-icon-badge">
               <Icon name="check" size={32} />
             </div>
-            <p className="so-eyebrow">Transmission réussie à 100%</p>
+            <p className="so-eyebrow">Bac à sable de démonstration — aucune écriture ERP</p>
             <h2 id={titleId} style={{ margin: "4px 0", fontSize: 20 }}>
-              Facture enregistrée & Stock réceptionné
+              Facture enregistrée dans le bac à sable
             </h2>
             <p className="so-aside-copy" style={{ margin: "4px 0 16px", maxWidth: 480, fontSize: 12 }}>
-              La facture fournisseur a été comptabilisée dans les achats et les articles ont été réceptionnés dans le stock de votre agence.
+              La facture fournisseur et la réception en stock ont été enregistrées dans le {SANDBOX} (base locale). Rien n’a été écrit dans un ERP.
             </p>
             
             <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "14px 20px", width: "100%", maxWidth: 460, textAlign: "left" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, paddingBottom: 8, borderBottom: "1px solid #e2e8f0" }}>
                 <span style={{ fontSize: 11, color: "#64748b" }}>N° Facture Achats</span>
                 <span className="so-success-invoice-ref" style={{ fontWeight: 700, color: "#0f172a" }}>
-                  {invoiceNum || "FC-2026-00125"}
+                  {invoiceNum ?? NOT_READ}
                 </span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                 <span style={{ fontSize: 11, color: "#64748b" }}>Fournisseur catalogue</span>
                 <strong style={{ fontSize: 12, color: "#0f172a" }}>
-                  {lookups?.suppliers.find((s) => s.id === supplierId)?.name || newSupplier.name || extractedSupplier || "Fournisseur"}
+                  {lookups?.suppliers.find((s) => s.id === supplierId)?.name || newSupplier.name || extractedSupplier || "N/D"}
                 </strong>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                <span style={{ fontSize: 11, color: "#64748b" }}>Agence & Stocks</span>
-                <strong style={{ fontSize: 12, color: "#0f172a" }}>{agencyName} (Articles réceptionnés)</strong>
+                <span style={{ fontSize: 11, color: "#64748b" }}>Agence (stock du bac à sable)</span>
+                <strong style={{ fontSize: 12, color: "#0f172a" }}>{agencyName ?? "N/D (agence non renvoyée par le serveur)"}</strong>
               </div>
               {totalTtc && (
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontSize: 11, color: "#64748b" }}>Montant comptabilisé</span>
+                  <span style={{ fontSize: 11, color: "#64748b" }}>Montant TTC enregistré</span>
                   <strong style={{ fontSize: 12, color: "#0b7959" }}>{totalTtc} TND TTC</strong>
+                </div>
+              )}
+              {stampDuty && (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                  <span style={{ fontSize: 11, color: "#64748b" }}>Timbre fiscal lu sur la facture</span>
+                  <strong style={{ fontSize: 12, color: "#0f172a" }}>{stampDuty} TND — inclus dans le TTC (le bac à sable n’a pas de colonne timbre)</strong>
                 </div>
               )}
             </div>
@@ -1372,7 +1463,7 @@ function IntegrationDialog({
                   icon="cart"
                   onClick={() => {
                     onClose()
-                    onNavigate("purchases", { search: invoiceNum || "FC-2026-00125" })
+                    onNavigate("purchases", { search: invoiceNum || createdInvoiceId })
                   }}
                 >
                   Voir dans les Achats
@@ -1384,7 +1475,7 @@ function IntegrationDialog({
                   icon="stock"
                   onClick={() => {
                     onClose()
-                    onNavigate("inventory", { tab: "movements", search: invoiceNum || "FC-2026-00125" })
+                    onNavigate("inventory", { tab: "movements", search: invoiceNum || createdInvoiceId })
                   }}
                 >
                   Voir dans les Stocks
@@ -1416,10 +1507,10 @@ function IntegrationDialog({
           >
             <Icon name="close" size={18} />
           </button>
-          <p className="so-eyebrow">Intégration Contrôlée ERP • Achats & Stock</p>
-          <h2 id={titleId}>Transmettre aux achats et au stock</h2>
+          <p className="so-eyebrow">Bac à sable de démonstration • Achats & stock (aucune écriture ERP)</p>
+          <h2 id={titleId}>Enregistrer dans les achats et le stock du bac à sable</h2>
           <p className="so-aside-copy">
-            Vérifiez les correspondances fournisseurs et articles. La confirmation crée la facture fournisseur comptabilisée et réceptionne immédiatement les articles dans le stock.
+            Vérifiez les correspondances fournisseur et articles. La confirmation crée la facture fournisseur et la réception en stock dans le {SANDBOX} ; rien n’est écrit dans un ERP.
           </p>
 
           <div className="so-doc-summary-chips">
@@ -1441,12 +1532,16 @@ function IntegrationDialog({
                 <strong style={{ color: "var(--so-blue-dark)" }}>{totalTtc} DT</strong>
               </div>
             )}
-            {agencyName && (
+            {stampDuty && (
               <div className="so-summary-chip">
-                <span>Agence :</span>
-                <strong>{agencyName}</strong>
+                <span>Timbre fiscal :</span>
+                <strong>{stampDuty} DT</strong>
               </div>
             )}
+            <div className="so-summary-chip">
+              <span>Agence :</span>
+              <strong>{agencyName ?? "N/D"}</strong>
+            </div>
           </div>
         </div>
 
@@ -1459,14 +1554,14 @@ function IntegrationDialog({
           {!lookups && !error && (
             <div className="so-loading" role="status">
               <span />
-              Chargement du catalogue ERP…
+              Chargement du catalogue…
             </div>
           )}
           {lookups && (
             <>
               <div className="so-supplier-card">
                 <div className="so-supplier-card-header">
-                  <span>Fournisseur ERP (Comptabilité Achats)</span>
+                  <span>Fournisseur du catalogue (bac à sable)</span>
                   {extractedSupplier && (
                     <span className="so-supplier-extracted-badge">
                       Extrait : {extractedSupplier}
@@ -1489,7 +1584,7 @@ function IntegrationDialog({
                     }}
                   >
                     <option value="">Sélectionner un fournisseur ({filteredSuppliers.length})</option>
-                    <option value={CREATE_NEW}>➕ Créer un nouveau fournisseur dans l’ERP</option>
+                    <option value={CREATE_NEW}>➕ Créer un nouveau fournisseur dans le bac à sable</option>
                     {filteredSuppliers.map((supplier) => (
                       <option key={supplier.id} value={supplier.id}>
                         {supplier.name} ({supplier.id})
@@ -1500,7 +1595,7 @@ function IntegrationDialog({
                 {supplierId === CREATE_NEW && (
                   <div className="so-new-entity">
                     <p className="so-new-entity-hint">
-                      <Icon name="spark" size={12} /> Fournisseur absent du catalogue : il sera créé dans l’ERP à la confirmation.
+                      <Icon name="spark" size={12} /> Fournisseur absent du catalogue : il sera créé dans le bac à sable à la confirmation.
                     </p>
                     <div className="so-new-entity-grid">
                       <input
@@ -1536,6 +1631,12 @@ function IntegrationDialog({
                 </button>
               </div>
 
+              {lines.length === 0 && (
+                <div className="so-alert so-alert--error" role="alert">
+                  Aucune ligne d’article n’a été lue sur ce document. Aucune ligne de remplacement n’est créée :
+                  l’enregistrement reste impossible tant que les lignes ne sont pas lues.
+                </div>
+              )}
               <div className="so-integration-lines">
                 {lines.map((line, index) => {
                   const filteredProducts = getFilteredProducts(index)
@@ -1548,10 +1649,10 @@ function IntegrationDialog({
                       <div className="so-line-match-header">
                         <span className="so-line-match-title">
                           <span className="so-line-idx-badge">{index + 1}</span>
-                          {String(line.description ?? "Article")}
+                          {String(line.description ?? "Désignation non lue")}
                         </span>
                         <span className="so-line-match-amount">
-                          {String(line.quantity ?? "1")} × {String(line.unitPrice ?? "")} TND
+                          {String(line.quantity ?? "quantité non lue")} × {String(line.unitPrice ?? "prix non lu")} TND
                           {line.lineHt ? ` • Total HT: ${String(line.lineHt)} TND` : ""}
                         </span>
                       </div>
@@ -1605,12 +1706,12 @@ function IntegrationDialog({
                           }}
                         >
                           <option value="">
-                            Rapprocher avec un article ERP ({filteredProducts.length} disponibles)
+                            Rapprocher avec un article du catalogue ({filteredProducts.length} disponibles)
                           </option>
-                          <option value={CREATE_NEW}>➕ Créer un nouvel article dans l’ERP</option>
+                          <option value={CREATE_NEW}>➕ Créer un nouvel article dans le bac à sable</option>
                           {filteredProducts.map((product) => (
                             <option key={product.id} value={product.id}>
-                              {product.sku} — {product.name} (Stock coût: {product.unitCost ?? 0} DT)
+                              {product.sku} — {product.name} ({product.unitCost === null ? "coût N/D" : `coût ${product.unitCost} DT`})
                             </option>
                           ))}
                         </select>
@@ -1618,8 +1719,8 @@ function IntegrationDialog({
                       {productIds[index] === CREATE_NEW && (
                         <div className="so-new-entity">
                           <p className="so-new-entity-hint">
-                            <Icon name="spark" size={12} /> Article absent du catalogue : il sera créé dans l’ERP
-                            (coût unitaire {String(line.unitPrice ?? "")} TND, TVA {String(line.vatRate ?? "")}%) puis réceptionné en stock.
+                            <Icon name="spark" size={12} /> Article absent du catalogue : il sera créé dans le bac à sable
+                            (coût unitaire {String(line.unitPrice ?? "non lu")} TND, TVA {line.vatRate === undefined || line.vatRate === null || line.vatRate === "" ? "non lue" : `${String(line.vatRate)} %`}) puis réceptionné en stock.
                           </p>
                           <div className="so-new-entity-grid">
                             <input
@@ -1666,7 +1767,7 @@ function IntegrationDialog({
                   }}
                 />
                 <span>
-                  Je confirme la réception physique des articles et la création de la facture d’achat avec mise à jour immédiate des stocks dans l’ERP.
+                  Je confirme la réception physique des articles et la création de la facture d’achat avec mise à jour du stock dans le {SANDBOX} (aucune écriture ERP).
                 </span>
               </label>
             </>
@@ -1675,9 +1776,9 @@ function IntegrationDialog({
 
         <div className="so-integration-dialog-footer">
           <div className="so-dialog-footer-hint">
-            <span>{readyToSubmit ? "Prêt pour transmission" : "Rapprochement incomplet"} •</span>
+            <span>{readyToSubmit ? "Prêt pour l’enregistrement" : !confirmed && lines.length > 0 && readyLines === lines.length && supplierReady ? "Confirmation de réception à cocher" : "Rapprochement incomplet"} •</span>
             <strong>{readyLines}/{lines.length} article{lines.length > 1 ? "s" : ""}</strong>
-            {newLineCount > 0 && <span>• {newLineCount} à créer dans l’ERP</span>}
+            {newLineCount > 0 && <span>• {newLineCount} à créer dans le bac à sable</span>}
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <Button variant="secondary" onClick={onClose} disabled={saving}>
@@ -1689,7 +1790,7 @@ function IntegrationDialog({
               onClick={() => void submit()}
               disabled={saving || !readyToSubmit}
             >
-              {saving ? "Transmission en cours…" : "Confirmer et intégrer à l’ERP"}
+              {saving ? "Enregistrement en cours…" : "Confirmer et enregistrer dans le bac à sable"}
             </Button>
           </div>
         </div>
@@ -1791,7 +1892,7 @@ function DetailDialog({
             <dd>{formatSize(item.size)}</dd>
           </div>
           <div>
-            <dt>Soumission ERP</dt>
+            <dt>{item.erpSubmission.status === "integrated" ? "Enregistrement" : "Soumission ERP"}</dt>
             <dd>
               {erpLabel(item.erpSubmission.status)}
               {item.erpSubmission.invoiceNumber ? ` (N° ${item.erpSubmission.invoiceNumber})` : ""}
@@ -1801,7 +1902,7 @@ function DetailDialog({
         {item.erpSubmission.status === "integrated" && (
           <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 8, padding: "10px 14px", margin: "12px 0 4px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-              <span style={{ fontSize: 12, color: "#166534", fontWeight: 700 }}>✓ Intégrée dans l’ERP</span>
+              <span style={{ fontSize: 12, color: "#166534", fontWeight: 700 }}>✓ Enregistrée dans le {SANDBOX} (aucune écriture ERP)</span>
               <span style={{ fontSize: 13, fontWeight: 700, color: "#0f172a" }}>
                 {item.erpSubmission.invoiceNumber ? `Facture N° ${item.erpSubmission.invoiceNumber}` : item.erpSubmission.invoiceId}
               </span>
@@ -1809,16 +1910,16 @@ function DetailDialog({
             <div style={{ fontSize: 11, color: "#15803d" }}>
               {item.erpSubmission.supplierName ? <>Fournisseur : <strong>{item.erpSubmission.supplierName}</strong> • </> : ""}
               {item.erpSubmission.totalTtc ? <>Montant : <strong>{item.erpSubmission.totalTtc.toFixed(3)} DT TTC</strong> • </> : ""}
-              Articles réceptionnés en stock (agence).
+              Réception enregistrée dans le stock du bac à sable.
             </div>
           </div>
         )}
         <div className="so-honesty-note">
           <Icon name="info" size={16} />
           <p>
-            Champs manquants :{" "}
-            {item.extraction?.missingFields.join(", ") || "aucun signalé"}. Ce
-            résumé reflète les données validées par le serveur.
+            Champs non lus :{" "}
+            {item.extraction?.missingFields.map(fieldLabel).join(", ") || "aucun signalé"}. Ce
+            résumé reprend les données renvoyées par le serveur.
           </p>
         </div>
         <div className="so-dialog-actions" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", marginTop: 20 }}>
@@ -1841,7 +1942,7 @@ function DetailDialog({
                   onIntegrate(item)
                 }}
               >
-                Transmettre à l’ERP
+                Enregistrer dans le bac à sable
               </Button>
             )}
             {item.erpSubmission.status === "integrated" && onNavigate && (
@@ -2007,7 +2108,7 @@ function HistoryPanel({
                 <th>Agence</th>
                 <th>Importé le</th>
                 <th>Statut</th>
-                <th>ERP</th>
+                <th>Bac à sable</th>
                 <th>
                   <span className="so-visually-hidden">Actions</span>
                 </th>
@@ -2034,13 +2135,13 @@ function HistoryPanel({
                   <td data-label="Statut">
                     <StatusBadge status={item.status} />
                   </td>
-                  <td data-label="ERP">
+                  <td data-label="Bac à sable">
                     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                       <span style={{ fontWeight: 600 }}>{erpLabel(item.erpSubmission.status)}</span>
                       {item.erpSubmission.status === "integrated" ? (
                         <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                           <small style={{ color: "#0b7959", fontWeight: 700 }}>
-                            ✓ {item.erpSubmission.invoiceNumber ? `N° ${item.erpSubmission.invoiceNumber}` : "Facture intégrée"}
+                            ✓ {item.erpSubmission.invoiceNumber ? `N° ${item.erpSubmission.invoiceNumber}` : "Facture enregistrée"}
                           </small>
                           {item.erpSubmission.supplierName && (
                             <small style={{ color: "var(--so-muted)", fontSize: 11 }}>
@@ -2050,7 +2151,7 @@ function HistoryPanel({
                           )}
                         </div>
                       ) : item.status === "approved" ? (
-                        <small style={{ color: "var(--so-blue-dark)", fontWeight: 600 }}>Prête à transmettre</small>
+                        <small style={{ color: "var(--so-blue-dark)", fontWeight: 600 }}>Prête à enregistrer</small>
                       ) : (
                         <small style={{ color: "var(--so-muted)" }}>En attente d’approbation</small>
                       )}
@@ -2064,7 +2165,7 @@ function HistoryPanel({
                           icon="send"
                           onClick={() => void handleIntegrateDirect(item.id)}
                         >
-                          Transmettre
+                          Enregistrer
                         </Button>
                       )}
                       {item.erpSubmission.status === "integrated" && onNavigate && (
@@ -2080,7 +2181,7 @@ function HistoryPanel({
                           }
                           title={`Ouvrir la facture ${item.erpSubmission.invoiceNumber ?? ""} dans les Achats`}
                         >
-                          Voir ERP
+                          Voir les achats
                         </Button>
                       )}
                       <Button
@@ -2118,8 +2219,14 @@ function HistoryPanel({
 
 export default function SmartOcrModule({
   onNavigate,
+  userId,
+  userAgencies,
 }: {
   onNavigate?: (module: string, options?: { search?: string; tab?: string }) => void
+  /** Session user id (GET /me). */
+  userId?: string
+  /** Agencies of the session; ["*"] means every agency of the data source. */
+  userAgencies?: string[]
 } = {}) {
   const [tab, setTab] = useState<TabId>("import")
   const [historyCount, setHistoryCount] = useState<number>()
@@ -2129,6 +2236,32 @@ export default function SmartOcrModule({
   const [notice, setNotice] = useState("")
   const [activeIntegrationDoc, setActiveIntegrationDoc] =
     useState<DocumentResponse | null>(null)
+
+  // Agency of the uploaded document: chosen by the user among the agencies of their scope.
+  // Pre-selected only when the scope holds exactly one agency.
+  const [agencies, setAgencies] = useState<string[]>()
+  const [agenciesError, setAgenciesError] = useState("")
+  const [agency, setAgency] = useState("")
+  useEffect(() => {
+    let active = true
+    if (!userAgencies) return
+    const apply = (names: string[]) => {
+      if (!active) return
+      setAgencies(names)
+      setAgency((current) => (names.includes(current) ? current : names.length === 1 ? names[0] : ""))
+    }
+    if (!userAgencies.includes("*")) apply(userAgencies)
+    else
+      api
+        .lookups()
+        .then((lookups) => apply(lookups.agencies.map((entry) => entry.name)))
+        .catch((reason) => {
+          if (active) setAgenciesError(reason instanceof Error ? reason.message : "source indisponible")
+        })
+    return () => {
+      active = false
+    }
+  }, [userAgencies])
 
   const refreshCount = useCallback(() => {
     api
@@ -2143,11 +2276,15 @@ export default function SmartOcrModule({
 
   const upload = async (file?: File) => {
     if (!file || uploading) return
+    setNotice("")
+    if (!agency) {
+      setError("Choisissez l’agence du document avant de l’importer.")
+      return
+    }
     setUploading(true)
     setError("")
-    setNotice("")
     try {
-      const document = await api.upload(file)
+      const document = await api.upload(file, agency)
       setResult(await api.document(document.id).catch(() => document))
       setTab("review")
       void refreshCount()
@@ -2183,7 +2320,7 @@ export default function SmartOcrModule({
           <h1>Traitement intelligent des factures</h1>
           <p>
             Import sécurisé, extraction disponible et contrôle humain avant
-            toute intégration ERP.
+            tout enregistrement dans le {SANDBOX}.
           </p>
         </div>
         <div className="so-heading-actions">
@@ -2204,9 +2341,9 @@ export default function SmartOcrModule({
           <Icon name="shield" size={18} />
         </span>
         <div>
-          <strong>Traitement piloté par le serveur et intégré à l’ERP</strong>
+          <strong>Traitement piloté par le serveur — {SANDBOX} (aucune écriture ERP)</strong>
           <p>
-            Validation comptable stricte, contrôle humain et rapprochement avec le catalogue d’achats et la gestion des stocks.
+            Contrôles de cohérence, validation par une seconde personne et rapprochement avec le catalogue du bac à sable. Rien n’est écrit dans un ERP.
           </p>
         </div>
       </div>
@@ -2238,6 +2375,13 @@ export default function SmartOcrModule({
         <UploadPanel
           uploading={uploading}
           onUpload={(file) => void upload(file)}
+          agencies={agencies}
+          agenciesError={agenciesError}
+          agency={agency}
+          onAgency={(next) => {
+            setAgency(next)
+            setError("")
+          }}
         />
       )}
       {tab === "review" && (
@@ -2246,6 +2390,7 @@ export default function SmartOcrModule({
           onUpload={() => setTab("import")}
           onChanged={setResult}
           onNavigate={onNavigate}
+          userId={userId}
         />
       )}
       {tab === "history" && (

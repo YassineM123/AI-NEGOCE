@@ -102,12 +102,12 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
     return html.replace(`<!-- ${slotName} -->`, content)
   }
 
-  const title = config.title ?? "Nexora"
+  const title = config.title ?? "AI-NÉGOCE — Application de démonstration"
   const description = config.description ?? ""
   // Imported HTML keeps its own favicon; new Makes default to the Make product icon.
   const favicon = config.icons?.icon ?? "/favicon.svg"
   const socialImage = config.openGraph?.image ?? ""
-  const language = sanitizeHtmlValue(config.language) || "en"
+  const language = sanitizeHtmlValue(config.language) || "fr"
   const googleAnalyticsId = sanitizeHtmlValue(
     config.analytics?.googleAnalyticsId,
   )

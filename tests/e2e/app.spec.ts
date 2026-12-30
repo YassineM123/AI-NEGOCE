@@ -14,6 +14,17 @@ const go = async (page: Page, label: string) => {
   await page.locator(".nav-item", { hasText: label }).first().click()
   await expect(page.locator(".topbar")).toContainText(label)
 }
+const ASSISTANT = "Assistant à règles"
+/** Smart OCR never assumes an agency: an administrator must choose one before importing. */
+const chooseAgency = async (page: Page, agency = "Tunis Centre") => {
+  const select = page.getByLabel("Agence du document")
+  await expect(select.locator("option", { hasText: agency })).toBeAttached()
+  await select.selectOption(agency)
+}
+const openSmartOcr = async (page: Page) => {
+  await go(page, "Smart OCR")
+  await chooseAgency(page)
+}
 
 let consoleErrors: string[] = []
 let failedRequests: string[] = []
@@ -35,7 +46,7 @@ test("dashboard loads without console errors or failed requests", async ({ page 
 })
 
 test("sidebar navigation reaches every module", async ({ page }) => {
-  for (const label of ["Ventes", "Achats", "Stocks", "Finance", "Smart OCR", "BI 360", "AI Copilot", "Paramètres", "Tableau de bord"]) await go(page, label)
+  for (const label of ["Ventes", "Achats", "Stocks", "Finance", "Smart OCR", "BI 360", ASSISTANT, "Paramètres", "Tableau de bord"]) await go(page, label)
   expect(consoleErrors).toEqual([])
 })
 
@@ -176,7 +187,7 @@ test.describe("BI 360", () => {
 test.describe("Smart OCR", () => {
   test("the protected original is fetched with the session and rendered", async ({ page }) => {
     const name = `viewer-${crypto.randomUUID().slice(0, 8)}.png`
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     const fileResponse = page.waitForResponse(
       (response) =>
         /\/api\/v1\/documents\/[0-9a-f-]+\/file$/.test(response.url()) &&
@@ -191,7 +202,7 @@ test.describe("Smart OCR", () => {
   })
 
   test("upload a real invoice image: stored, fields left empty, no ERP success claimed", async ({ page }) => {
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     await page.locator('input[type="file"]').setInputFiles({ name: "facture.png", mimeType: "image/png", buffer: uniquePng() })
     await expect(page.getByText("Révision humaine requise")).toBeVisible()
     await expect(page.getByText(/Soumission ERP : non effectuée/)).toBeVisible()
@@ -222,7 +233,7 @@ test.describe("Smart OCR", () => {
     await page.route("**/api/v1/documents/11111111-1111-4111-8111-111111111111/file", (route) =>
       route.fulfill({ status: 200, contentType: "image/png", body: uniquePng() }),
     )
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     await page.locator('input[type="file"]').setInputFiles({ name: "sans-coordonnees.png", mimeType: "image/png", buffer: uniquePng() })
     const source = page.getByRole("button", { name: "Voir dans le document" })
     await expect(source).toBeDisabled()
@@ -245,7 +256,7 @@ test.describe("Smart OCR", () => {
   })
 
   test("a duplicate upload opens the existing document", async ({ page }) => {
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     const file = { name: "dup.png", mimeType: "image/png", buffer: uniquePng() }
     await page.locator('input[type="file"]').setInputFiles(file)
     await expect(page.getByText("Révision humaine requise")).toBeVisible()
@@ -256,13 +267,13 @@ test.describe("Smart OCR", () => {
     await expect(page.locator(".warning-box")).toHaveCount(0)
   })
   test("a forged image is refused with a visible message", async ({ page }) => {
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     await page.locator('input[type="file"]').setInputFiles({ name: "fake.png", mimeType: "image/png", buffer: fs.readFileSync("fixtures/adverse/upload/fake_image.png") })
     await expect(page.locator(".warning-box")).toContainText("Import refusé")
   })
   test("the history lists real imports and never the refused upload", async ({ page }) => {
     const name = `historique-${crypto.randomUUID().slice(0, 8)}.png`
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: uniquePng() })
     await expect(page.getByText("Révision humaine requise")).toBeVisible()
     await go(page, "Smart OCR")
@@ -275,7 +286,7 @@ test.describe("Smart OCR", () => {
   })
   test("keyboard navigation and document dialog remain accessible", async ({ page }) => {
     const name = `accessible-${crypto.randomUUID().slice(0, 8)}.png`
-    await go(page, "Smart OCR")
+    await openSmartOcr(page)
     const tablist = page.getByRole("tablist", { name: "Étapes Smart OCR" })
     const importTab = tablist.getByRole("tab", { name: /Importer/ })
     await expect(importTab).toHaveAttribute("aria-selected", "true")
@@ -305,13 +316,13 @@ test.describe("Smart OCR", () => {
   })
 })
 
-test.describe("AI Copilot", () => {
+test.describe("Assistant à règles", () => {
   const ask = async (page: Page, q: string) => {
-    await page.getByPlaceholder(/Posez une question/).fill(q)
-    await page.getByPlaceholder(/Posez une question/).press("Enter")
+    await page.getByPlaceholder(/Question en français/).fill(q)
+    await page.getByPlaceholder(/Question en français/).press("Enter")
   }
   test("grounded answer with sources, then a server-side refusal", async ({ page }) => {
-    await go(page, "AI Copilot")
+    await go(page, ASSISTANT)
     await ask(page, "Quelle est la marge brute ?")
     await expect(page.locator(".answer-card")).toContainText("Chiffre d'affaires HT : 52752842.587 TND")
     await expect(page.locator(".sources")).toContainText(/[1-9]\d* enregistrement/)
@@ -319,7 +330,7 @@ test.describe("AI Copilot", () => {
     await expect(page.getByText("Demande refusée côté serveur")).toBeVisible()
   })
   test("answers never show figures the API did not return", async ({ page }) => {
-    await go(page, "AI Copilot")
+    await go(page, ASSISTANT)
     await ask(page, "Quels produits sont à réapprovisionner ?")
     await expect(page.locator(".answer-card")).toContainText("seuil de réapprovisionnement")
     await expect(page.locator(".answer-card")).not.toContainText("428 650")
@@ -327,7 +338,7 @@ test.describe("AI Copilot", () => {
   })
   test("an API failure shows an error and no invented numbers", async ({ page }) => {
     await page.route("**/copilot/query", (r) => r.abort())
-    await go(page, "AI Copilot")
+    await go(page, ASSISTANT)
     await ask(page, "Quelle est la marge brute ?")
     await expect(page.locator(".answer-card")).toContainText(/Failed to fetch|Erreur/)
     await expect(page.locator(".answer-card")).not.toContainText("205 590")
@@ -338,11 +349,11 @@ test("browser refresh keeps the application usable", async ({ page }) => {
   await go(page, "BI 360")
   await page.reload()
   await expect(page.locator(".topbar")).toBeVisible()
-  await go(page, "AI Copilot")
+  await go(page, ASSISTANT)
 })
 
 test("layout has no horizontal page scroll", async ({ page }) => {
-  for (const label of ["Tableau de bord", "BI 360", "Smart OCR", "AI Copilot"]) {
+  for (const label of ["Tableau de bord", "BI 360", "Smart OCR", ASSISTANT]) {
     await go(page, label)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow, `${label} overflows by ${overflow}px`).toBeLessThanOrEqual(1)
@@ -361,7 +372,7 @@ test("layout has no horizontal page scroll", async ({ page }) => {
 test("accessibility basics", async ({ page }) => {
   const lang = await page.evaluate(() => document.documentElement.lang)
   expect(lang).toMatch(/^[a-z]{2}(-[A-Z]{2})?$/)
-  for (const label of ["Tableau de bord", "BI 360", "AI Copilot"]) {
+  for (const label of ["Tableau de bord", "BI 360", ASSISTANT]) {
     await go(page, label)
     const unnamed = await page.evaluate(() =>
       [...document.querySelectorAll("button")].filter((b) => !(b.textContent?.trim() || b.getAttribute("aria-label") || b.getAttribute("title"))).length,
@@ -389,5 +400,178 @@ test.describe("environment labels", () => {
     await expect(content).toContainText("non vérifiées par un expert-comptable")
     await page.locator(".settings-nav button", { hasText: "Intégrations" }).click()
     await expect(content).toContainText("Non configuré")
+  })
+})
+
+// Audit 2026-12-30: the 8443 application follows the hardened API (roles, four-eyes approval,
+// export modules, error envelopes) and no longer shows values or capabilities it does not have.
+test.describe("audit corrections", () => {
+  const switchIdentity = async (page: Page, identity: string, name: RegExp) => {
+    await page.getByLabel("Identité de test (développement)").selectOption(identity)
+    await expect(page.locator(".user-card")).toContainText(name)
+  }
+  // The development identity switch is hidden on narrow screens.
+  const desktopOnly = () => test.skip(test.info().project.name !== "desktop", "identity switch is a desktop development tool")
+
+  test("BI 360 export is offered only for the tabs the export route knows", async ({ page }) => {
+    await go(page, "BI 360")
+    await expect(page.getByRole("button", { name: "Export CSV" })).toBeEnabled()
+    await page.locator(".bi-tab-btn", { hasText: "Diagnostics" }).click()
+    const csv = page.getByRole("button", { name: "Export CSV" })
+    await expect(csv).toBeDisabled()
+    await expect(csv).toHaveAttribute("title", "Export non disponible pour cet onglet")
+    await expect(page.getByRole("button", { name: "Export JSON" })).toBeDisabled()
+    await expect(page.getByRole("note")).toHaveText("Export non disponible pour cet onglet")
+  })
+
+  test("a commercial profile is not offered the BI tabs its role cannot read", async ({ page }) => {
+    desktopOnly()
+    await go(page, "BI 360")
+    await expect(page.locator(".bi-tab-btn", { hasText: "Rentabilité & Marges" })).toBeVisible()
+    await switchIdentity(page, "commercial-tunis", /Commercial/)
+    await go(page, "BI 360")
+    await expect(page.locator(".bi-tab-btn", { hasText: "Ventes & Clients" })).toBeVisible()
+    for (const hidden of ["Rentabilité & Marges", "Achats & Fournisseurs", "Finances & Créances"])
+      await expect(page.locator(".bi-tab-btn", { hasText: hidden })).toHaveCount(0)
+    // The server remains the authority: a refused export is explained, not shown as a crash.
+    const refused = page.waitForResponse((r) => r.url().includes("/api/v1/bi/360/export"))
+    await page.locator(".bi-tab-btn", { hasText: "Ventes & Clients" }).click()
+    await page.route("**/api/v1/bi/360/export**", (route) => {
+      const url = new URL(route.request().url())
+      url.searchParams.set("module", "finance")
+      return route.continue({ url: url.toString() })
+    })
+    await page.getByRole("button", { name: "Export CSV" }).click()
+    expect((await refused).status()).toBe(403)
+    await expect(page.locator(".bi-container").first()).toContainText("Export refusé : votre rôle ne donne pas accès aux données finance")
+  })
+
+  test("a rate-limited or invalid request is explained in French", async ({ page }) => {
+    await page.route("**/api/v1/bi/360/cockpit**", (route) =>
+      route.fulfill({ status: 429, contentType: "application/json", body: JSON.stringify({ error: { code: "RATE_LIMITED", message: "Trop de requêtes : réessayez dans une minute" } }) }),
+    )
+    await go(page, "BI 360")
+    await expect(page.locator(".bi-container").first()).toContainText("Trop de requêtes envoyées en peu de temps : patientez une minute")
+    await page.unroute("**/api/v1/bi/360/cockpit**")
+    await page.route("**/api/v1/bi/360/cockpit**", (route) =>
+      route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "AGENCY_NOT_FOUND", message: "Agence inconnue dans la source de données" } }) }),
+    )
+    await page.locator(".bi-btn-reset").click()
+    await page.locator(".bi-filter-group", { hasText: "Période" }).locator("select.bi-select").selectOption("all")
+    await expect(page.locator(".bi-container").first()).toContainText("Agence inconnue dans la source de données : choisissez une agence de la liste")
+  })
+
+  test("the assistant is presented as rule-based and only suggests supported French questions", async ({ page }) => {
+    await go(page, ASSISTANT)
+    await expect(page.locator(".ai-status")).toHaveText(/Assistant à règles \(réponses déterministes\)/)
+    await expect(page.locator(".copilot-shell")).not.toContainText(/Derja|العربية|AI Copilot|Streaming SSE/)
+    const prompts = page.locator(".prompt-grid button")
+    await expect(prompts).toHaveCount(4)
+    await prompts.filter({ hasText: "Compare les agences" }).click()
+    await expect(page.locator(".answer-card").last()).toContainText("Comparaison sur")
+    await expect(page.locator(".answer-card").last()).not.toContainText("Question non prise en charge")
+    // Every follow-up offered after an answer is a question the router answers.
+    const followup = page.locator(".followups button").first()
+    const question = (await followup.innerText()).trim()
+    await followup.click()
+    await expect(page.locator(".user-bubble").last()).toHaveText(question)
+    await expect(page.locator(".answer-card").last()).toContainText("Périmètre :")
+    await expect(page.locator(".answer-card").last()).not.toContainText("Question non prise en charge")
+  })
+
+  test("a causal question gets figures and an explicit absence of causal analysis", async ({ page }) => {
+    await go(page, ASSISTANT)
+    await page.getByPlaceholder(/Question en français/).fill("Pourquoi notre marge a-t-elle baissé en février ?")
+    await page.getByPlaceholder(/Question en français/).press("Enter")
+    const answer = page.locator(".answer-card").last()
+    await expect(answer).toContainText("Aucune explication causale n'est calculée")
+    await expect(answer).toContainText("« février ») n'est pas interprétée")
+    await expect(answer).not.toContainText(/mix produit|impact direct/)
+  })
+
+  test("Smart OCR asks for the agency and never assumes one", async ({ page }) => {
+    await go(page, "Smart OCR")
+    await expect(page.getByLabel("Agence du document")).toHaveValue("")
+    let posted = false
+    page.on("request", (r) => { if (r.method() === "POST" && /\/api\/v1\/documents$/.test(r.url())) posted = true })
+    await page.locator('input[type="file"]').setInputFiles({ name: "sans-agence.png", mimeType: "image/png", buffer: uniquePng() })
+    await expect(page.locator(".warning-box")).toContainText("Choisissez l’agence du document avant de l’importer")
+    expect(posted).toBe(false)
+    await chooseAgency(page, "Sfax")
+    const name = `sfax-${crypto.randomUUID().slice(0, 8)}.png`
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: uniquePng() })
+    await expect(page.getByText("Révision humaine requise")).toBeVisible()
+    expect(posted).toBe(true)
+    // The stored document carries the agency that was chosen, not a default one.
+    await page.getByRole("button", { name: "Historique" }).first().click()
+    await expect(page.locator("tr", { hasText: name })).toContainText("Sfax")
+    await expect(page.locator("tr", { hasText: name })).not.toContainText("Tunis Centre")
+  })
+
+  test("the uploader is told why approval is locked; a second identity is not", async ({ page }) => {
+    desktopOnly()
+    const name = `quatre-yeux-${crypto.randomUUID().slice(0, 8)}.png`
+    await openSmartOcr(page)
+    await page.locator('input[type="file"]').setInputFiles({ name, mimeType: "image/png", buffer: uniquePng() })
+    await expect(page.getByText("Révision humaine requise")).toBeVisible()
+    await expect(page.getByTestId("self-approval-note")).toContainText("Validation par une seconde personne requise — le déposant ne peut pas approuver son propre document")
+    await expect(page.getByRole("button", { name: "Approuver" })).toBeDisabled()
+    await expect(page.getByRole("button", { name: "Approuver" })).toHaveAttribute("title", /seconde personne requise/)
+    // Unread fields are listed as such, in French, and nothing is filled in for them.
+    await expect(page.locator(".so-review-aside").first()).toContainText(/Numéro de facture — non lu/)
+    await switchIdentity(page, "accountant", /Comptable/)
+    await go(page, "Smart OCR")
+    await page.getByRole("button", { name: "Historique" }).first().click()
+    await page.locator("tr", { hasText: name }).getByRole("button", { name: "Examiner" }).click()
+    // The history table also shows status badges: wait for the review header of this document.
+    const header = page.locator(".so-document-header")
+    await expect(header).toContainText(name)
+    await expect(header.getByText("Révision humaine requise")).toBeVisible()
+    await expect(page.getByTestId("self-approval-note")).toHaveCount(0)
+    // Neither the identity nor a token is kept in storage or in the address bar.
+    const stored = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }) + location.href)
+    expect(stored).not.toMatch(/accountant|Bearer|eyJ/)
+  })
+
+  test("the sandbox import dialog invents no line, number or amount and leaves the receipt unticked", async ({ page }) => {
+    const id = "22222222-2222-4222-8222-222222222222"
+    const body = {
+      id,
+      filename: "approuvee-sans-lignes.png",
+      mimeType: "image/png",
+      size: 128,
+      status: "approved",
+      agency: "Sousse",
+      ownerId: "usr-autre",
+      extraction: { fields: { supplier: "Fournisseur lu", totals: { ht: "10.000", vat: "1.900", stamp: "1.000", ttc: "12.900" } }, missingFields: ["invoiceNumber", "lines"], provider: "fixture-contract", confidence: null },
+      capabilities: { canCorrect: false, canApprove: false, canReject: false, canReopen: false, canRetry: false, canIntegrate: true },
+      erpSubmission: { status: "not_submitted", adapter: "none" },
+    }
+    await page.route("**/api/v1/documents", (route) =>
+      route.request().method() === "POST" ? route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(body) }) : route.continue(),
+    )
+    await page.route(`**/api/v1/documents/${id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }))
+    await page.route(`**/api/v1/documents/${id}/file`, (route) => route.fulfill({ status: 200, contentType: "image/png", body: uniquePng() }))
+    await page.route(`**/api/v1/documents/${id}/validation`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ready: false, issues: [], rules: null }) }))
+    await page.route(`**/api/v1/documents/${id}/history`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ events: [] }) }))
+    await openSmartOcr(page)
+    await page.locator('input[type="file"]').setInputFiles({ name: body.filename, mimeType: "image/png", buffer: uniquePng() })
+    await expect(page.locator(".smart-ocr")).toContainText("bac à sable de démonstration (aucune écriture ERP)")
+    await expect(page.locator(".smart-ocr")).not.toContainText(/intégr\w* (à|dans) l’ERP|Transmettre à l’ERP/i)
+    await page.getByRole("button", { name: "Enregistrer dans le bac à sable" }).first().click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog).toContainText("Aucune ligne d’article n’a été lue sur ce document")
+    await expect(dialog).toContainText("Sousse")
+    await expect(dialog).toContainText("Timbre fiscal")
+    await expect(dialog).not.toContainText(/FC-2026-00125|100\.000|Prestation \/ Total|Tunis Centre/)
+    await expect(dialog.getByRole("checkbox")).not.toBeChecked()
+    await expect(dialog.getByRole("button", { name: "Confirmer et enregistrer dans le bac à sable" })).toBeDisabled()
+  })
+
+  test("the shell carries the product name, not the template's", async ({ page }) => {
+    await expect(page).toHaveTitle("AI-NÉGOCE — Application de démonstration")
+    await expect(page.locator(".brand")).toContainText("AI-NÉGOCE (démo)")
+    await expect(page.locator("body")).not.toContainText("Nexora")
+    expect(await page.evaluate(() => document.documentElement.lang)).toBe("fr")
   })
 })
