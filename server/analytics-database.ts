@@ -61,6 +61,11 @@ const datasetSchema=z.object({
     paymentTermsDays:z.number().nonnegative().max(3650),
     representativeId:z.string().nullable(),
   }).strict()).max(100000).optional(),
+  // Additive: TTC totals of posted sales documents (DSO by exhaustion). Absent in older revisions.
+  salesDocuments:z.array(z.object({
+    invoiceId:z.string().min(1),agency:z.string().min(1),date:iso,
+    kind:z.enum(["invoice","credit_note"]),totalTtcTnd:finite.nonnegative(),
+  }).strict()).max(100000).optional(),
   metadata:z.object({
     adapter:z.string(),source:z.string().min(4),currency:z.literal("TND"),
     asOf:iso,lastUpdated:z.string().min(10),
@@ -81,7 +86,8 @@ function validate(data:unknown):Dataset{
        r.orderDate>r.invoiceDate||
        Math.abs((Date.parse(r.invoiceDate+"T00:00:00Z")-Date.parse(r.orderDate+"T00:00:00Z"))/86400000-r.lagDays)>0.01) ||
      parsed.stockMovements?.some(r=>r.date>parsed.metadata.asOf) ||
-     parsed.procurementLines?.some(r=>r.orderDate>parsed.metadata.asOf))
+     parsed.procurementLines?.some(r=>r.orderDate>parsed.metadata.asOf) ||
+     parsed.salesDocuments?.some(r=>r.date>parsed.metadata.asOf))
     throw new Error("ANALYTICS_INVALID_DATE: fact rows after asOf are forbidden")
   return parsed as unknown as Dataset
 }

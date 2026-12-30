@@ -1,6 +1,6 @@
 {
   "asOf": "2026-06-30",
-  "dataset": "datasets/synthetic/v1",
+  "dataset": "var/qa/synthetic-v1",
   "scenarios": [
     {
       "id": "all",
@@ -42,7 +42,95 @@
         },
         "topCustomer": "GROUPE Diba SUARL [FICTIF]",
         "topCustomerRevenue": "236608.917",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 9492,
+          "creditNoteCount": 300,
+          "invoicedRevenue": "53394918.855",
+          "creditNoteAmount": "642076.268",
+          "averageBasket": "5625.255",
+          "cohort": {
+            "outstanding": "15068624.752",
+            "overdue": "12932239.991",
+            "documents": 2745,
+            "buckets": {
+              "not_due": {
+                "amount": "2136384.761",
+                "documents": 381
+              },
+              "late_1_30": {
+                "amount": "1269167.798",
+                "documents": 258
+              },
+              "late_31_60": {
+                "amount": "1627615.308",
+                "documents": 284
+              },
+              "late_61_90": {
+                "amount": "1489197.204",
+                "documents": 267
+              },
+              "late_91_plus": {
+                "amount": "8546259.681",
+                "documents": 1555
+              }
+            },
+            "weightedOverdueDays": "200.797744"
+          },
+          "portfolio": {
+            "outstanding": "15068624.752",
+            "overdue": "12932239.991",
+            "documents": 2745,
+            "buckets": {
+              "not_due": {
+                "amount": "2136384.761",
+                "documents": 381
+              },
+              "late_1_30": {
+                "amount": "1269167.798",
+                "documents": 258
+              },
+              "late_31_60": {
+                "amount": "1627615.308",
+                "documents": 284
+              },
+              "late_61_90": {
+                "amount": "1489197.204",
+                "documents": 267
+              },
+              "late_91_plus": {
+                "amount": "8546259.681",
+                "documents": 1555
+              }
+            },
+            "weightedOverdueDays": "200.797744"
+          },
+          "dsoDays": "134.733569",
+          "settlementDays": "47.051849",
+          "settledPayments": 7524,
+          "stock": {
+            "positions": 7909,
+            "stockOutCount": 316,
+            "dormant": {
+              "active": {
+                "positions": 2656,
+                "value": "61587822.475"
+              },
+              "dormant": {
+                "positions": 3945,
+                "value": "26224514.106"
+              },
+              "neverSold": {
+                "positions": 992,
+                "value": "17028336.802"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -71,7 +159,95 @@
         },
         "topCustomer": "ETS Bafamo [FICTIF]",
         "topCustomerRevenue": "176623.274",
-        "topProduct": "Guide Dian Lite"
+        "topProduct": "Guide Dian Lite",
+        "governed": {
+          "invoiceCount": 1125,
+          "creditNoteCount": 39,
+          "invoicedRevenue": "6613874.613",
+          "creditNoteAmount": "87974.725",
+          "averageBasket": "5879.000",
+          "cohort": {
+            "outstanding": "1916042.310",
+            "overdue": "1516213.044",
+            "documents": 349,
+            "buckets": {
+              "not_due": {
+                "amount": "399829.266",
+                "documents": 58
+              },
+              "late_1_30": {
+                "amount": "242781.261",
+                "documents": 46
+              },
+              "late_31_60": {
+                "amount": "152899.128",
+                "documents": 39
+              },
+              "late_61_90": {
+                "amount": "149801.325",
+                "documents": 28
+              },
+              "late_91_plus": {
+                "amount": "970731.330",
+                "documents": 178
+              }
+            },
+            "weightedOverdueDays": "179.989082"
+          },
+          "portfolio": {
+            "outstanding": "1916042.310",
+            "overdue": "1516213.044",
+            "documents": 349,
+            "buckets": {
+              "not_due": {
+                "amount": "399829.266",
+                "documents": 58
+              },
+              "late_1_30": {
+                "amount": "242781.261",
+                "documents": 46
+              },
+              "late_31_60": {
+                "amount": "152899.128",
+                "documents": 39
+              },
+              "late_61_90": {
+                "amount": "149801.325",
+                "documents": 28
+              },
+              "late_91_plus": {
+                "amount": "970731.330",
+                "documents": 178
+              }
+            },
+            "weightedOverdueDays": "179.989082"
+          },
+          "dsoDays": "131.828037",
+          "settlementDays": "47.837612",
+          "settledPayments": 873,
+          "stock": {
+            "positions": 1354,
+            "stockOutCount": 54,
+            "dormant": {
+              "active": {
+                "positions": 374,
+                "value": "5051881.985"
+              },
+              "dormant": {
+                "positions": 669,
+                "value": "4546308.917"
+              },
+              "neverSold": {
+                "positions": 257,
+                "value": "5179277.950"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -100,7 +276,95 @@
         },
         "topCustomer": "CABINET Mozo SUARL [FICTIF]",
         "topCustomerRevenue": "217079.553",
-        "topProduct": "Poste de travail Difa Plus"
+        "topProduct": "Poste de travail Difa Plus",
+        "governed": {
+          "invoiceCount": 974,
+          "creditNoteCount": 21,
+          "invoicedRevenue": "5354090.511",
+          "creditNoteAmount": "40740.617",
+          "averageBasket": "5497.013",
+          "cohort": {
+            "outstanding": "1556020.665",
+            "overdue": "1342460.010",
+            "documents": 283,
+            "buckets": {
+              "not_due": {
+                "amount": "213560.655",
+                "documents": 31
+              },
+              "late_1_30": {
+                "amount": "145063.447",
+                "documents": 28
+              },
+              "late_31_60": {
+                "amount": "143992.563",
+                "documents": 26
+              },
+              "late_61_90": {
+                "amount": "160506.058",
+                "documents": 24
+              },
+              "late_91_plus": {
+                "amount": "892897.942",
+                "documents": 174
+              }
+            },
+            "weightedOverdueDays": "206.554566"
+          },
+          "portfolio": {
+            "outstanding": "1556020.665",
+            "overdue": "1342460.010",
+            "documents": 283,
+            "buckets": {
+              "not_due": {
+                "amount": "213560.655",
+                "documents": 31
+              },
+              "late_1_30": {
+                "amount": "145063.447",
+                "documents": 28
+              },
+              "late_31_60": {
+                "amount": "143992.563",
+                "documents": 26
+              },
+              "late_61_90": {
+                "amount": "160506.058",
+                "documents": 24
+              },
+              "late_91_plus": {
+                "amount": "892897.942",
+                "documents": 174
+              }
+            },
+            "weightedOverdueDays": "206.554566"
+          },
+          "dsoDays": "135.590993",
+          "settlementDays": "47.095045",
+          "settledPayments": 765,
+          "stock": {
+            "positions": 1282,
+            "stockOutCount": 49,
+            "dormant": {
+              "active": {
+                "positions": 302,
+                "value": "4588304.911"
+              },
+              "dormant": {
+                "positions": 692,
+                "value": "3739385.250"
+              },
+              "neverSold": {
+                "positions": 239,
+                "value": "3859807.559"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -129,7 +393,95 @@
         },
         "topCustomer": "LYCEE Orlu SARL [FICTIF]",
         "topCustomerRevenue": "191956.116",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 2373,
+          "creditNoteCount": 83,
+          "invoicedRevenue": "13364830.616",
+          "creditNoteAmount": "175350.814",
+          "averageBasket": "5632.040",
+          "cohort": {
+            "outstanding": "3776006.442",
+            "overdue": "3245973.169",
+            "documents": 678,
+            "buckets": {
+              "not_due": {
+                "amount": "530033.273",
+                "documents": 88
+              },
+              "late_1_30": {
+                "amount": "257776.325",
+                "documents": 52
+              },
+              "late_31_60": {
+                "amount": "511522.953",
+                "documents": 79
+              },
+              "late_61_90": {
+                "amount": "290303.261",
+                "documents": 61
+              },
+              "late_91_plus": {
+                "amount": "2186370.630",
+                "documents": 398
+              }
+            },
+            "weightedOverdueDays": "203.825007"
+          },
+          "portfolio": {
+            "outstanding": "3776006.442",
+            "overdue": "3245973.169",
+            "documents": 678,
+            "buckets": {
+              "not_due": {
+                "amount": "530033.273",
+                "documents": 88
+              },
+              "late_1_30": {
+                "amount": "257776.325",
+                "documents": 52
+              },
+              "late_31_60": {
+                "amount": "511522.953",
+                "documents": 79
+              },
+              "late_61_90": {
+                "amount": "290303.261",
+                "documents": 61
+              },
+              "late_91_plus": {
+                "amount": "2186370.630",
+                "documents": 398
+              }
+            },
+            "weightedOverdueDays": "203.825007"
+          },
+          "dsoDays": "135.985742",
+          "settlementDays": "43.956416",
+          "settledPayments": 1892,
+          "stock": {
+            "positions": 1780,
+            "stockOutCount": 71,
+            "dormant": {
+              "active": {
+                "positions": 627,
+                "value": "14237178.556"
+              },
+              "dormant": {
+                "positions": 902,
+                "value": "6752349.252"
+              },
+              "neverSold": {
+                "positions": 180,
+                "value": "3185579.799"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -158,7 +510,95 @@
         },
         "topCustomer": "GROUPE Diba SUARL [FICTIF]",
         "topCustomerRevenue": "236608.917",
-        "topProduct": "Guide Dian Lite"
+        "topProduct": "Guide Dian Lite",
+        "governed": {
+          "invoiceCount": 1697,
+          "creditNoteCount": 42,
+          "invoicedRevenue": "9427500.213",
+          "creditNoteAmount": "126639.914",
+          "averageBasket": "5555.392",
+          "cohort": {
+            "outstanding": "2782087.619",
+            "overdue": "2433825.964",
+            "documents": 498,
+            "buckets": {
+              "not_due": {
+                "amount": "348261.655",
+                "documents": 67
+              },
+              "late_1_30": {
+                "amount": "250447.882",
+                "documents": 58
+              },
+              "late_31_60": {
+                "amount": "248382.258",
+                "documents": 47
+              },
+              "late_61_90": {
+                "amount": "257127.673",
+                "documents": 48
+              },
+              "late_91_plus": {
+                "amount": "1677868.151",
+                "documents": 278
+              }
+            },
+            "weightedOverdueDays": "212.723034"
+          },
+          "portfolio": {
+            "outstanding": "2782087.619",
+            "overdue": "2433825.964",
+            "documents": 498,
+            "buckets": {
+              "not_due": {
+                "amount": "348261.655",
+                "documents": 67
+              },
+              "late_1_30": {
+                "amount": "250447.882",
+                "documents": 58
+              },
+              "late_31_60": {
+                "amount": "248382.258",
+                "documents": 47
+              },
+              "late_61_90": {
+                "amount": "257127.673",
+                "documents": 48
+              },
+              "late_91_plus": {
+                "amount": "1677868.151",
+                "documents": 278
+              }
+            },
+            "weightedOverdueDays": "212.723034"
+          },
+          "dsoDays": "143.981379",
+          "settlementDays": "49.049403",
+          "settledPayments": 1333,
+          "stock": {
+            "positions": 1621,
+            "stockOutCount": 60,
+            "dormant": {
+              "active": {
+                "positions": 527,
+                "value": "11416390.842"
+              },
+              "dormant": {
+                "positions": 821,
+                "value": "5718235.272"
+              },
+              "neverSold": {
+                "positions": 213,
+                "value": "3418042.838"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -187,7 +627,95 @@
         },
         "topCustomer": "CLINIQUE Timolu [FICTIF]",
         "topCustomerRevenue": "214931.985",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 3323,
+          "creditNoteCount": 115,
+          "invoicedRevenue": "18634622.902",
+          "creditNoteAmount": "211370.198",
+          "averageBasket": "5607.771",
+          "cohort": {
+            "outstanding": "5038467.716",
+            "overdue": "4393767.804",
+            "documents": 937,
+            "buckets": {
+              "not_due": {
+                "amount": "644699.912",
+                "documents": 137
+              },
+              "late_1_30": {
+                "amount": "373098.883",
+                "documents": 74
+              },
+              "late_31_60": {
+                "amount": "570818.406",
+                "documents": 93
+              },
+              "late_61_90": {
+                "amount": "631458.887",
+                "documents": 106
+              },
+              "late_91_plus": {
+                "amount": "2818391.628",
+                "documents": 527
+              }
+            },
+            "weightedOverdueDays": "197.377347"
+          },
+          "portfolio": {
+            "outstanding": "5038467.716",
+            "overdue": "4393767.804",
+            "documents": 937,
+            "buckets": {
+              "not_due": {
+                "amount": "644699.912",
+                "documents": 137
+              },
+              "late_1_30": {
+                "amount": "373098.883",
+                "documents": 74
+              },
+              "late_31_60": {
+                "amount": "570818.406",
+                "documents": 93
+              },
+              "late_61_90": {
+                "amount": "631458.887",
+                "documents": 106
+              },
+              "late_91_plus": {
+                "amount": "2818391.628",
+                "documents": 527
+              }
+            },
+            "weightedOverdueDays": "197.377347"
+          },
+          "dsoDays": "130.071427",
+          "settlementDays": "47.986054",
+          "settledPayments": 2661,
+          "stock": {
+            "positions": 1872,
+            "stockOutCount": 82,
+            "dormant": {
+              "active": {
+                "positions": 826,
+                "value": "26294066.181"
+              },
+              "dormant": {
+                "positions": 861,
+                "value": "5468235.415"
+              },
+              "neverSold": {
+                "positions": 103,
+                "value": "1385628.656"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -231,7 +759,47 @@
         },
         "topCustomer": "GROUPE Diba SUARL [FICTIF]",
         "topCustomerRevenue": "189848.799",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 6346,
+          "creditNoteCount": 187,
+          "invoicedRevenue": "35968840.168",
+          "creditNoteAmount": "410037.714",
+          "averageBasket": "5667.955",
+          "cohort": {
+            "outstanding": "7031146.653",
+            "overdue": "7031146.653",
+            "documents": 1271,
+            "buckets": {
+              "not_due": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_1_30": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_31_60": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_61_90": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_91_plus": {
+                "amount": "7031146.653",
+                "documents": 1271
+              }
+            },
+            "weightedOverdueDays": "315.584067"
+          },
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": "47.228130",
+          "settledPayments": 4901,
+          "stock": null
+        }
       }
     },
     {
@@ -275,7 +843,95 @@
         },
         "topCustomer": "ETS Bafamo [FICTIF]",
         "topCustomerRevenue": "114890.842",
-        "topProduct": "Guide Dian Lite"
+        "topProduct": "Guide Dian Lite",
+        "governed": {
+          "invoiceCount": 3146,
+          "creditNoteCount": 113,
+          "invoicedRevenue": "17426078.687",
+          "creditNoteAmount": "232038.554",
+          "averageBasket": "5539.122",
+          "cohort": {
+            "outstanding": "8037478.099",
+            "overdue": "5901093.338",
+            "documents": 1474,
+            "buckets": {
+              "not_due": {
+                "amount": "2136384.761",
+                "documents": 381
+              },
+              "late_1_30": {
+                "amount": "1269167.798",
+                "documents": 258
+              },
+              "late_31_60": {
+                "amount": "1627615.308",
+                "documents": 284
+              },
+              "late_61_90": {
+                "amount": "1489197.204",
+                "documents": 267
+              },
+              "late_91_plus": {
+                "amount": "1515113.028",
+                "documents": 284
+              }
+            },
+            "weightedOverdueDays": "64.029959"
+          },
+          "portfolio": {
+            "outstanding": "15068624.752",
+            "overdue": "12932239.991",
+            "documents": 2745,
+            "buckets": {
+              "not_due": {
+                "amount": "2136384.761",
+                "documents": 381
+              },
+              "late_1_30": {
+                "amount": "1269167.798",
+                "documents": 258
+              },
+              "late_31_60": {
+                "amount": "1627615.308",
+                "documents": 284
+              },
+              "late_61_90": {
+                "amount": "1489197.204",
+                "documents": 267
+              },
+              "late_91_plus": {
+                "amount": "8546259.681",
+                "documents": 1555
+              }
+            },
+            "weightedOverdueDays": "200.797744"
+          },
+          "dsoDays": "134.733569",
+          "settlementDays": "46.721273",
+          "settledPayments": 2623,
+          "stock": {
+            "positions": 7909,
+            "stockOutCount": 316,
+            "dormant": {
+              "active": {
+                "positions": 2656,
+                "value": "61587822.475"
+              },
+              "dormant": {
+                "positions": 3945,
+                "value": "26224514.106"
+              },
+              "neverSold": {
+                "positions": 992,
+                "value": "17028336.802"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -319,7 +975,47 @@
         },
         "topCustomer": "STE Veve SA [FICTIF]",
         "topCustomerRevenue": "45619.692",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 486,
+          "creditNoteCount": 18,
+          "invoicedRevenue": "2870166.094",
+          "creditNoteAmount": "52721.383",
+          "averageBasket": "5905.692",
+          "cohort": {
+            "outstanding": "567780.820",
+            "overdue": "567780.820",
+            "documents": 107,
+            "buckets": {
+              "not_due": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_1_30": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_31_60": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_61_90": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_91_plus": {
+                "amount": "567780.820",
+                "documents": 107
+              }
+            },
+            "weightedOverdueDays": "456.208373"
+          },
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": "24.100380",
+          "settledPayments": 226,
+          "stock": null
+        }
       }
     },
     {
@@ -363,7 +1059,47 @@
         },
         "topCustomer": "CLINIQUE Lufa SA [FICTIF]",
         "topCustomerRevenue": "24894.168",
-        "topProduct": "Étagère Orkati Plus"
+        "topProduct": "Étagère Orkati Plus",
+        "governed": {
+          "invoiceCount": 17,
+          "creditNoteCount": 0,
+          "invoicedRevenue": "107621.648",
+          "creditNoteAmount": "0.000",
+          "averageBasket": "6330.685",
+          "cohort": {
+            "outstanding": "35304.591",
+            "overdue": "35304.591",
+            "documents": 5,
+            "buckets": {
+              "not_due": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_1_30": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_31_60": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_61_90": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_91_plus": {
+                "amount": "35304.591",
+                "documents": 5
+              }
+            },
+            "weightedOverdueDays": "438.921775"
+          },
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": "32.318808",
+          "settledPayments": 9,
+          "stock": null
+        }
       }
     },
     {
@@ -386,7 +1122,20 @@
         "byAgency": {},
         "topCustomer": null,
         "topCustomerRevenue": null,
-        "topProduct": null
+        "topProduct": null,
+        "governed": {
+          "invoiceCount": 0,
+          "creditNoteCount": 0,
+          "invoicedRevenue": "0.000",
+          "creditNoteAmount": "0.000",
+          "averageBasket": null,
+          "cohort": null,
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": null,
+          "settledPayments": 0,
+          "stock": null
+        }
       }
     },
     {
@@ -417,7 +1166,47 @@
         },
         "topCustomer": "LYCEE Kata SUARL [FICTIF]",
         "topCustomerRevenue": "65116.748",
-        "topProduct": "Guide Dian Lite"
+        "topProduct": "Guide Dian Lite",
+        "governed": {
+          "invoiceCount": 392,
+          "creditNoteCount": 20,
+          "invoicedRevenue": "2161784.447",
+          "creditNoteAmount": "42531.630",
+          "averageBasket": "5514.756",
+          "cohort": {
+            "outstanding": "460266.257",
+            "overdue": "460266.257",
+            "documents": 85,
+            "buckets": {
+              "not_due": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_1_30": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_31_60": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_61_90": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_91_plus": {
+                "amount": "460266.257",
+                "documents": 85
+              }
+            },
+            "weightedOverdueDays": "176.222070"
+          },
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": "51.330914",
+          "settledPayments": 370,
+          "stock": null
+        }
       }
     },
     {
@@ -448,7 +1237,47 @@
         },
         "topCustomer": "CLINIQUE Batira SUARL [FICTIF]",
         "topCustomerRevenue": "43120.283",
-        "topProduct": "Écran Dielor Eco"
+        "topProduct": "Écran Dielor Eco",
+        "governed": {
+          "invoiceCount": 179,
+          "creditNoteCount": 11,
+          "invoicedRevenue": "1077701.246",
+          "creditNoteAmount": "17541.070",
+          "averageBasket": "6020.677",
+          "cohort": {
+            "outstanding": "567374.983",
+            "overdue": "567374.983",
+            "documents": 91,
+            "buckets": {
+              "not_due": {
+                "amount": "0.000",
+                "documents": 0
+              },
+              "late_1_30": {
+                "amount": "62071.865",
+                "documents": 9
+              },
+              "late_31_60": {
+                "amount": "120340.303",
+                "documents": 20
+              },
+              "late_61_90": {
+                "amount": "291651.868",
+                "documents": 45
+              },
+              "late_91_plus": {
+                "amount": "93310.947",
+                "documents": 17
+              }
+            },
+            "weightedOverdueDays": "65.598906"
+          },
+          "portfolio": null,
+          "dsoDays": null,
+          "settlementDays": "56.567809",
+          "settledPayments": 142,
+          "stock": null
+        }
       }
     },
     {
@@ -482,7 +1311,95 @@
         },
         "topCustomer": "CLINIQUE Timolu [FICTIF]",
         "topCustomerRevenue": "214931.985",
-        "topProduct": "Poste de travail Noanra Max"
+        "topProduct": "Poste de travail Noanra Max",
+        "governed": {
+          "invoiceCount": 5696,
+          "creditNoteCount": 198,
+          "invoicedRevenue": "31999453.518",
+          "creditNoteAmount": "386721.012",
+          "averageBasket": "5617.882",
+          "cohort": {
+            "outstanding": "8814474.158",
+            "overdue": "7639740.973",
+            "documents": 1615,
+            "buckets": {
+              "not_due": {
+                "amount": "1174733.185",
+                "documents": 225
+              },
+              "late_1_30": {
+                "amount": "630875.208",
+                "documents": 126
+              },
+              "late_31_60": {
+                "amount": "1082341.359",
+                "documents": 172
+              },
+              "late_61_90": {
+                "amount": "921762.148",
+                "documents": 167
+              },
+              "late_91_plus": {
+                "amount": "5004762.258",
+                "documents": 925
+              }
+            },
+            "weightedOverdueDays": "200.116829"
+          },
+          "portfolio": {
+            "outstanding": "8814474.158",
+            "overdue": "7639740.973",
+            "documents": 1615,
+            "buckets": {
+              "not_due": {
+                "amount": "1174733.185",
+                "documents": 225
+              },
+              "late_1_30": {
+                "amount": "630875.208",
+                "documents": 126
+              },
+              "late_31_60": {
+                "amount": "1082341.359",
+                "documents": 172
+              },
+              "late_61_90": {
+                "amount": "921762.148",
+                "documents": 167
+              },
+              "late_91_plus": {
+                "amount": "5004762.258",
+                "documents": 925
+              }
+            },
+            "weightedOverdueDays": "200.116829"
+          },
+          "dsoDays": "133.304995",
+          "settlementDays": "46.317210",
+          "settledPayments": 4553,
+          "stock": {
+            "positions": 3652,
+            "stockOutCount": 153,
+            "dormant": {
+              "active": {
+                "positions": 1453,
+                "value": "40531244.737"
+              },
+              "dormant": {
+                "positions": 1763,
+                "value": "12220584.667"
+              },
+              "neverSold": {
+                "positions": 283,
+                "value": "4571208.455"
+              },
+              "undated": {
+                "positions": 0,
+                "value": "0.000"
+              }
+            }
+          }
+        }
       }
     }
   ],

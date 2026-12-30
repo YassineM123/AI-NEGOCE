@@ -5,6 +5,7 @@
  */
 import { filteredSales, type Dataset, type Filters } from "./services.js"
 import { buildBiModules } from "./analytics-bi-modules.js"
+import { buildComparison, buildGovernedKpis, revenueByRepresentative } from "./analytics-kpis.js"
 
 const toMillimes = (value: number) => Math.round(value * 1000)
 const decimal = (millimes: number) => millimes / 1000
@@ -78,6 +79,7 @@ export function buildAnalyticsInsights(dataset: Dataset, filters: Filters = {}) 
       (Number(previous.month.slice(0, 4)) * 12 + Number(previous.month.slice(5, 7))) === 1
     ? Math.round((last.revenue - previous.revenue) / previous.revenue * 10000) / 100
     : null
+  const modules = buildBiModules(dataset, filters)
   return {
     currency: "TND" as const,
     basis: "posted_sales_net_ht" as const,
@@ -102,7 +104,12 @@ export function buildAnalyticsInsights(dataset: Dataset, filters: Filters = {}) 
       invoiceItemLinksAvailable: !isPseudonymizedExtract,
       modelServingVerified: false as const,
     },
-    modules: buildBiModules(dataset, filters),
+    modules,
+    // Governed ratios and indicators computed by the server (BI-26, BI-13, BI-14, BI-16, section D).
+    kpis: buildGovernedKpis(dataset, filters, modules, { customerCount: byCustomer.size }),
+    // BI-10: the comparison periods and their labels come from the server, never from the client.
+    comparison: buildComparison(dataset, filters),
+    salesByRepresentative: revenueByRepresentative(dataset, filters),
     warnings: [
       "Analyse descriptive déterministe, pas de modèle ML ni de prédiction validée.",
       ...(isPseudonymizedExtract ? [

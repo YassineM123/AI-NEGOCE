@@ -42,6 +42,14 @@ export type CustomerMasterEvidence={
  id:string;name:string;agency:string;segment:string
  creditLimitTnd:number;paymentTermsDays:number;representativeId:string|null
 }
+/**
+ * Posted sales document total, TTC (taxes and stamp duty included). Sales rows are HT while
+ * receivables are TTC: this is the only invoicing basis comparable with an open balance
+ * (DSO by exhaustion). Absent = the DSO is not computable, never approximated from HT.
+ */
+export type SalesDocumentEvidence={
+ invoiceId:string;agency:string;date:string;kind:"invoice"|"credit_note";totalTtcTnd:number
+}
 export type Dataset = {
   sales: Sale[]
   receivables: Receivable[]
@@ -52,6 +60,7 @@ export type Dataset = {
   stockMovements?: StockMovementEvidence[]
   procurementLines?: ProcurementLineEvidence[]
   customerProfiles?: CustomerMasterEvidence[]
+  salesDocuments?: SalesDocumentEvidence[]
   metadata: typeof datasetMetadata & {
     snapshotRevision?:number
     demoEvents?:SyntheticDemoEvent[]
@@ -116,9 +125,32 @@ function totals(rows: Sale[]) {
   }
 }
 
+/**
+ * BI-16 — invoices and credit notes are counted and summed separately (amounts in millimes).
+ * A row is a credit note only when the source says so (`kind`); a credit note is neither an
+ * invoice nor a basket. `creditNoteAmount` is the positive HT amount credited.
+ */
+export function salesDocumentStats(rows: Sale[]) {
+  const invoices = new Set<string>()
+  const creditNotes = new Set<string>()
+  let invoicedRevenue = 0
+  let creditNoteAmount = 0
+  for (const r of rows) {
+    if (r.kind === "credit_note") {
+      creditNotes.add(r.invoiceId)
+      creditNoteAmount -= toM(r.revenue)
+    } else {
+      invoices.add(r.invoiceId)
+      invoicedRevenue += toM(r.revenue)
+    }
+  }
+  return { invoiceCount: invoices.size, creditNoteCount: creditNotes.size, invoicedRevenue, creditNoteAmount }
+}
+
 export function overview(f: Filters = {}, data = defaultDataset()) {
   const rows = filteredSales(f, data)
   const t = totals(rows)
+  const docs = salesDocumentStats(rows)
   const today = asOf(data)
   let open = 0
   let overdue = 0
@@ -138,7 +170,17 @@ export function overview(f: Filters = {}, data = defaultDataset()) {
     receivables: fromM(open),
     overdue: fromM(overdue),
     inventoryValue: fromM(inventoryValue),
+    /** @deprecated Sales documents = invoices + credit notes. Use invoiceCount / creditNoteCount. */
     recordCount: new Set(rows.map((r) => r.invoiceId)).size,
+    /** Posted documents of type invoice (BI-16). */
+    invoiceCount: docs.invoiceCount,
+    creditNoteCount: docs.creditNoteCount,
+    /** Positive HT amount of the credit notes of the period. */
+    creditNoteAmount: fromM(docs.creditNoteAmount),
+    /** HT of the invoices, before credit notes are deducted (revenue = this − creditNoteAmount). */
+    invoicedRevenue: fromM(docs.invoicedRevenue),
+    /** HT of the invoices / number of invoices, to the millime; null without any invoice. */
+    averageBasket: docs.invoiceCount ? fromM(Math.round(docs.invoicedRevenue / docs.invoiceCount)) : null,
     missingCostRecords: t.missingCost,
     marginCoverage: !t.missingCost
       ? "complete"

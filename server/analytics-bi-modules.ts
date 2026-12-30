@@ -5,6 +5,7 @@
  * never as zero, and no figure is inferred from another source.
  */
 import { filteredSales, type Dataset, type Filters } from "./services.js"
+import { dormantStock } from "./analytics-kpis.js"
 
 const toM = (n: number) => Math.round(n * 1000)
 const fromM = (m: number) => m / 1000
@@ -14,15 +15,16 @@ const inPeriod = (date: string, f: Filters) => (!f.from || date >= f.from) && (!
 const days = (from: string, to: string) =>
   Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000)
 
-type Unavailable = { status: "not_available"; reason: string }
-const unavailable = (reason: string): Unavailable => ({ status: "not_available", reason })
+/** `reason` is the French sentence shown to the reader, `reasonCode` its machine-readable form. */
+type Unavailable = { status: "not_available"; reason: string; reasonCode: string }
+const unavailable = (reason: string, reasonCode: string): Unavailable => ({ status: "not_available", reason, reasonCode })
 
 export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
   const asOf = dataset.metadata.asOf ?? new Date().toISOString().slice(0, 10)
   if (dataset.metadata.source.includes("Database/extractions")) {
     const reason = "Extrait pseudonymisé : lignes articles, stock valorisé, échéances et encaissements non reliés."
-    return { articles: unavailable(reason), margin: unavailable(reason), stock: unavailable(reason),
-      receivables: unavailable(reason), cash: unavailable(reason), purchases: unavailable(reason), debtPortfolio: unavailable(reason) }
+    const na = () => unavailable(reason, "source_not_linked")
+    return { articles: na(), margin: na(), stock: na(), receivables: na(), cash: na(), purchases: na(), debtPortfolio: na() }
   }
   const sales = filteredSales(filters, dataset)
 
@@ -54,7 +56,7 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
       marginPercent: p.costMissing ? null : pct(p.revenue - p.cost, p.revenue),
       documents: p.documents.size,
     })),
-  } : unavailable("Aucune vente sur ce périmètre.")
+  } : unavailable("Aucune vente sur ce périmètre.", "no_sales_row")
 
   // ---- Margin: only fully costed rows enter the margin; missing costs are counted.
   const famMap = new Map<string, { family: string; revenue: number; costedRevenue: number; cost: number; missing: number }>()
@@ -79,7 +81,7 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
       month: m.month, revenue: fromM(m.revenue), margin: fromM(m.costedRevenue - m.cost),
       marginPercent: pct(m.costedRevenue - m.cost, m.costedRevenue),
     })),
-  } : unavailable("Aucun coût historique connu sur ce périmètre.")
+  } : unavailable("Aucun coût historique connu sur ce périmètre.", "no_known_cost")
 
   // ---- Stock: a current snapshot, meaningful only when the period includes the as-of date.
   const stockApplicable = (!filters.from || filters.from <= asOf) && (!filters.to || filters.to >= asOf)
@@ -90,17 +92,23 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
     belowReorder: Number.isFinite(i.reorderPoint) && i.reorderPoint > 0 && i.quantity < i.reorderPoint,
   }))
   const stock = !stockApplicable
-    ? unavailable("Le stock est une photo au " + asOf + " : choisissez une période qui inclut cette date.")
+    ? unavailable("Le stock est une photo au " + asOf + " : choisissez une période qui inclut cette date.", "position_as_of_date_outside_period")
     : positions.length ? {
       status: "observed_current_snapshot" as const, asOf,
       positions: stockRows.length,
       totalValue: fromM(stockRows.reduce((n, r) => n + toM(r.value), 0)),
       belowReorder: stockRows.filter((r) => r.belowReorder).length,
+      // Stock-outs (section D.5): counted over every position, before any list is truncated.
+      stockOutCount: stockRows.filter((r) => r.quantity <= 0).length,
+      zeroQuantityCount: stockRows.filter((r) => r.quantity === 0).length,
+      negativeQuantityCount: stockRows.filter((r) => r.quantity < 0).length,
+      // BI-14: one dormant-stock definition, with the never-sold positions in their own bucket.
+      dormant: dormantStock(dataset, filters, asOf),
       topByValue: [...stockRows].sort((a, b) => b.value - a.value || a.reference.localeCompare(b.reference)).slice(0, 15),
       toReorder: stockRows.filter((r) => r.belowReorder)
         .sort((a, b) => (a.quantity - a.reorderPoint) - (b.quantity - b.reorderPoint) || a.reference.localeCompare(b.reference))
         .slice(0, 15),
-    } : unavailable("Aucune position de stock sur ce périmètre.")
+    } : unavailable("Aucune position de stock sur ce périmètre.", "no_stock_position")
 
   // ---- Receivables: same selection as the BI overview KPI (invoice date in period), aged at as-of.
   const debts = dataset.receivables.filter((r) => inScope(r.agency, filters) && inPeriod(r.date, filters))
@@ -132,7 +140,7 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
     topDebtors: [...debtors.values()].sort((a, b) => b.outstanding - a.outstanding || a.id.localeCompare(b.id)).slice(0, 15)
       .map((d) => ({ id: d.id, name: d.name, outstanding: fromM(d.outstanding), overdue: fromM(d.overdue),
         documents: d.documents, daysOverdue: Math.max(0, days(d.oldestDue, asOf)) })),
-  } : unavailable("Aucune créance pour les factures émises sur ce périmètre.")
+  } : unavailable("Aucune créance pour les factures émises sur ce périmètre.", "no_open_receivable_for_period_invoices")
 
   // ---- Cash collections: posted customer payments, not bank settlement.
   const end = filters.to && filters.to < asOf ? filters.to : asOf
@@ -146,13 +154,13 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
   }
   const cashTotal = paid.reduce((n, c) => n + toM(c.amountTnd), 0)
   const cash = !dataset.collections
-    ? unavailable("Historique des encaissements clients non fourni par la source.")
+    ? unavailable("Historique des encaissements clients non fourni par la source.", "collections_not_provided")
     : paid.length ? {
       status: "observed" as const,
       total: fromM(cashTotal), count: paid.length,
       months: [...cashMonths.values()].sort((a, b) => a.month.localeCompare(b.month)).slice(-36)
         .map((m) => ({ month: m.month, amount: fromM(m.amount), count: m.count })),
-    } : unavailable("Aucun encaissement enregistré sur ce périmètre.")
+    } : unavailable("Aucun encaissement enregistré sur ce périmètre.", "no_collection_in_period")
 
   // Standard BI: portfolio at the source's actual closing date, not the invoice-period cohort.
   // Do not reuse a present-day open balance as if it were a historical balance.
@@ -181,8 +189,8 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
   const totalPortfolio = portfolioBuckets.reduce((n, b) => n + b.amount, 0)
   const overduePortfolio = portfolioBuckets.slice(1).reduce((n, b) => n + b.amount, 0)
   const debtPortfolio = !stockApplicable
-    ? unavailable("Encours disponible uniquement à l’arrêté du " + asOf + ". Aucun historique de soldes à date fourni.")
-    : !openPortfolio.length ? unavailable("Aucune créance ouverte documentée sur ce périmètre.")
+    ? unavailable("Encours disponible uniquement à l’arrêté du " + asOf + ". Aucun historique de soldes à date fourni.", "position_as_of_date_outside_period")
+    : !openPortfolio.length ? unavailable("Aucune créance ouverte documentée sur ce périmètre.", "no_open_receivable")
     : {
       status: "observed_current_snapshot" as const, asOf,
       outstanding: fromM(totalPortfolio), overdue: fromM(overduePortfolio),
@@ -215,9 +223,9 @@ export function buildBiModules(dataset: Dataset, filters: Filters = {}) {
     g.amount += value; g.documents++; g.lag += r.lagDays; supplierGroups.set(r.supplierId,g)
   }
   const purchases = invoiceKeys.size !== invoiceEvents.length
-    ? unavailable("Factures fournisseurs dupliquées dans la source : rapprochement requis.")
+    ? unavailable("Factures fournisseurs dupliquées dans la source : rapprochement requis.", "duplicate_supplier_invoices")
     : !invoiceEvents.length && orderCount === null
-      ? unavailable("Historique des achats reliés indisponible ou sans événement sur ce périmètre.")
+      ? unavailable("Historique des achats reliés indisponible ou sans événement sur ce périmètre.", "no_linked_purchase_event")
       : {
         status: "observed" as const,
         invoiceAmount: invoiceEvents.length ? fromM(amount) : null,

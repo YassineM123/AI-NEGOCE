@@ -1,9 +1,30 @@
-import type { SavedReport, Metric } from "./model.js"
+import { SECTION_LABELS, reportFingerprint, type SavedReport, type Metric } from "./model.js"
 
 const fmt=(m:Metric)=>m.value===null?"N/D":typeof m.value==="number"?
   new Intl.NumberFormat("fr-TN",{minimumFractionDigits:m.unit==="TND"?3:0,maximumFractionDigits:m.unit==="TND"?3:2}).format(m.value)+(m.unit?" "+m.unit:""):
   m.value
-const pdfText=(s:string)=>Buffer.from(s.replace(/’/g,"'").replace(/[–—]/g,"-").replace(/→/g," > ").replace(/œ/g,"oe").replace(/Œ/g,"OE").replace(/[^\x20-\x7e\xa0-\xff]/g," "),"latin1").toString("hex")
+/** Stored fingerprint, or the same hash recomputed for a report saved before it existed (REP-01). */
+export const fingerprintOf=(r:SavedReport)=>r.fingerprint??reportFingerprint(r)
+// REP-04 — the PDF uses the standard Helvetica font (WinAnsi / Latin-1): no Unicode font is
+// embedded and none is shipped with the repository. A character outside Latin-1 is therefore
+// transliterated when an exact Latin equivalent exists, otherwise replaced by the visible
+// marker "[?]" and counted, so the page says that something is missing instead of dropping it.
+const PDF_EQUIVALENT:Record<string,string>={"’":"'","‘":"'","‚":",","“":'"',"”":'"',"„":'"',"–":"-","—":"-","−":"-","‑":"-","→":" > ","←":" < ","…":"...","œ":"oe","Œ":"OE","Ł":"L","ł":"l","ı":"i","Đ":"D","đ":"d","≥":">=","≤":"<=","≠":"!=","•":"-","€":"EUR","\u202f":" ","\u2009":" ","\u200a":" ","\t":" "}
+export const PDF_LOST_MARK="[?]"
+export function pdfSafeText(s:string):{text:string;lost:number}{
+  let text="",lost=0,marked=false
+  for(const ch of s){
+    let out=PDF_EQUIVALENT[ch]??ch
+    if(/[^\x20-\x7e\xa0-\xff]/.test(out)){
+      // Latin letter carrying a diacritic unknown to Latin-1 (ş, ł, ő…): keep the base letter.
+      const base=out.normalize("NFKD").replace(/\p{M}/gu,"")
+      out=base&&!/[^\x20-\x7e\xa0-\xff]/.test(base)?base:""
+    }
+    if(out){text+=out;marked=false}
+    else{lost++;if(!marked){text+=PDF_LOST_MARK;marked=true}}
+  }
+  return {text,lost}
+}
 function wrap(s:string,max:number){
   const lines:string[]=[]
   let line=""
@@ -18,10 +39,12 @@ function wrap(s:string,max:number){
 }
 /** Native text PDF, A4, paginated, selectable text, no provider or remote fonts. */
 export function reportPdf(r:SavedReport):Buffer{
-  const pages:string[][]=[]
-  let page:string[]=[],y=740
-  const text=(s:string,x:number,at:number,size=10,bold=false,color="0.13 0.19 0.28")=>
-    page.push(`BT /${bold?"F2":"F1"} ${size} Tf ${color} rg 1 0 0 1 ${x} ${at} Tm <${pdfText(s)}> Tj ET`)
+  const pages:string[][]=[],fingerprint=fingerprintOf(r)
+  let page:string[]=[],y=740,lost=0
+  const text=(s:string,x:number,at:number,size=10,bold=false,color="0.13 0.19 0.28")=>{
+    const safe=pdfSafeText(s);lost+=safe.lost
+    page.push(`BT /${bold?"F2":"F1"} ${size} Tf ${color} rg 1 0 0 1 ${x} ${at} Tm <${Buffer.from(safe.text,"latin1").toString("hex")}> Tj ET`)
+  }
   const rect=(x:number,y:number,w:number,h:number,color:string)=>page.push(`${color} rg ${x} ${y} ${w} ${h} re f`)
   function begin(){
     page=[];pages.push(page);y=740
@@ -29,8 +52,9 @@ export function reportPdf(r:SavedReport):Buffer{
     text("AI-NÉGOCE  |  INTELLIGENCE SUITE",40,806,13,true,"1 1 1")
     text(r.synthetic?"SANDBOX - LECTURE SEULE":"RAPPORT ANALYTIQUE - LECTURE SEULE",40,784,10,false,"0.74 0.85 0.98")
     rect(40,39,515,1,"0.82 0.87 0.92")
-    text("Snapshot "+r.snapshotId,40,24,8)
-    text("Page "+pages.length,500,24,8)
+    text("Snapshot "+r.snapshotId,40,26,8)
+    text("Page "+pages.length,500,26,8)
+    text("Empreinte SHA-256 "+fingerprint,40,14,7)
   }
   function ensure(h:number){if(y-h<62)begin()}
   function paragraph(s:string,size=10,bold=false,max=Math.floor(515/(size*.96))){for(const l of wrap(s,max)){ensure(size+6);text(l,40,y,size,bold);y-=size+6}}
@@ -40,6 +64,8 @@ export function reportPdf(r:SavedReport):Buffer{
   paragraph("Période demandée : "+r.from+" au "+r.to+" | Données jusqu'au "+r.effectiveTo)
   paragraph("Source : "+r.source+" | Arrêté : "+r.asOf)
   paragraph("Généré : "+r.createdAt+" | ID : "+r.id,9,false,58)
+  paragraph("Révision du jeu de données : "+(r.datasetRevision??"N/D")+" | Empreinte du contenu (SHA-256) :",9,false,90)
+  paragraph(fingerprint,9,false,90)
   y-=12
   for(const section of r.sections){
     ensure(62);rect(40,y-7,515,25,"0.90 0.94 0.98");text(section.title,50,y,12,true);y-=33
@@ -56,6 +82,7 @@ export function reportPdf(r:SavedReport):Buffer{
   }
   ensure(42);paragraph("Limites et qualité des données",12,true)
   r.warnings.forEach(w=>paragraph("- "+w,9,false,58))
+  if(lost>0)paragraph("- "+lost+" caractère(s) hors Latin-1 (alphabet arabe, par exemple) ne peuvent pas être imprimés par ce PDF et sont remplacés par "+PDF_LOST_MARK+". Le texte exact figure dans l'export XLSX et dans le rapport JSON.",9,false,58)
   const objects:Buffer[]=[]
   const push=(s:string)=>objects.push(Buffer.from(s,"ascii"))
   push("<< /Type /Catalog /Pages 2 0 R >>")
@@ -101,18 +128,30 @@ function zip(files:Record<string,string>){
   const e=Buffer.alloc(22);e.writeUInt32LE(0x06054b50,0);e.writeUInt16LE(count,8);e.writeUInt16LE(count,10);e.writeUInt32LE(centralSize,12);e.writeUInt32LE(offset,16)
   return Buffer.concat([...blocks,...central,e])
 }
-/** Native OOXML workbook; numeric cells stay numeric (TND: 3 decimals). */
+/** Excel tab name: 31 characters at most, none of []:*?/\ . */
+const sheetName=(s:string)=>s.replace(/[\[\]:*?/\\]/g," ").slice(0,31)
+// REP-04 — cell styles: 1 header · 2 amount (3 decimals) · 3 rate or duration (2 decimals) · 4 count.
+const round=(n:number,d:number)=>{const f=10**d;return Math.round(n*f)/f}
+function metricCell(m:Metric):Cell{
+  if(typeof m.value!=="number")return cell(m.value)
+  if(m.unit==="TND")return cell(round(m.value,3),2)
+  if(m.unit===undefined&&Number.isInteger(m.value)||m.unit==="tokens")return cell(m.value,4)
+  return cell(round(m.value,2),3)
+}
+/** Native OOXML workbook; numeric cells stay numeric (TND: 3 decimals, rates: 2 decimals). */
 export function reportXlsx(r:SavedReport){
+  const fingerprint=fingerprintOf(r)
   const meta:Cell[][]=[[cell("AI-NÉGOCE — Rapport",1),cell(r.title,1)],
     ...[["Mode",r.synthetic?"Sandbox":"Lecture seule"],["Périmètre",r.scope==="*"?"Toutes":r.scope.join(", ")],["Début",r.from],["Fin demandée",r.to],
-       ["Fin effective",r.effectiveTo],["Arrêté",r.asOf],["Source",r.source],["Snapshot",r.snapshotId],["Généré à",r.createdAt],["ID rapport",r.id],...r.warnings.map((w,i)=>["Limite "+(i+1),w])].map(a=>a.map(v=>cell(v)))]
-  const sheets=[{name:"Provenance",rows:meta},...r.sections.map(s=>({name:s.key,rows:[[cell("Indicateur",1),cell("Valeur",1),cell("Unité",1),cell("Note",1)],...s.metrics.map(m=>[cell(m.label),cell(m.value,m.unit==="TND"&&typeof m.value==="number"?2:undefined),cell(m.unit??""),cell(m.note??"")])]}))]
+       ["Fin effective",r.effectiveTo],["Arrêté",r.asOf],["Source",r.source],["Révision du jeu de données",r.datasetRevision==null?"N/D":String(r.datasetRevision)],["Snapshot",r.snapshotId],["Empreinte SHA-256",fingerprint],["Généré à",r.createdAt],["ID rapport",r.id],...r.warnings.map((w,i)=>["Limite "+(i+1),w])].map(a=>a.map(v=>cell(v)))]
+  const sheets=[{name:"Provenance",rows:meta},...r.sections.map(s=>({name:sheetName(SECTION_LABELS[s.key]??s.title),rows:[[cell("Indicateur",1),cell("Valeur",1),cell("Unité",1),cell("Note",1)],...s.metrics.map(m=>[cell(m.label),metricCell(m),cell(m.unit??""),cell(m.note??"")]),
+    [cell("Empreinte SHA-256 du rapport"),cell(fingerprint),cell(""),cell("Section : "+s.title)]]}))]
   const files:Record<string,string>={
     "[Content_Types].xml":head+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'+sheets.map((_,i)=>'<Override PartName="/xl/worksheets/sheet'+(i+1)+'.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("")+"</Types>",
     "_rels/.rels":head+`<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
     "xl/workbook.xml":head+`<workbook xmlns="${ns}" xmlns:r="${rel}"><sheets>`+sheets.map((s,i)=>`<sheet name="${xml(s.name)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("")+"</sheets></workbook>",
     "xl/_rels/workbook.xml.rels":head+`<Relationships xmlns="${pkg}">`+sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${rel}/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")+`<Relationship Id="rIdStyles" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
-    "xl/styles.xml":head+`<styleSheet xmlns="${ns}"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.000"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF16365C"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+    "xl/styles.xml":head+`<styleSheet xmlns="${ns}"><numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.000"/><numFmt numFmtId="165" formatCode="#,##0.00"/><numFmt numFmtId="166" formatCode="#,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF16365C"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
   }
   sheets.forEach((s,i)=>{files["xl/worksheets/sheet"+(i+1)+".xml"]=worksheet(s.rows)})
   return zip(files)

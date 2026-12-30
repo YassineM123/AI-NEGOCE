@@ -2,6 +2,7 @@ import crypto from "node:crypto"
 import { z } from "zod"
 import { analyticsSnapshotId } from "../analytics-platform.js"
 import { buildAnalyticsInsights } from "../analytics-insights.js"
+import { DORMANT_STOCK_THRESHOLD_DAYS } from "../analytics-kpis.js"
 import { evaluateAgenticForecast } from "../agents/predictive.js"
 import { overview, type Dataset } from "../services.js"
 import type { Actor, AgenticWorkspaceData } from "../agents/workspace.js"
@@ -25,7 +26,30 @@ export type ReportSchedule=ScheduleInput&{id:string;createdBy:string;createdAt:s
 export type Metric={label:string;value:number|string|null;unit?:string;note?:string}
 export type ReportSection={key:Section;title:string;metrics:Metric[]}
 export type ReportEmail={id:string;status:DeliveryStatus;createdAt:string;updatedAt:string;leaseUntil?:string;code?:string}
-export type SavedReport={id:string;title:string;createdBy:string;createdAt:string;scope:AgencyScope;agency:string;from:string;to:string;effectiveTo:string;asOf:string;source:string;snapshotId:string;synthetic:boolean;sections:ReportSection[];warnings:string[];scheduleId?:string;scheduleKey?:string;email?:ReportEmail}
+export type SavedReport={id:string;title:string;createdBy:string;createdAt:string;scope:AgencyScope;agency:string;from:string;to:string;effectiveTo:string;asOf:string;source:string;snapshotId:string;synthetic:boolean;sections:ReportSection[];warnings:string[];scheduleId?:string;scheduleKey?:string;email?:ReportEmail
+  /** REP-01: revision of the analytics dataset the report was computed from (null = unversioned source). */
+  datasetRevision?:number|null
+  /** REP-01: SHA-256 of the report content, see reportFingerprint. Absent on reports stored before it existed. */
+  fingerprint?:string}
+/** Canonical JSON: object keys sorted, arrays in order, undefined dropped. Same content → same text. */
+export function canonicalJson(value:unknown):string{
+  if(Array.isArray(value))return "["+value.map(v=>canonicalJson(v===undefined?null:v)).join(",")+"]"
+  if(value&&typeof value==="object")return "{"+Object.entries(value as Record<string,unknown>).filter(([,v])=>v!==undefined).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,v])=>JSON.stringify(k)+":"+canonicalJson(v)).join(",")+"}"
+  return JSON.stringify(value)??"null"
+}
+/**
+ * REP-01 — content fingerprint of a report: SHA-256 over the canonical JSON of its scope, period,
+ * dataset identity (source, as-of date, revision) and every section, metric and warning.
+ * The identifier, title, author and generation time are NOT part of it: two generations of the
+ * same report on the same data carry the same fingerprint, and any changed figure changes it.
+ */
+export function reportFingerprint(r:Pick<SavedReport,"scope"|"agency"|"from"|"to"|"effectiveTo"|"asOf"|"source"|"synthetic"|"sections"|"warnings"|"datasetRevision">){
+  return crypto.createHash("sha256").update(canonicalJson({version:1,scope:r.scope,agency:r.agency,from:r.from,to:r.to,effectiveTo:r.effectiveTo,
+    dataset:{source:r.source,asOf:r.asOf,revision:r.datasetRevision??null,synthetic:r.synthetic},sections:r.sections,warnings:r.warnings})).digest("hex")
+}
+/** French names of the sections (workbook tabs); the keys stay the stable identifiers. */
+export const SECTION_LABELS:Record<Section,string>={sales:"Ventes",finance:"Finance",stock:"Stock et achats",forecast:"Prévision",operations:"Activité agents"}
+const FORECAST_STATUS:Record<string,string>={backtested_pilot:"Pilote admissible (backtest)",insufficient_history:"Historique insuffisant",rejected_backtest:"Backtest rejeté"}
 export const isGlobalAdmin=(a:Actor)=>a.role==="admin"&&a.agencies.includes("*")
 export function canSection(a:Actor,key:Section){
   const role=a.role as Role
@@ -90,6 +114,8 @@ export function buildReport(org:string,actor:Actor,scope:AgencyScope,input:Repor
   const items:ReportSection[]=[]
   const add=(key:Section,t:string,metrics:Metric[])=>items.push({key,title:t,metrics})
   const row=(label:string,value:number|string|null,unit?:string,note?:string):Metric=>({label,value:typeof value==="number"&&!Number.isFinite(value)?null:value,unit,note})
+  // A governed KPI of the contract: its own label and unit; the reason code is kept when it is N/D.
+  const kpi=(g:{value:number|null;unit:string;label:string;reason:string|null},note?:string)=>row(g.label,g.value,g.unit==="nb"?undefined:g.unit==="j"?"jours":g.unit,g.value===null&&g.reason?"N/D : "+g.reason:note)
   for(const key of input.sections){
     if(key==="sales"){
       const available=i.summary.salesRows>0
@@ -98,22 +124,27 @@ export function buildReport(org:string,actor:Actor,scope:AgencyScope,input:Repor
         row("CA net HT",scopedAvailable?k.revenue:null,"TND"),row("Documents de vente",scopedAvailable?i.summary.documentCount:null),
         row("Clients observés",scopedAvailable?i.summary.customerCount:null),row("Variation mois clos",scopedAvailable?i.summary.monthlyChangePercent:null,"%"),
         row("Part des 5 premiers clients",scopedAvailable?i.summary.topFiveSharePercent:null,"%"),
+        ...(scopedAvailable?[kpi(i.kpis.invoiceCount),kpi(i.kpis.creditNoteCount),kpi(i.kpis.creditNoteAmount),kpi(i.kpis.averageBasket,"Avoirs exclus")]:[]),
         ...i.months.map(x=>row("CA "+x.month,scopedAvailable?x.revenue:null,"TND",x.closed?"Mois clos":"Mois partiel"))])
     }else if(key==="finance"){
       const complete=i.summary.salesRows>0&&k.marginCoverage==="complete"&&i.coverage.costMissingRows===0&&i.coverage.receivablesAvailable
       add(key,"Finance & encaissements",[
         row("Marge brute HT",complete?k.grossMargin:null,"TND","Coûts complets requis"),
-        row("Taux de marge brute",complete?k.grossMarginPercent:null,"%"),
-        row("Encours factures de la période",m.receivables.status==="observed"?m.receivables.outstanding:null,"TND","Arrêté au "+asOf),
-        row("Encours échu",m.receivables.status==="observed"?m.receivables.overdue:null,"TND","Arrêté au "+asOf),
+        row("Taux de marque",complete?k.grossMarginPercent:null,"%","Marge brute / CA HT"),
+        row("Créances nées dans la période",m.receivables.status==="observed"?m.receivables.outstanding:null,"TND","Factures émises sur la période, solde au "+asOf),
+        row("Créances nées dans la période — échu",m.receivables.status==="observed"?m.receivables.overdue:null,"TND","Arrêté au "+asOf),
         row("Encaissements clients constatés",m.cash.status==="observed"?m.cash.total:null,"TND","Pas un solde bancaire"),
-        ...(m.receivables.status==="observed"?m.receivables.buckets.map(b=>row(b.label,b.amount,"TND")):[])
+        ...(m.receivables.status==="observed"?m.receivables.buckets.map(b=>row("Créances de la période — "+b.label,b.amount,"TND")):[]),
+        row("Encours clients à la date d’arrêté",m.debtPortfolio.status==="observed_current_snapshot"?m.debtPortfolio.outstanding:null,"TND","Portefeuille ouvert au "+asOf),
+        row("Encours clients échu à la date d’arrêté",m.debtPortfolio.status==="observed_current_snapshot"?m.debtPortfolio.overdue:null,"TND","Portefeuille ouvert au "+asOf),
+        kpi(i.kpis.dsoDays,"Arrêté au "+asOf),kpi(i.kpis.averageSettlementDays,"Factures soldées, règlements de la période")
       ])
     }else if(key==="stock"){
       add(key,"Stock & achats",[
         row("Valeur du stock",m.stock.status==="observed_current_snapshot"?m.stock.totalValue:null,"TND","Photo au "+asOf),
         row("Positions de stock",m.stock.status==="observed_current_snapshot"?m.stock.positions:null),
         row("Positions sous seuil",m.stock.status==="observed_current_snapshot"?m.stock.belowReorder:null),
+        kpi(i.kpis.stockOutCount),kpi(i.kpis.dormantStockValue,"Sans mouvement depuis "+DORMANT_STOCK_THRESHOLD_DAYS+" jours ou plus"),kpi(i.kpis.neverSoldStockValue),
         row("Factures fournisseurs (liées)",m.purchases.status==="observed"?m.purchases.invoiceAmount:null,"TND"),
         row("Nombre de factures fournisseurs",m.purchases.status==="observed"?m.purchases.invoiceCount:null),
         row("Délai commande → facture",m.purchases.status==="observed"?m.purchases.averageOrderToInvoiceDays:null,"jours")
@@ -122,7 +153,7 @@ export function buildReport(org:string,actor:Actor,scope:AgencyScope,input:Repor
       const pilot=evaluateAgenticForecast(data,filters)
       warnings.push(...pilot.warnings)
       add(key,"Data Science — prévision CA",[
-        row("Statut",pilot.status),row("Version",pilot.model.version),row("Mois d’entraînement",pilot.trainingMonths),
+        row("Statut",FORECAST_STATUS[pilot.status]??pilot.status),row("Version",pilot.model.version),row("Mois d’entraînement",pilot.trainingMonths),
         row("WAPE de backtest",pilot.backtest.wape===null?null:pilot.backtest.wape*100,"%"),
         row("Biais de backtest",pilot.backtest.bias===null?null:pilot.backtest.bias*100,"%"),
         ...pilot.predictions.flatMap(p=>[row("CA prévu "+p.month,p.revenueTnd,"TND"),row("Borne empirique basse",p.lowerTnd,"TND"),row("Borne empirique haute",p.upperTnd,"TND")])
@@ -141,8 +172,10 @@ export function buildReport(org:string,actor:Actor,scope:AgencyScope,input:Repor
       warnings.push("Activité filtrée par date de création (UTC), états actuels ; aucun ROI financier supposé. Historique conversationnel soumis à rétention.")
     }
   }
-  return {id:crypto.randomUUID(),title:input.title,createdBy:actor.id,createdAt:at,scope,agency:input.agency,
-    from:input.from,to:input.to,effectiveTo,asOf,source:data.metadata.source,snapshotId:analyticsSnapshotId(org,scope,data,input.from,effectiveTo),synthetic,sections:items,warnings}
+  const content={scope,agency:input.agency,from:input.from,to:input.to,effectiveTo,asOf,source:data.metadata.source,
+    datasetRevision:data.metadata.snapshotRevision??null,synthetic,sections:items,warnings}
+  return {id:crypto.randomUUID(),title:input.title,createdBy:actor.id,createdAt:at,...content,
+    snapshotId:analyticsSnapshotId(org,scope,data,input.from,effectiveTo),fingerprint:reportFingerprint(content)}
 }
 /** One slot per calendar period, 08:00 Tunisia. No missed-slot backfill. */
 export function scheduleWindow(cadence:Cadence,at:string){

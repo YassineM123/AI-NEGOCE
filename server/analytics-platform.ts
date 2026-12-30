@@ -1,5 +1,6 @@
 import crypto from "node:crypto"
 import { buildAnalyticsInsights } from "./analytics-insights.js"
+import { frDate } from "./analytics-kpis.js"
 import { buildDataScienceAnalysis } from "./data-science-platform.js"
 import {
   ANALYTICS_CONTRACT_VERSION,
@@ -63,7 +64,7 @@ export function analyticsSnapshotId(organizationId:string,scope:AgencyScope,data
   const sources={sales:dataset.sales,receivables:dataset.receivables,inventory:dataset.inventory,
     collections:dataset.collections??[],supplierDocuments:dataset.supplierDocuments??[],
     stockMovements:dataset.stockMovements??[],procurementLines:dataset.procurementLines??[],
-    customerProfiles:dataset.customerProfiles??[]}
+    customerProfiles:dataset.customerProfiles??[],salesDocuments:dataset.salesDocuments??[]}
   for(const [name,rows] of Object.entries(sources)){
     hash.update(name)
     for(const row of rows)if(permitted(row.agency))hash.update(JSON.stringify(row))
@@ -85,6 +86,10 @@ export function buildAnalyticsOverview(input: {
   const insights=buildAnalyticsInsights(input.dataset,filters)
   const canReadDataScience=hasPermission(input.principal.role,"analytics.ds.read")
   const pseudonymizedExtract = input.dataset.metadata.source.includes("Database/extractions")
+  const asOf=bi.metadata.asOf,stock=insights.modules.stock
+  const cohort=insights.modules.receivables,portfolio=insights.modules.debtPortfolio
+  const span=input.from&&input.to?"du "+frDate(input.from)+" au "+frDate(input.to)
+    :input.from?"depuis le "+frDate(input.from):input.to?"jusqu’au "+frDate(input.to):"toutes dates"
   return analyticsOverviewSchema.parse({
     contractVersion: ANALYTICS_CONTRACT_VERSION,
     snapshotId: analyticsSnapshotId(input.principal.organizationId,input.scope,input.dataset,input.from,input.to),
@@ -109,6 +114,27 @@ export function buildAnalyticsOverview(input: {
     },
     bi: { status: "available", data: {
       ...bi,
+      // BI-19: the stock value follows the applicability rule of insights.modules.stock;
+      // both are N/D together (period without the as-of date, no position, unlinked source).
+      inventoryValue:stock.status==="observed_current_snapshot"?bi.inventoryValue:null,
+      inventoryValueReason:stock.status==="observed_current_snapshot"?null:stock.reasonCode,
+      // BI-17: "receivables" named two amounts. Both are now explicit, each with its overdue part.
+      receivablesBornInPeriod:{
+        amount:cohort.status==="observed"?cohort.outstanding:null,
+        overdue:cohort.status==="observed"?cohort.overdue:null,
+        label:"Créances nées dans la période (factures émises "+span+"), solde au "+frDate(asOf),
+        overdueLabel:"dont échu au "+frDate(asOf)+" (factures émises "+span+")",
+        basis:"invoices_issued_in_period_balance_as_of" as const,asOf,
+        reason:cohort.status==="observed"?null:cohort.reasonCode,
+      },
+      receivablesPortfolioAsOf:{
+        amount:portfolio.status==="observed_current_snapshot"?portfolio.outstanding:null,
+        overdue:portfolio.status==="observed_current_snapshot"?portfolio.overdue:null,
+        label:"Encours clients à la date d’arrêté ("+frDate(asOf)+")",
+        overdueLabel:"Encours clients échu à la date d’arrêté ("+frDate(asOf)+")",
+        basis:"open_portfolio_as_of" as const,asOf,
+        reason:portfolio.status==="observed_current_snapshot"?null:portfolio.reasonCode,
+      },
       // Never leak unscoped event history through the generic BI metadata
       // passthrough when a manager is restricted to one agency.
       metadata:{

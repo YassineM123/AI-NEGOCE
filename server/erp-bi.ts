@@ -347,6 +347,17 @@ export function datasetFrom(db: ErpDatabase): Dataset {
        FROM customers c JOIN agencies a ON a.id=c.agency_id
       ORDER BY c.id`,
   )
+  // TTC totals of the posted TND sales documents (audit BI-13): sales rows are HT and
+  // receivables TTC, so a DSO by exhaustion needs this basis. Read-only; nothing is derived.
+  const salesDocuments = db.all<NonNullable<Dataset["salesDocuments"]>[number]>(
+    `SELECT s.number invoiceId,a.name agency,s.invoice_date date,s.doc_type kind,
+            s.total_ttc totalTtcTnd
+       FROM sales_invoices s JOIN agencies a ON a.id=s.agency_id
+      WHERE s.status='posted' AND s.currency='TND' AND s.doc_type IN ('invoice','credit_note')
+        AND s.total_ttc>=0 AND s.invoice_date<=?
+      ORDER BY s.invoice_date,s.number`,
+    db.asOf(),
+  )
   const data: Dataset = {
     sales,
     receivables,
@@ -356,6 +367,7 @@ export function datasetFrom(db: ErpDatabase): Dataset {
     stockMovements,
     procurementLines,
     customerProfiles,
+    salesDocuments,
     metadata: { ...datasetMetadata, source: "Bac à sable ERP synthétique (SQLite) — données fictives", asOf: db.asOf(), lastUpdated: new Date().toISOString() },
   }
   cached = { db, version: db.version, data }

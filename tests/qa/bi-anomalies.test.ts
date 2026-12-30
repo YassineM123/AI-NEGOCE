@@ -38,6 +38,28 @@ describe("BI anomaly fixtures", () => {
       expect(actual).toEqual(c.expect)
     })
   }
+  // BI-16: the CREDIT_NOTE fixture is one invoice of 1000 HT and one credit note of 200 HT.
+  it("CREDIT_NOTE is counted apart from invoices and left out of the average basket (BI-16)", async () => {
+    load(cases.find((x) => x.id === "CREDIT_NOTE")!)
+    const r = await request(makeApp().app).get("/api/v1/bi/overview").query({ agency: "all" }).set(bearer("dev-admin"))
+    const actual = { revenue: r.body.revenue, recordCount: r.body.recordCount, invoiceCount: r.body.invoiceCount,
+      creditNoteCount: r.body.creditNoteCount, creditNoteAmount: r.body.creditNoteAmount,
+      invoicedRevenue: r.body.invoicedRevenue, averageBasket: r.body.averageBasket }
+    // Before the correction the basket was 800 / 2 documents = 400.
+    const expected = { revenue: 800, recordCount: 2, invoiceCount: 1, creditNoteCount: 1, creditNoteAmount: 200, invoicedRevenue: 1000, averageBasket: 1000 }
+    results.push({ id: "CREDIT_NOTE (BI-16)", ok: JSON.stringify(actual) === JSON.stringify(expected), expected, actual })
+    expect(actual).toEqual(expected)
+  })
+  it("CANCELLED_INVOICE is not an invoice of the period; an empty period has no basket (BI-16)", async () => {
+    load(cases.find((x) => x.id === "CANCELLED_INVOICE")!)
+    const cancelled = await request(makeApp().app).get("/api/v1/bi/overview").query({ agency: "all" }).set(bearer("dev-admin"))
+    expect(cancelled.body.invoiceCount).toBe(1)
+    expect(cancelled.body.averageBasket).toBe(1000)
+    load(cases.find((x) => x.id === "ZERO_REVENUE_PERIOD")!)
+    const empty = await request(makeApp().app).get("/api/v1/bi/overview").query({ agency: "all" }).set(bearer("dev-admin"))
+    expect(empty.body.invoiceCount).toBe(0)
+    expect(empty.body.averageBasket).toBeNull()
+  })
   // These two are data-quality responsibilities: verify the defect is at least visible.
   it("DUPLICATE_TRANSACTION is double counted by the API (must be caught upstream by data-quality checks)", async () => {
     const c = cases.find((x) => x.id === "DUPLICATE_TRANSACTION")!

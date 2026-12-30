@@ -9,8 +9,30 @@ KPI definitions (QA assumptions v1 — to be validated by the business):
   overdue        = part of receivables whose due_date < as-of
   inventoryValue = sum(current_quantity * unit_cost) for the agency scope (not date filtered)
   lowStock       = inventory rows with current_quantity <= reorder_point
-  dormantStock   = rows with current_quantity > 0 and no sale movement in the 180 days before as-of
+  dormantStock   = LEGACY key kept for the Copilot benchmark: rows with current_quantity > 0 and no sale
+                   movement in the 180 days before as-of (never-sold rows included). The governed
+                   definition is expected["governed"]["stock"]["dormant"] below.
   recordCount    = number of posted documents (invoices + credit notes) in the period
+
+Governed contract (GET /api/v1/analytics/overview), audit 2026-12-30 — expected["governed"]:
+  invoiceCount / creditNoteCount = posted documents of each type dated in the period (BI-16)
+  invoicedRevenue  = sum(total_ht) of the posted invoices ; creditNoteAmount = sum(total_ht) of the credit notes
+  averageBasket    = invoicedRevenue / invoiceCount (credit notes excluded from both terms), null without invoice
+  cohort           = open balances (outstanding > 0) of the invoices dated in the period, aged at as-of:
+                     not_due (due_date >= as-of), 1-30, 31-60, 61-90, 91+ days late ; overdue = sum of the late buckets
+  portfolio        = every open balance at as-of, same buckets, with
+                     weightedOverdueDays = sum(amount * days late) / sum(overdue amount)
+  dsoDays          = exhaustion (count-back): walk back from as-of, one day at a time, subtracting the net
+                     TTC invoiced that day (invoices - credit notes) from the open portfolio; the last day is
+                     prorated; a day without invoicing counts for one day
+  settlementDays   = sum(payment * (payment_date - invoice_date)) / sum(payment) over the payments dated in
+                     the period that belong to an invoice with no open balance at as-of
+  stock            = stockOutCount (current_quantity <= 0) and the dormant buckets over the rows holding stock:
+                     age = as-of - max(last sale, last receipt or transfer_in, opening_date)
+                     active (age < 90) / dormant (age >= 90, sold at least once) / neverSold (age >= 90, never
+                     sold) / undated (no date at all). 90 = DS_POLICY.stock.salesRateWindowDays.
+  Position metrics (portfolio, dsoDays, stock) are null when the period does not contain the as-of date.
+  Unrounded ratios are written with 6 decimals: the API rounds, the test allows half a unit of its last digit.
 
 Usage: python tools/qa/bi_oracle.py [dataset_dir] [out.json]
 """
@@ -19,8 +41,11 @@ import json
 import sys
 from collections import defaultdict
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+
+# `python -I` ignores PYTHONIOENCODING: force UTF-8 so that French labels print on any console.
+sys.stdout.reconfigure(encoding="utf-8")
 
 ds = Path(sys.argv[1] if len(sys.argv) > 1 else "datasets/synthetic/v1")
 out = Path(sys.argv[2] if len(sys.argv) > 2 else "reports/evidence/bi_expected.json")
@@ -40,6 +65,121 @@ for m in T["stock_movements"]:
         k = (m["product_id"], m["agency_id"])
         last_sale[k] = max(last_sale.get(k, ""), m["date"])
 dormant_cutoff = (date.fromisoformat(AS_OF) - timedelta(days=180)).isoformat()
+DORMANT_DAYS = 90  # must equal DS_POLICY.stock.salesRateWindowDays (server/ds-policy.ts)
+as_of_day = date.fromisoformat(AS_OF)
+doc_by_id = {d["id"]: d for d in T["sales_invoices"]}
+last_receipt = {}
+for m in T["stock_movements"]:
+    if m["type"] in ("receipt", "transfer_in") and m["date"] <= AS_OF:
+        k = (m["product_id"], m["agency_id"])
+        last_receipt[k] = max(last_receipt.get(k, ""), m["date"])
+BUCKETS = ["not_due", "late_1_30", "late_31_60", "late_61_90", "late_91_plus"]
+
+
+def q3(x):
+    return f"{x.quantize(Decimal('0.001'), rounding=ROUND_HALF_UP):.3f}"
+
+
+def q6(x):
+    return f"{x.quantize(Decimal('0.000001'), rounding=ROUND_HALF_UP):.6f}"
+
+
+def aging(rows):
+    """Aged balance of open receivable rows at as-of; returns buckets, overdue and the weighted delay."""
+    b = {k: {"amount": D(0), "documents": 0} for k in BUCKETS}
+    weighted = D(0)
+    for r in rows:
+        late = max(0, (as_of_day - date.fromisoformat(r["due_date"])).days)
+        k = BUCKETS[0 if late == 0 else 1 if late <= 30 else 2 if late <= 60 else 3 if late <= 90 else 4]
+        b[k]["amount"] += D(r["outstanding"])
+        b[k]["documents"] += 1
+        weighted += D(r["outstanding"]) * late
+    overdue = sum((b[k]["amount"] for k in BUCKETS[1:]), D(0))
+    return {
+        "outstanding": s(sum((v["amount"] for v in b.values()), D(0))), "overdue": s(overdue), "documents": len(rows),
+        "buckets": {k: {"amount": s(v["amount"]), "documents": v["documents"]} for k, v in b.items()},
+        "weightedOverdueDays": None if overdue == 0 else q6(weighted / overdue),
+    }
+
+
+def governed(docs, agencies, frm, to):
+    in_scope = lambda agency_id: agencies is None or agency_name[agency_id] in agencies
+    invoices = [d for d in docs if d["doc_type"] == "invoice"]
+    credits = [d for d in docs if d["doc_type"] == "credit_note"]
+    invoiced = sum((D(d["total_ht"]) for d in invoices), D(0))
+    credited = sum((D(d["total_ht"]) for d in credits), D(0))
+    open_rows = [r for r in T["receivables"] if D(r["outstanding"]) > 0 and in_scope(r["agency_id"]) and doc_by_id[r["sales_invoice_id"]]["status"] == "posted"]
+    cohort = [r for r in open_rows if (frm is None or r["invoice_date"] >= frm) and (to is None or r["invoice_date"] <= to)]
+    at_as_of = (frm is None or frm <= AS_OF) and (to is None or to >= AS_OF)
+    # Real settlement delay: payments of the period on invoices without any open balance at as-of.
+    open_ids = {r["sales_invoice_id"] for r in T["receivables"] if D(r["outstanding"]) > 0}
+    end = AS_OF if to is None or to > AS_OF else to
+    weighted = paid = D(0)
+    payments = 0
+    for p in T["payments"]:
+        d = doc_by_id[p["sales_invoice_id"]]
+        if d["status"] != "posted" or d["doc_type"] != "invoice" or not in_scope(d["agency_id"]):
+            continue
+        if (frm is not None and p["payment_date"] < frm) or p["payment_date"] > end:
+            continue
+        delay = (date.fromisoformat(p["payment_date"]) - date.fromisoformat(d["invoice_date"])).days
+        if p["sales_invoice_id"] in open_ids or delay < 0:
+            continue
+        weighted += D(p["amount"]) * delay
+        paid += D(p["amount"])
+        payments += 1
+    # DSO by exhaustion over the net TTC invoiced per day.
+    dso = None
+    if at_as_of:
+        by_day = defaultdict(lambda: D(0))
+        for d in T["sales_invoices"]:
+            if d["status"] == "posted" and in_scope(d["agency_id"]) and d["invoice_date"] <= AS_OF:
+                by_day[d["invoice_date"]] += (-1 if d["doc_type"] == "credit_note" else 1) * D(d["total_ttc"])
+        balance = sum((D(r["outstanding"]) for r in open_rows), D(0))
+        if balance > 0 and by_day:
+            day, first, days = as_of_day, date.fromisoformat(min(by_day)), D(0)
+            while day >= first:
+                invoiced_day = by_day.get(day.isoformat(), D(0))
+                if invoiced_day > 0 and invoiced_day >= balance:
+                    dso = q6(days + balance / invoiced_day)
+                    break
+                balance -= invoiced_day
+                days += 1
+                day -= timedelta(days=1)
+    stock = None
+    if at_as_of:
+        rows = [i for i in T["inventory"] if in_scope(i["agency_id"])]
+        buckets = {k: {"positions": 0, "value": D(0)} for k in ("active", "dormant", "neverSold", "undated")}
+        for i in rows:
+            if int(i["current_quantity"]) <= 0:
+                continue
+            k = (i["product_id"], i["agency_id"])
+            sale = last_sale.get(k)
+            opening = i["opening_date"] if i["opening_date"] and i["opening_date"] <= AS_OF else None
+            dates = [x for x in (sale, last_receipt.get(k), opening) if x]
+            if not dates:
+                name = "undated"
+            elif (as_of_day - date.fromisoformat(max(dates))).days < DORMANT_DAYS:
+                name = "active"
+            else:
+                name = "dormant" if sale else "neverSold"
+            buckets[name]["positions"] += 1
+            buckets[name]["value"] += int(i["current_quantity"]) * D(i["unit_cost"])
+        stock = {
+            "positions": len(rows),
+            "stockOutCount": sum(1 for i in rows if int(i["current_quantity"]) <= 0),
+            "dormant": {k: {"positions": v["positions"], "value": s(v["value"])} for k, v in buckets.items()},
+        }
+    return {
+        "invoiceCount": len(invoices), "creditNoteCount": len(credits),
+        "invoicedRevenue": s(invoiced), "creditNoteAmount": s(credited),
+        "averageBasket": q3(invoiced / len(invoices)) if invoices else None,
+        "cohort": aging(cohort) if cohort else None,
+        "portfolio": aging(open_rows) if at_as_of and open_rows else None,
+        "dsoDays": dso,
+        "settlementDays": q6(weighted / paid) if paid > 0 else None, "settledPayments": payments,
+        "stock": stock,
+    }
 
 
 def s(x):
@@ -87,6 +227,7 @@ def kpis(agencies=None, frm=None, to=None):
         "topCustomer": customer_name[top(by_customer)] if by_customer else None,
         "topCustomerRevenue": s(by_customer[top(by_customer)]["revenue"]) if by_customer else None,
         "topProduct": product_name[top(by_product)] if by_product else None,
+        "governed": governed(docs, agencies, frm, to),
     }
 
 
@@ -112,5 +253,6 @@ agency_sum = sum(D(x["expected"]["revenue"]) for x in result["scenarios"][1:6])
 result["properties"] = {"agencyRevenueSumEqualsCompany": agency_sum == total, "agencyRevenueSum": s(agency_sum), "companyRevenue": s(total)}
 out.parent.mkdir(parents=True, exist_ok=True)
 out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-print(json.dumps({k: v for k, v in result["scenarios"][0]["expected"].items() if k not in ("byAgency",)}, ensure_ascii=False))
+print(json.dumps({k: v for k, v in result["scenarios"][0]["expected"].items() if k not in ("byAgency", "governed")}, ensure_ascii=False))
+print("governed:", json.dumps({k: v for k, v in result["scenarios"][0]["expected"]["governed"].items() if k not in ("cohort", "portfolio")}, ensure_ascii=False))
 print("properties:", result["properties"])

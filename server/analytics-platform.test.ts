@@ -3,7 +3,6 @@ import request from "supertest"
 import { analyticsOverviewSchema, platformContextSchema } from "../shared/contracts/analytics-platform.js"
 import { bearer, makeApp } from "../tests/qa/support/harness.js"
 import { hasPermission, permissionsForRole } from "./permissions.js"
-import { defaultDataset, overview as computeBiOverview } from "./services.js"
 
 describe("shared analytics permissions", () => {
   it.each([
@@ -60,8 +59,11 @@ describe("analytics platform API", () => {
       "DEMONSTRATION : donnees entierement fictives. Aucune connexion, lecture ou ecriture ERP.",
     )
     expect(first.body.snapshotId).toBe(second.body.snapshotId)
-    expect(first.body.insights.summary.revenue).toBe(first.body.bi.data.revenue)
-    expect(first.body.insights.summary.documentCount).toBe(first.body.bi.data.recordCount)
+    // Sfax in the local fixture: FV-2502-0471 (10 285.714) + FV-2501-0377 (9 100), two invoices.
+    expect(first.body.bi.data.revenue).toBe(19385.714)
+    expect(first.body.bi.data.recordCount).toBe(2)
+    expect(first.body.insights.summary.revenue).toBe(19385.714)
+    expect(first.body.insights.summary.documentCount).toBe(2)
     expect(first.body.insights.currency).toBe("TND")
     expect(first.body.insights.coverage.modelServingVerified).toBe(false)
     expect(first.body.dataScience.status).toBe("available")
@@ -81,21 +83,91 @@ describe("analytics platform API", () => {
     expect(analyticsOverviewSchema.safeParse(res.body).success).toBe(true)
     const bi = res.body.bi.data, modules = res.body.insights.modules
     const millimes = (n: number) => Math.round(n * 1000)
-    for (const key of ["articles", "margin", "stock", "receivables", "cash"])
-      expect(["observed", "observed_current_snapshot", "not_available"]).toContain(modules[key].status)
-    if (modules.receivables.status === "observed") {
-      expect(modules.receivables.outstanding).toBe(bi.receivables)
-      expect(modules.receivables.overdue).toBe(bi.overdue)
-    }
-    if (modules.margin.status === "observed")
-      expect(modules.margin.byFamily.reduce((n: number, f: { margin: number }) => n + millimes(f.margin), 0))
-        .toBe(millimes(bi.grossMargin))
-    if (modules.stock.status === "observed_current_snapshot") {
-      expect(modules.stock.totalValue).toBe(bi.inventoryValue)
-      expect(modules.stock.topByValue.every((r: { agency: string }) => r.agency === "Sfax")).toBe(true)
-    }
-    if (modules.articles.status === "observed")
-      expect(modules.articles.topProducts.length).toBeGreaterThan(0)
+    // Hand-computed on the Sfax rows of the local fixture (as-of 2026-10-15, no period):
+    //   sales   FV-2502-0471 10 285.714 (cost 8 230) · FV-2501-0377 9 100 (cost 7 020)
+    //   debts   10 285.714 due 2025-03-27 · 9 100 due 2025-02-20, both overdue
+    //   stock   SIE-ERGO-PRO 4 × 685
+    expect(modules.receivables.status).toBe("observed")
+    expect(modules.receivables.outstanding).toBe(19385.714)
+    expect(modules.receivables.overdue).toBe(19385.714)
+    expect(bi.receivables).toBe(19385.714)
+    expect(bi.overdue).toBe(19385.714)
+    expect(modules.margin.status).toBe("observed")
+    expect(modules.margin.byFamily).toEqual([
+      { family: "Sièges Bureau", revenue: 10285.714, margin: 2055.714, marginPercent: 19.99, missingCostRows: 0 },
+      { family: "Bureaux", revenue: 9100, margin: 2080, marginPercent: 22.86, missingCostRows: 0 },
+    ])
+    expect(millimes(bi.grossMargin)).toBe(4135714)
+    expect(modules.stock.status).toBe("observed_current_snapshot")
+    expect(modules.stock.totalValue).toBe(2740)
+    expect(bi.inventoryValue).toBe(2740)
+    expect(modules.stock.topByValue.map((r: { agency: string; reference: string }) => [r.agency, r.reference]))
+      .toEqual([["Sfax", "SIE-ERGO-PRO"]])
+    expect(modules.articles.status).toBe("observed")
+    expect(modules.articles.topProducts.map((p: { label: string }) => p.label)).toEqual(["Siège Ergo Pro", "Bureau Atlas"])
+    // The fixture carries no payment history: the module says so, it does not answer zero.
+    expect(modules.cash).toEqual({
+      status: "not_available", reasonCode: "collections_not_provided",
+      reason: "Historique des encaissements clients non fourni par la source.",
+    })
+  })
+
+  it("serves invoices, credit notes, basket and comparison periods computed by the server (BI-16, BI-26, BI-10)", async () => {
+    const { app } = makeApp()
+    const res = await request(app).get("/api/v1/analytics/overview")
+      .query({ agency: "Sfax", from: "2025-01-01", to: "2025-02-28" }).set(bearer("dev-manager-sfax"))
+    expect(res.status).toBe(200)
+    expect(analyticsOverviewSchema.safeParse(res.body).success).toBe(true)
+    const bi = res.body.bi.data, kpis = res.body.insights.kpis
+    expect(bi.invoiceCount).toBe(2)
+    expect(bi.creditNoteCount).toBe(0)
+    expect(bi.creditNoteAmount).toBe(0)
+    expect(bi.invoicedRevenue).toBe(19385.714)
+    expect(bi.averageBasket).toBe(9692.857) // 19 385.714 / 2
+    expect(kpis.averageBasket).toMatchObject({ value: 9692.857, unit: "TND", label: "Panier moyen HT", reason: null })
+    expect(kpis.averageRevenuePerCustomer.value).toBe(9692.857) // two customers
+    expect(kpis.costCoveragePercent.value).toBe(100)
+    expect(kpis.markupOnCostPercent.value).toBe(27.12) // 4 135.714 / 15 250
+    expect(kpis.creditNoteRatePercent.value).toBe(0)
+    expect(kpis.discountAmount).toMatchObject({ value: null, reason: "line_gross_amount_not_in_dataset" })
+    expect(kpis.dsoDays).toMatchObject({ value: null, reason: "position_as_of_date_outside_period" })
+    expect(kpis.averageSettlementDays).toMatchObject({ value: null, reason: "collections_not_provided" })
+    // 59 days (January + February 2025); the previous period ends the day before it starts.
+    expect(res.body.insights.comparison.current).toMatchObject({ from: "2025-01-01", to: "2025-02-28", days: 59, revenue: 19385.714 })
+    expect(res.body.insights.comparison.previousPeriod).toMatchObject({
+      from: "2024-11-03", to: "2024-12-31", days: 59,
+      label: "Période précédente de même durée (59 jours) : du 03/11/2024 au 31/12/2024",
+      revenue: null, revenueChangePercent: null, revenueReason: "no_sales_in_reference_period",
+    })
+    expect(res.body.insights.comparison.previousYear).toMatchObject({ from: "2024-01-01", to: "2024-02-29", revenue: null })
+    expect(res.body.insights.salesByRepresentative.rows).toEqual([
+      { representative: "Yassine Khelifi", revenue: 19385.714, invoices: 2, sharePercent: 100 },
+    ])
+  })
+
+  it("applies one applicability rule to the stock value and the stock module (BI-19)", async () => {
+    const { app } = makeApp()
+    const get = (from: string, to: string) => request(app).get("/api/v1/analytics/overview")
+      .query({ agency: "Sfax", from, to }).set(bearer("dev-manager-sfax"))
+    // Third quarter while the source is closed on 2026-10-15 (fourth quarter): N/D everywhere.
+    const q3 = await get("2026-07-01", "2026-09-30")
+    expect(q3.status).toBe(200)
+    expect(analyticsOverviewSchema.safeParse(q3.body).success).toBe(true)
+    expect(q3.body.insights.modules.stock).toMatchObject({ status: "not_available", reasonCode: "position_as_of_date_outside_period" })
+    expect(q3.body.bi.data.inventoryValue).toBeNull()
+    expect(q3.body.bi.data.inventoryValueReason).toBe("position_as_of_date_outside_period")
+    expect(q3.body.insights.kpis.stockOutCount).toMatchObject({ value: null, reason: "position_as_of_date_outside_period" })
+    expect(q3.body.bi.data.receivablesPortfolioAsOf).toMatchObject({ amount: null, overdue: null, reason: "position_as_of_date_outside_period" })
+    // Fourth quarter, which contains the as-of date: the same value in both places.
+    const q4 = await get("2026-10-01", "2026-12-31")
+    expect(q4.body.insights.modules.stock).toMatchObject({ status: "observed_current_snapshot", totalValue: 2740, stockOutCount: 0 })
+    expect(q4.body.bi.data.inventoryValue).toBe(2740)
+    expect(q4.body.bi.data.inventoryValueReason).toBeNull()
+    // BI-17: no invoice was issued in the quarter, the portfolio at the as-of date is 19 385.714.
+    expect(q4.body.bi.data.receivablesBornInPeriod).toMatchObject({ amount: null, reason: "no_open_receivable_for_period_invoices" })
+    expect(q4.body.bi.data.receivablesPortfolioAsOf).toMatchObject({
+      amount: 19385.714, overdue: 19385.714, reason: null, label: "Encours clients à la date d’arrêté (15/10/2026)",
+    })
   })
 
   it("never presents a past-period stock as observed", async () => {
@@ -123,12 +195,17 @@ describe("analytics platform API", () => {
 
   it("keeps agency and period snapshots consistent with the governed BI calculator", async () => {
     const { app } = makeApp()
-    const periods = [
-      { from: "2026-07-01", to: "2026-09-30" },
-      { from: "2026-10-01", to: "2026-12-31" },
+    // Expected values are literals computed by hand on the Sfax rows of the local fixture
+    // (sales and open invoices dated 2025-01-21 and 2025-02-25 only).
+    const cases = [
+      { from: "2026-07-01", to: "2026-09-30", revenue: 0, receivables: 0, documents: 0, basis: null },
+      { from: "2026-10-01", to: "2026-12-31", revenue: 0, receivables: 0, documents: 0, basis: null },
+      { from: "2025-01-01", to: "2025-02-28", revenue: 19385.714, receivables: 19385.714, documents: 2, basis: 19385.714 },
+      { from: "2025-02-01", to: "2025-02-28", revenue: 10285.714, receivables: 10285.714, documents: 1, basis: 10285.714 },
     ]
+    const periods = cases.map(({ from, to }) => ({ from, to }))
     const snapshots: string[] = []
-    for (const period of periods) {
+    for (const { revenue, receivables, documents, basis, ...period } of cases) {
       const response = await request(app).get("/api/v1/analytics/overview")
         .query({ agency: "Sfax", ...period })
         .set(bearer("dev-manager-sfax"))
@@ -137,20 +214,16 @@ describe("analytics platform API", () => {
       expect(response.body.scope).toEqual(["Sfax"])
       expect(response.body.bi.data.filters.from).toBe(period.from)
       expect(response.body.bi.data.filters.to).toBe(period.to)
-      expect(response.body.bi.data.revenue).toBe(
-        computeBiOverview({ agencies: ["Sfax"], ...period }, defaultDataset()).revenue,
-      )
-      expect(response.body.bi.data.receivables).toBe(
-        computeBiOverview({ agencies: ["Sfax"], ...period }, defaultDataset()).receivables,
-      )
+      expect(response.body.bi.data.revenue).toBe(revenue)
+      expect(response.body.bi.data.receivables).toBe(receivables)
+      expect(response.body.bi.data.recordCount).toBe(documents)
       expect(response.body.dataScience.modelServingVerified).toBe(false)
-      expect(response.body.dataScience.analysis.scenarios.basisRevenueTnd)
-        .toBe(response.body.bi.data.recordCount>0 ? response.body.bi.data.revenue : null)
+      expect(response.body.dataScience.analysis.scenarios.basisRevenueTnd).toBe(basis)
       expect(response.body.dataScience.analysis.trend.months).toEqual(response.body.insights.months)
       expect(response.body.agentic.availableAgents).toHaveLength(4)
       snapshots.push(response.body.snapshotId)
     }
-    expect(snapshots[0]).not.toBe(snapshots[1])
+    expect(new Set(snapshots).size).toBe(cases.length)
     const denied = await request(app).get("/api/v1/analytics/overview")
       .query({ agency: "Tunis Centre", ...periods[0] })
       .set(bearer("dev-manager-sfax"))
