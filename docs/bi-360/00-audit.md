@@ -1,3 +1,5 @@
+> **Document historique du 22 octobre 2026 — constats non réévalués depuis ; ne pas communiquer à un client. État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Audit Technique et État des Lieux — AI-NÉGOCE BI 360 Enterprise
 
 **Date :** 22 Octobre 2026  

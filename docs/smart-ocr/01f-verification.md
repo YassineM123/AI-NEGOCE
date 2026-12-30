@@ -1,3 +1,5 @@
+> **Document historique du 20 octobre 2026 (commit `b22dd82`) — chiffres non régénérés depuis ; ne pas communiquer à un client. État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Phase 1 · Step 6 — Quality verification
 
 - Date: 2026-10-20 · Code verified: commit `b22dd82` (Steps 1–5 + formatting fix) on `main`.

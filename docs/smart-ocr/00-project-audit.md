@@ -1,3 +1,5 @@
+> **Document historique du 20 octobre 2026 — chiffres non régénérés depuis ; ne pas communiquer à un client. État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Smart OCR — Phase 0 Project Audit
 
 - Date: 2026-10-20

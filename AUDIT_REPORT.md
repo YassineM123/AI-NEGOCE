@@ -1,3 +1,5 @@
+> **Document historique du 15 octobre 2026 — constats non régénérés depuis (le dépôt Git existe désormais) ; ne pas communiquer à un client. État actuel : voir [docs/audit/AUDIT_COMPLET_2026-12-30.md](docs/audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Audit initial — 15 octobre 2026
 
 ## État trouvé

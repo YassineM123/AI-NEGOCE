@@ -1,3 +1,5 @@
+> **Document historique du 27 décembre 2026 — mesures non régénérées depuis ; ne pas communiquer à un client. État actuel : voir [audit/AUDIT_COMPLET_2026-12-30.md](audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # AI-NÉGOCE Intelligence Suite — plan de finalisation
 
 État constaté le 27 décembre 2026 sur la branche `feature/intelligence-suite-v1-unified`. Ce plan dit ce qui fonctionne et a été vérifié, ce qui a été fait lors de la dernière session de travail, et ce qui reste, dans l'ordre où cela peut avancer.

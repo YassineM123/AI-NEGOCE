@@ -1,3 +1,5 @@
+> **Document historique du 19 octobre 2026 — chiffres non régénérés depuis ; ne pas communiquer à un client. État actuel : voir [docs/audit/AUDIT_COMPLET_2026-12-30.md](docs/audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Rapport de tests
 
 Dernière exécution le 19 octobre 2026 (jeu de données synthétique seedé, jeu `var/e2e-ai-negoce.db` épinglé à `as_of 2026-06-30`) :

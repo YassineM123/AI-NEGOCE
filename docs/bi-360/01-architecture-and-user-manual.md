@@ -1,3 +1,5 @@
+> **Document historique, non daté, versionné le 22 octobre 2026 — chiffres de tests et qualificatifs (« certifiés ») non régénérés depuis ; il décrit les routes `/api/v1/bi/360/*` (moteur `server/bi/`) de l'application historique (`src/`, port 8443), sur données synthétiques, et non le BI 360 du portail (`dashboards/bi-360/`) ; ne pas communiquer à un client. État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # AI-NÉGOCE / NEXORA — BI 360 ENTERPRISE
 ## Architecture Technique, Formules Métier & Manuel d'Utilisation
 

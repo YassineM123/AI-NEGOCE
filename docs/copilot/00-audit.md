@@ -1,3 +1,5 @@
+> **Document historique du 21 octobre 2026 — chiffres non régénérés depuis ; ne pas communiquer à un client. Le fichier `tests/qa/copilot-benchmark.test.ts` compte 107 questions et un test de garde (108 tests Vitest), voir [04-benchmark-results.md](04-benchmark-results.md). État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Audit Technique et État des Lieux — AI-NÉGOCE Copilot
 
 **Date :** 21 Octobre 2026  

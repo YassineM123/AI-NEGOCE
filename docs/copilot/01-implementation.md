@@ -1,3 +1,5 @@
+> **Document historique, non daté, versionné le 22 octobre 2026 — chiffres non régénérés depuis (aucun artefact suivi ne porte le total de 467 tests) ; ne pas communiquer à un client. Chiffres traçables du banc d'essai : [04-benchmark-results.md](04-benchmark-results.md). État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # AI-NÉGOCE COPILOT 2.0 — Implementation & Verification Report
 
 ## 1. Executive Summary

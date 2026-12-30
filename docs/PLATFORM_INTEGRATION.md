@@ -3,7 +3,7 @@
 ## Architecture mise en place (sandbox)
 
 Trois interfaces reliées dans la même branche :
-- **BI 360 Enterprise** : dashboards/bi-360/ (React + TypeScript, cartes KPI interactives, 8 modules).
+- **BI 360 Enterprise** : dashboards/bi-360/ (React + TypeScript, cartes KPI interactives, 15 onglets déclarés dans `dashboards/bi-360/src/App.tsx`).
 - **Data Science** : dashboards/data-science/ (HTML/JS ; calculs serveur gouvernés, prévisions pilotes backtestées et limites explicites).
 - **Agentic AI** : dashboards/agentic-ai/ (React + Vite, 4 spécialistes déterministes et AI Director dans server/agents/).
 
@@ -13,7 +13,7 @@ Pour lancer le backend et les trois dashboards avec une seule commande :
 
     npm run dev:all
 
-Le portail démarre sur `http://127.0.0.1:8444`, lance automatiquement l'API locale sur le port `3001` et le serveur BI 360 React interne sur le port loopback `8445`. BI 360 est exposé sous `/platform/bi/`, Data Science sous `/platform/ds/`.
+Le portail démarre sur `http://127.0.0.1:8444`, lance automatiquement l'API locale sur le port `3001` et le serveur BI 360 React interne sur le port loopback `8461` (variable `BI360_PORT`). BI 360 est exposé sous `/platform/bi/`, Data Science sous `/platform/ds/`.
 
 ## Session commune
 
@@ -29,7 +29,7 @@ Le sélecteur central agence + période pilote les trois applications. Périodes
 
 Le backend fournit un snapshot versionné depuis /api/v1/analytics/overview, avec tenant, agence, dates, source et date d'arrêté. Les trois vues affichent le même snapshotId, CA HT et créances en TND à trois décimales dans leur bandeau « Snapshot partagé ». Le nouveau BI 360 React récupère directement ce contrat partagé ; il ne consomme pas les anciens endpoints BI locaux sur SQLite.
 
-**Mode connecté (BI + Data Science)** : le même appel gouverné /api/v1/analytics/overview renvoie maintenant insights, un agrégat descriptif fondé sur les ventes postées TND, filtrées sur les mêmes agences et dates. Il inclut évolution mensuelle, documents uniques, clients distincts, top clients, récence, concentration, indicateur de variation entre mois clos, couverture des coûts et disponibilité des sources. Les 8 modules BI 360 (Cockpit, Ventes, Rentabilité, Achats, Stocks, Finances, Prévisions et Qualité) affichent ces agrégats et modules descriptifs du même snapshot ; les domaines non calculables affichent N/D avec justification. Chaque carte KPI fournit une analyse au survol et un détail au clic. Aucune source CSV locale ni base SQLite parallèle n'est substituée en silence en mode connecté.
+**Mode connecté (BI + Data Science)** : le même appel gouverné /api/v1/analytics/overview renvoie maintenant insights, un agrégat descriptif fondé sur les ventes postées TND, filtrées sur les mêmes agences et dates. Il inclut évolution mensuelle, documents uniques, clients distincts, top clients, récence, concentration, indicateur de variation entre mois clos, couverture des coûts et disponibilité des sources. Les 15 onglets BI 360 (Cockpit, Ventes, Clients, Articles, Rentabilité, Commandes et devis, Finances, Encaissements, Achats, Fournisseurs, Stocks, Prévisions, Qualité, Couverture et Catalogue des KPI) affichent ces agrégats et modules descriptifs du même snapshot ; les domaines non calculables affichent N/D avec justification. Chaque carte KPI fournit une analyse au survol et un détail au clic. Aucune source CSV locale ni base SQLite parallèle n'est substituée en silence en mode connecté.
 
 **Limites restantes** : les simulations locales Data Science restent accessibles seulement en mode non connecté. La version connectée Data Science reçoit les calculs serveur du même dataset et des mêmes filtres (portefeuille, récence, tendances, pilote CA si backtest admissible, stocks, créances et scénarios). modelServingVerified=false : aucun modèle n'est homologué en production. Les modules sans données complètes affichent N/D. Les rapports des quatre spécialistes Agentic et d'AI Director utilisent désormais les mêmes agences et les mêmes dates from/to que BI/DS. La date d'arrêté du dataset reste distincte de la période sélectionnée ; aucune série historique de stock n'est reconstruite. Les coûts par facture, échéances et PMP demeurent indisponibles sur l'extrait IAINEG. L'API repose sur les datasets injectés/sandbox, sans connecteur officiel ERP LAI.
 

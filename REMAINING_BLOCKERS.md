@@ -1,3 +1,5 @@
+> **Document historique, non daté, versionné le 20 octobre 2026 — statuts non réévalués depuis ; ne pas communiquer à un client. État actuel : voir [docs/audit/AUDIT_COMPLET_2026-12-30.md](docs/audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Blocages restants
 
 | Capacité | Statut | Élément requis |

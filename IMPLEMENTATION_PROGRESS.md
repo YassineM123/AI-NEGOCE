@@ -1,3 +1,5 @@
+> **Document historique du 15 octobre 2026 (vérifications du 19 octobre 2026) — chiffres non régénérés depuis ; ne pas communiquer à un client. État actuel : voir [docs/audit/AUDIT_COMPLET_2026-12-30.md](docs/audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # Implementation progress — 15 October 2026
 
 ## Completed and verified locally

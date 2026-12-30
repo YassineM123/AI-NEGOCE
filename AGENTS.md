@@ -6,7 +6,7 @@
 
 ## The three independent platforms
 
-1. `dashboards/data-analysis/`: current BI HTML/CSS/JavaScript prototype, using anonymized CSV exports under `Database/extractions/`.
+1. `dashboards/bi-360/`: BI 360 Enterprise, React + TypeScript, served by the portal under `/platform/bi/` (internal dev server on port 8461, `BI360_PORT`); it reads the governed analytics overview through the portal session bridge, not the CSV exports under `Database/extractions/`. `dashboards/bi-standard-v6/` (React, `/platform/bi-v6/`, internal port 8462) is proxied by the dev server only and is not part of `npm run agentic:build`. The former `dashboards/data-analysis/` HTML/CSV prototype no longer exists in the repository.
 2. `dashboards/data-science/`: existing standalone HTML-based 16-page Data Science prototype; do not claim it has verified ML model serving.
 3. `dashboards/agentic-ai/`: React + TypeScript + Vite Agentic Command Center, located at `dashboards/agentic-ai/`. Start via `npm run agentic:dev` (port 8444).
 

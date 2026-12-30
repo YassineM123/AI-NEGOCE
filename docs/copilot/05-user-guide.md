@@ -1,3 +1,5 @@
+> **Document historique, non daté, versionné le 22 octobre 2026 — ne pas communiquer à un client. Le Copilot n'est connecté à aucun ERP réel : il interroge un bac à sable SQLite alimenté par un jeu synthétique, et « Nexora » est le nom affiché par l'application de démonstration, non celui d'un ERP connecté. État actuel : voir [../audit/AUDIT_COMPLET_2026-12-30.md](../audit/AUDIT_COMPLET_2026-12-30.md).**
+
 # AI-NÉGOCE Copilot 2.0 — Enterprise User Guide
 
 ## Introduction

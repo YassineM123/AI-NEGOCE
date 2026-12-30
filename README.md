@@ -1,114 +1,75 @@
-# AI-NÉGOCE Intelligence Suite — Plateformes BI, Data Science & Agentic AI
+# AI-NÉGOCE Intelligence Suite
 
-Cette branche regroupe **trois espaces reliés** dans un seul dépôt Git : BI 360 Enterprise (React), Data Science (HTML/JavaScript) et Agentic AI (React), ainsi que le backend ERP/Copilot existant. Les trois plateformes partagent une session sandbox, un snapshot analytique gouverné et les filtres agence/période. Les domaines non couverts affichent N/D ; aucune connexion à l'ERP LAI réel n'est déclarée.
+Dépôt de la suite AI-NÉGOCE : un cockpit web (`/suite`) qui réunit Data Analytics, Data Science et Agentic AI au-dessus d'une API Express, et les prototypes antérieurs conservés dans le même dépôt.
 
-## Base de données commune pour trois dashboards
+## État du projet (30 décembre 2026)
 
-Le mode `UNIFIED_ANALYTICS_SOURCE=postgres` utilise un snapshot PostgreSQL versionné et les mêmes filtres dans BI, DS et Agentic, sans ERP LAI connecté. Consulter [le guide PostgreSQL](docs/UNIFIED_POSTGRES_DEMO.md) pour initialiser les données et tester les cinq agents.
+**Démonstration sur données synthétiques ; le produit n'est pas livrable à un client en l'état.** Référence : [audit complet du 30 décembre 2026](docs/audit/AUDIT_COMPLET_2026-12-30.md). Les constats cités entre parenthèses renvoient à ce document.
 
-## Démonstration client Phase 2 — sources IAINEG pseudonymisées
-
-Mode optionnel : `DEMO_DATA_SOURCE=extractions` (uniquement local-dev ou test). Le backend utilise alors le journal de `Database/extractions/` pour les KPI partagés BI / Data Science / Agentic, **exclusivement en TND**. Le journal contient aussi EUR et USD, **jamais additionnés** au TND. Les coûts par facture, échéances individuelles et PMP sont absents : aucune marge ou valorisation fictive n'est inventée dans la source gouvernée.
-
-Les compléments *100 % synthétiques* « livraisons fournisseurs » et « trésorerie » restent des maquettes isolées sous `Database/extractions/demonstration`. Ils ne servent ni à calculer les KPI du snapshot ni à entraîner un modèle.
-
-Avant la réunion, lancer `npm run demo:database:audit` et consulter le **[guide Phase 2 — démonstration client](docs/PHASE2_DATABASE_DEMO.md)** (commandes PowerShell, limites, preuves, tests).
+| Sujet | État |
+|---|---|
+| Données | Jeu synthétique. Aucun chiffre affiché ne provient d'un ERP connecté. |
+| Connecteur ERP | Aucun. `server/app.ts` injecte `UnconfiguredErpAdapter` ; avec `NODE_ENV=production`, les routes analytiques répondent 503 (PRD-01). |
+| Connexion des utilisateurs | L'API sait vérifier un jeton OIDC, mais aucun frontend ne propose de connexion OIDC. Seule la session de développement (`AUTH_MODE=local-dev`, poste local) fonctionne (PRD-02). |
+| Déploiement | Image Docker incomplète : elle ne construit ni ne sert la suite ; `docker-compose.yml` ne contient que `postgres` et `api`, sans proxy TLS, worker ni étape de migration (PRD-03). Voir l'avertissement de [`DEPLOYMENT_GUIDE.md`](DEPLOYMENT_GUIDE.md). |
+| Prévisions et modèles | Non validés. Aucun modèle n'est homologué (`modelServingVerified: false`, `verifiedProduction: false`) ; l'audit ne leur reconnaît pas de compétence démontrée (DS-01 à DS-03). |
+| Indicateurs | Trois moteurs de calcul coexistent, avec des définitions divergentes pour un même indicateur (PRD-04, BI-13 à BI-18). |
+| Écriture dans l'ERP | Désactivée. Une recommandation approuvée reste un dossier relu. |
+| Résultats de tests | Aucun chiffre n'est publié dans ce fichier. Les rapports datés portent un bandeau « Document historique ». |
 
 ## Contenu du dépôt
 
-- [`dashboards/bi-360/`](dashboards/bi-360/) — **BI 360 Enterprise React**, huit modules analytiques et KPI interactifs connectés au snapshot partagé.
-- [`dashboards/data-science/`](dashboards/data-science/) — analyses serveur gouvernées, suivi commercial, prévisions pilotes et qualité des données.
-- [`dashboards/agentic-ai/`](dashboards/agentic-ai/) — **Agentic Command Center React**, missions, quatre spécialistes, AI Director, décisions, alertes, audit et connexions.
+| Surface | Adresse locale | Emplacement | Statut |
+|---|---|---|---|
+| Intelligence Suite | `http://127.0.0.1:8444/suite` | `dashboards/agentic-ai/` (React, Vite) ; onglet Data Science sous `src/suite/datascience/` | Produit cible |
+| Portail Agentic hérité | `http://127.0.0.1:8444/` | même application | Redondant |
+| BI 360 Enterprise | `/platform/bi/` (cadre intégré) | `dashboards/bi-360/` (React), 15 onglets | Redondant |
+| BI Standard V6 | `/platform/bi-v6/` | `dashboards/bi-standard-v6/` (React) | Serveur de développement seulement, absent du build |
+| Prototype Data Science hérité | `/platform/ds/` | `dashboards/data-science/` (HTML) | Démonstration |
+| Maquette statique | `/platform/suite-preview/` | `dashboards/unified-suite/prototype/` | Valeurs fictives étiquetées |
+| Application de bureau | — | `desktop/` (Tauri) | Affiche la maquette statique |
+| Application historique | `http://127.0.0.1:8443` | `src/` (React) ; ERP bac à sable SQLite, Copilot, Smart OCR | Partielle, redondante |
 
-- [`server/agents/revenue-growth.ts`](server/agents/revenue-growth.ts) — premier moteur Revenue Growth ; autres moteurs métier et AI Director dans `server/agents/`, avec APIs gouvernées dans `server/app.ts`.
-- [`server/`](server/) et [`migrations/`](migrations/) — backend Express, règles d'authentification, stockage et routes API.
-- [`docs/`](docs/) — audit, rapport, plans fonctionnels et plan de l’application.
-- [`data/`](data/) — dictionnaires, catalogues, mappings et extractions.
-- [`evidence/`](evidence/) — preuves d’audit, captures d’exploration et revues
-  visuelles.
-- [`tools/`](tools/) — scripts PowerShell utilisés pour les captures et la
-  maintenance du prototype.
+Autres dossiers : [`server/`](server/) et [`migrations/`](migrations/) (API Express, authentification, stockage, agents sous `server/agents/`), [`docs/`](docs/), [`data/`](data/) (dictionnaires et catalogues), [`tools/`](tools/) et [`scripts/`](scripts/).
 
-## Lancer les trois applications avec une session et des filtres partagés
+Inventaire des routes de l'API : [`docs/API_ROUTES.md`](docs/API_ROUTES.md).
 
-**Point d'entrée recommandé : http://127.0.0.1:8444**. Le portail React sert BI 360 Enterprise sur /platform/bi/ (serveur React interne) et Data Science sur /platform/ds/, sous la même origine. Le frontend utilise le proxy /api vers Express localhost:3001.
+## Lancer en local
 
-Depuis la racine du dépôt (sandbox local seulement) :
+Poste local uniquement, données de démonstration.
 
 ~~~bash
 npm ci
-# Configurer AUTH_MODE=local-dev et HOST=127.0.0.1 dans l'environnement local
-npm run dev:api
+# AUTH_MODE=local-dev et HOST=127.0.0.1 dans .env (modèle : .env.example)
+npm run agentic:dev   # portail et suite sur 8444 ; démarre l'API sur 3001 si elle est absente
 ~~~
 
-Dans un autre terminal :
+Ouvrir `http://127.0.0.1:8444/suite?connect=sandbox`. Sous Windows, `START-AI-NEGOCE.cmd` (ou `npm run launch`) effectue l'installation, prépare un PostgreSQL local sous `var/` et ouvre cette adresse. L'application historique se lance séparément avec `npm run dev` (port 8443).
 
-~~~bash
-npm run agentic:dev
-~~~
+Compléments : [intégration des plateformes](docs/PLATFORM_INTEGRATION.md), [PostgreSQL commun](docs/UNIFIED_POSTGRES_DEMO.md), [workflows Agentic](docs/agentic/ADVANCED_WORKFLOWS.md), [suite v1](docs/intelligence-suite-v1.md).
 
-Ouvrir le Command Center, cliquer **Plateformes BI / DS**, puis **Connecter la session sandbox**. Le sélecteur agence/période est unique. BI 360, Data Science et Agentic affichent le même snapshotId et les mêmes KPI communs ; le jeton reste uniquement en mémoire dans le parent React. Les détails non couverts restent N/D.
+Le chat des agents demande un fournisseur de modèle de langage configuré côté serveur (`LLM_PROVIDER`, clé Gemini ou Anthropic). Sans fournisseur, le service répond 503 et n'invente pas de réponse. Les missions et approbations ne sont durables qu'avec PostgreSQL (`DATABASE_URL`) ; les rappels d'échéance demandent `npm run agentic:worker`.
 
-**Maquettes isolées** : les scénarios 100 % fictifs sous `/platform/bi-demo/` restent séparés du BI 360 connecté et ne sont pas utilisés comme source de KPI.
-
-Tests :
+## Vérifications
 
 ~~~bash
 npm run typecheck
 npm run agentic:typecheck
 npm run agentic:build
-npx vitest run server/analytics-platform.test.ts
+npx vitest run
 npx playwright test --config dashboards/agentic-ai/playwright.config.ts
 ~~~
 
-La session locale n'est pas un SSO production ; Data Science n'a aucun modèle serveur validé ; les rapports des 4 Agents sont encore indépendants du filtre historique de période, et l'ERP LAI réel reste à intégrer. Les décisions et notifications de démonstration n'écrivent aucune donnée ERP.
+## Données et confidentialité
 
-Voir [le guide d'intégration technique](docs/PLATFORM_INTEGRATION.md) et [les Agents read-only](docs/agentic/ai-director-specialists-mvp.md).
-
-## Agentic avancé — missions, notifications, approbations et vrai chat
-
-**En session connectée**, les pages Agentic utilisent le backend au lieu des données de maquette. Les missions, messages et approbations sont durables **avec PostgreSQL uniquement** ; sans DATABASE_URL, l'état est provisoire et la plateforme le signale.
-
-Pour activer cette partie en local, appliquer la nouvelle migration 008 avec `npm run migrate`, lancer `npm run dev:api`, `npm run agentic:dev`, et démarrer **`npm run agentic:worker`** pour les rappels d'échéance en application. Le chat conversationnel nécessite une **clé GEMINI_API_KEY réelle côté serveur** et un modèle disponible. Sans clé, le service répond explicitement 503, sans inventer une réponse. Les approbations ne déclenchent **aucune** écriture ERP.
-
-Documentation de déploiement et de sécurité : [Agentic avancé — workflows et conversations](docs/agentic/ADVANCED_WORKFLOWS.md).
+- Le jeu par défaut est synthétique (`DEMO_DATA_SOURCE=synthetic`).
+- [`Database/extractions/`](Database/extractions/) contient des extraits de la base IAINEG du 19 novembre 2026, **pseudonymisés et non anonymisés** (identifiants remplacés par des préfixes SHA-256), ainsi que des scénarios fictifs sous `demonstration/`. Le mode `DEMO_DATA_SOURCE=extractions` les utilise, hors production uniquement. Leur maintien dans le dépôt attend une décision du propriétaire des données (DAT-03).
+- [`evidence/`](evidence/) contient des captures d'écran du client ERP réel ; plusieurs montrent l'identifiant de licence et des noms de clients avec des montants. Leur retrait attend la même décision (OPS-01).
+- Ne pas ajouter au dépôt de secrets, de fichiers d'environnement, d'exports bruts, d'identifiants réels ni de profils de navigateur.
 
 ## Règles de développement — branche canonique
 
 - Branche de travail actuelle : `feature/ai-negoce-complete-demo` ; ne pas pousser sur `main` sans demande explicite.
-- Conserver les trois plateformes séparées et les relier par contrats API, jamais par duplication silencieuse de données.
-- Respecter les permissions agence et organisation et la traçabilité des résultats.
-- Ne pas committer d'exports réels, secrets, bases locales ou dossiers temporaires navigateur.
-
-## Documents de référence
-
-Pour comprendre le périmètre et les limites des données, commencer par :
-
-1. [`docs/RAPPORT_AUDIT_BI_NEGOCE.md`](docs/RAPPORT_AUDIT_BI_NEGOCE.md)
-2. [`docs/AUDIT_NEGOCE.md`](docs/AUDIT_NEGOCE.md)
-3. [`docs/PLAN_WEB_APP_BI.md`](docs/PLAN_WEB_APP_BI.md)
-4. [`docs/PLAN_DASHBOARDS_NEGOCE.md`](docs/PLAN_DASHBOARDS_NEGOCE.md)
-5. [`data/DICTIONNAIRE_DONNEES_BI.csv`](data/DICTIONNAIRE_DONNEES_BI.csv)
-6. [`Database/extractions/README.md`](Database/extractions/README.md)
-
-## Données et statut des calculs
-
-Les fichiers du dossier [`Database/extractions/`](Database/extractions/) sont des
-extractions de démonstration anonymisées. Les indicateurs et simulations du
-prototype ne doivent pas être interprétés comme des résultats certifiés tant
-qu’ils n’ont pas été rapprochés avec les sources ERP et validés par LAI.
-
-Les identifiants pseudonymisés servent uniquement aux jointures et à la
-démonstration. Les opérations automatiques et les écritures dans l’ERP ne
-sont pas activées dans ce dépôt.
-
-## Confidentialité
-
-Ne jamais ajouter au dépôt :
-
-- des secrets, mots de passe, jetons ou fichiers d’environnement ;
-- des exports bruts contenant des données nominatives ;
-- des identifiants réels de clients, articles, documents ou bases de données.
-
-Avant tout partage, vérifier les fichiers ajoutés et conserver les données de
-démonstration anonymisées.
+- La désignation de la branche de référence est une décision en attente : d'autres documents citent d'autres branches (point D3 de [`docs/PLAN_FINALISATION.md`](docs/PLAN_FINALISATION.md)).
+- Relier les modules par contrats d'API, sans duplication silencieuse de données ; respecter les permissions par organisation et par agence.
+- Ne présenter aucune donnée ERP non vérifiée ni aucune sortie de modèle comme authentique.
