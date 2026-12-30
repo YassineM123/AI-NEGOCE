@@ -184,6 +184,13 @@ describe.skipIf(!hasDataset)("BI 360 on the seeded sandbox", () => {
     })
   })
 
+  it("SEC-02 /me lists the permissions of the role so a screen can hide what would be refused", async () => {
+    const commercial = (await get("commercial", "/me")).body.permissions as string[]
+    expect(commercial).toContain("bi.sales.read")
+    expect(commercial).not.toContain("bi.finance.read")
+    expect((await get("admin", "/me")).body.permissions).toContain("bi.finance.read")
+  })
+
   it("UX-02 refusals are readable French, without mojibake", async () => {
     const res = await get("manager", "/analytics/overview?agency=Tunis%20Centre")
     expect(res.status).toBe(403)
@@ -191,8 +198,9 @@ describe.skipIf(!hasDataset)("BI 360 on the seeded sandbox", () => {
     const sources = fs.readdirSync("server", { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     expect(sources.length).toBeGreaterThan(20)
-    // UTF-8 text decoded as Latin-1 then saved again: "Ã©", "Ã¨", "â€™"...
-    const mojibake = /Ã[\u00A0-\u00BF]|â€/
+    // UTF-8 text decoded as Latin-1 then saved again ("Ã©", "Ã¨", "â€™"...), or a byte that is
+    // not valid UTF-8 at all (read back as U+FFFD), as a script writing in a legacy code page leaves.
+    const mojibake = /Ã[\u00A0-\u00BF]|â€|\uFFFD/
     expect(sources.filter((f) => mojibake.test(fs.readFileSync(path.join("server", f), "utf8")))).toEqual([])
   })
 })

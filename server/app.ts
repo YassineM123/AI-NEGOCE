@@ -22,7 +22,7 @@ import {
   requireRoles,
   scopedAgencies,
 } from "./auth.js"
-import { BI_MODULE_PERMISSION, hasPermission, requirePermission, type BiModule, type Permission } from "./permissions.js"
+import { BI_MODULE_PERMISSION, hasPermission, permissionsForRole, requirePermission, type BiModule, type Permission } from "./permissions.js"
 import { buildAnalyticsOverview, buildPlatformContext } from "./analytics-platform.js"
 import { loadExtractedDemo, type ExtractQuality } from "./demo-database.js"
 import { loadConfig, type AppConfig } from "./config.js"
@@ -450,6 +450,8 @@ export function createApp(deps = defaultDependencies()) {
       authMode: auth.mode,
       dataSource,
       erpStatus,
+      // The server stays the authority; this list only lets a screen hide what would be refused.
+      permissions: permissionsForRole(req.principal!.role),
     })
   })
   // The SQLite ERP sandbox and the BI/Copilot fixtures hold one synthetic company: only the
@@ -500,9 +502,9 @@ export function createApp(deps = defaultDependencies()) {
         return res.status(400).json({error:{code:"INVALID_SIMULATION",details:parsed.error.flatten()}})
       const permitted=scopedAgencies(req,parsed.data.agency)
       if(permitted===null)
-        return res.status(403).json({error:{code:"AGENCY_FORBIDDEN"}})
+        return res.status(403).json({error:{code:"AGENCY_FORBIDDEN",message:"Agence hors périmètre"}})
       if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
-        return res.status(400).json({error:{code:"INVALID_PERIOD"}})
+        return res.status(400).json({error:{code:"INVALID_PERIOD",message:"Période invalide : la date de début dépasse la date de fin"}})
       const context=data()
       const result=simulateDecision(parsed.data)
       res.setHeader("Cache-Control","no-store")
@@ -845,11 +847,11 @@ export function createApp(deps = defaultDependencies()) {
       const alertId = String(req.params.id).slice(0, 200)
       // Only an alert the caller can see (agency scope and domain permission) can be acknowledged.
       const agencies = scopedAgencies(req, "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors p�rim�tre" } })
+      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
       const alert = computeAlerts(deps.erpDb!, agencies, true).alerts.find((candidate) => candidate.id === alertId)
       const permission = alert ? ALERT_PERMISSION[alert.category] : undefined
       if (!alert || permission === undefined || !hasPermission(req.principal?.role, permission))
-        return res.status(404).json({ error: { code: "ALERT_NOT_FOUND", message: "Alerte introuvable dans votre p�rim�tre" } })
+        return res.status(404).json({ error: { code: "ALERT_NOT_FOUND", message: "Alerte introuvable dans votre périmètre" } })
       acknowledgeAlert(alertId)
       await tenant(req).audit({
         actorId: req.principal!.id,
@@ -1366,7 +1368,7 @@ export function createApp(deps = defaultDependencies()) {
       }
 
       sendEvent("init", { conversationId: conv.id, title: conv.title })
-      sendEvent("status", { state: "thinking", message: "Interrogation des écritures et règles ERP..." })
+      sendEvent("status", { state: "thinking", message: "Calcul de la réponse sur les données de démonstration…" })
 
       const askedAt = Date.now()
       const answer = await processConversationalQuery(
