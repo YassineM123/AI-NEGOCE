@@ -5,11 +5,11 @@ import fs from "node:fs"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import request from "supertest"
 import { bearer, makeApp } from "./support/harness.js"
+import { QA_PHASE as PHASE, REFRESH_TRACKED_EVIDENCE, evidenceFile } from "./support/evidence.js"
 import { synthetic } from "./support/synthetic.js"
 
 vi.mock("../../server/data.js", async () => (await import("./support/synthetic.js")).mockDataModule())
 
-const PHASE = process.env.QA_PHASE ?? "adhoc"
 const oracle = JSON.parse(fs.readFileSync("reports/evidence/bi_expected.json", "utf8"))
 const S = (id: string) => oracle.scenarios.find((s: { id: string }) => s.id === id).expected
 const ALL = S("all")
@@ -191,8 +191,9 @@ afterAll(() => {
       criteria[k].applicable++
       if (v) criteria[k].pass++
     }
-  fs.writeFileSync(`reports/evidence/copilot_benchmark_${PHASE}.json`, JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), llm: "NOT CONFIGURED — deterministic tool router evaluated", total: results.length, passed: results.filter((r) => r.pass).length, byCategory: byCat, criteria, results }, null, 2))
-  fs.writeFileSync("reports/evidence/copilot_benchmark_questions.json", JSON.stringify(Qs, null, 2))
+  fs.writeFileSync(evidenceFile(`copilot_benchmark_${PHASE}.json`), JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), llm: "NOT CONFIGURED — deterministic tool router evaluated", total: results.length, passed: results.filter((r) => r.pass).length, byCategory: byCat, criteria, results }, null, 2))
+  // The question list is a tracked file: rewritten only when the evidence is refreshed on request.
+  if (REFRESH_TRACKED_EVIDENCE) fs.writeFileSync(evidenceFile("copilot_benchmark_questions.json"), JSON.stringify(Qs, null, 2))
 })
 
 describe("Copilot benchmark", () => {

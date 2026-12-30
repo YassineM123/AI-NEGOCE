@@ -95,7 +95,8 @@ describe("BUG-008..BUG-012 document workflow", () => {
     const { app } = makeApp({ ocr: new StubOcr("incomplete") })
     const up = await request(app).post("/api/v1/documents").set(bearer("dev-admin")).field("agency", "Tunis Centre").attach("file", PDF, { filename: "a.pdf", contentType: "application/pdf" })
     expect(up.status).toBe(201)
-    const r = await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-admin"))
+    // Approved by a second reviewer: the uploader is refused before any state check (SEC-03).
+    const r = await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-accountant"))
     expect(r.status).toBe(409)
   })
   it("BUG-009 an OCR failure marks the document failed (no orphan 'needs_review' record) and returns 502", async () => {
@@ -133,8 +134,8 @@ describe("BUG-008..BUG-012 document workflow", () => {
   it("BUG-012 a document cannot be approved twice", async () => {
     const { app } = makeApp({ ocr: new StubOcr("complete") })
     const up = await request(app).post("/api/v1/documents").set(bearer("dev-admin")).field("agency", "Tunis Centre").attach("file", PDF, { filename: "a.pdf", contentType: "application/pdf" })
-    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-admin"))).status).toBe(200)
-    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-admin"))).status).toBe(409)
+    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-accountant"))).status).toBe(200)
+    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-accountant"))).status).toBe(409)
   })
 })
 

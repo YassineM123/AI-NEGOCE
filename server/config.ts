@@ -3,6 +3,14 @@ import { z } from "zod"
 /** Hosts accepted as "this machine only" for the local development identities. */
 export const LOOPBACK_HOSTS = ["127.0.0.1", "::1", "localhost"]
 
+/** Signature algorithms an identity provider may use: public-key only, never HS* or "none". */
+export const OIDC_ASYMMETRIC_ALGORITHMS: readonly string[] = [
+  "RS256", "RS384", "RS512",
+  "PS256", "PS384", "PS512",
+  "ES256", "ES384", "ES512",
+  "EdDSA",
+]
+
 const schema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -17,13 +25,33 @@ const schema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3001),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:8443"),
   UPLOAD_DIR: z.string().default("var/uploads"),
+  // Requests per minute and per caller: the authenticated identity when there is one, the
+  // client address otherwise.
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(120),
+  // Stricter budgets for the expensive routes (document upload/OCR, Copilot questions).
+  RATE_LIMIT_UPLOAD_PER_MINUTE: z.coerce.number().int().positive().default(20),
+  RATE_LIMIT_COPILOT_PER_MINUTE: z.coerce.number().int().positive().default(30),
+  // Number of reverse-proxy hops whose X-Forwarded-For is trusted for the client address.
+  // 0 (default) = none: the socket address is used. Never enable without a real proxy in front.
+  TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(0),
   DATABASE_URL: z.string().min(1).optional(),
   OIDC_ISSUER: z.string().url().optional(),
   OIDC_AUDIENCE: z.string().min(1).optional(),
   OIDC_JWKS_URL: z.string().url().optional(),
   // Token claim carrying the organization (tenant) identifier.
   OIDC_ORGANIZATION_CLAIM: z.string().min(1).default("org_id"),
+  // Token claims carrying the application role and the list of authorized agencies.
+  OIDC_ROLE_CLAIM: z.string().min(1).default("role"),
+  OIDC_AGENCIES_CLAIM: z.string().min(1).default("agencies"),
+  // Comma-separated signature algorithms accepted from the identity provider. Asymmetric
+  // only: a shared-secret (HS*) or unsigned ("none") token is never accepted on this path.
+  OIDC_ALGORITHMS: z
+    .string()
+    .default("RS256,PS256,ES256,EdDSA")
+    .transform((value) => value.split(",").map((alg) => alg.trim()).filter(Boolean))
+    .refine((algs) => algs.length > 0 && algs.every((alg) => OIDC_ASYMMETRIC_ALGORITHMS.includes(alg)), {
+      message: `OIDC_ALGORITHMS accepts only asymmetric algorithms`,
+    }),
   // Organization allowed to read the synthetic SQLite ERP sandbox (never used in production).
   ERP_SANDBOX_ORGANIZATION: z.string().min(1).default("demo-fictive"),
   // Explicitly opt into pseudonymized client demo CSV extracts; never production.
@@ -90,6 +118,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       throw new Error(
         `AUTH_MODE=local-dev requires a loopback HOST (${LOOPBACK_HOSTS.join(", ")}); got ${config.HOST}`,
       )
+    // Development identities are loopback-only and refuse every proxy header.
+    if (config.TRUST_PROXY > 0)
+      throw new Error("TRUST_PROXY is forbidden when AUTH_MODE=local-dev (no proxy may front development identities)")
   }
   if (
     config.OCR_PROVIDER === "http" &&

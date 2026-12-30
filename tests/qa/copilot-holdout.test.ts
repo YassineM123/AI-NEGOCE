@@ -4,6 +4,7 @@ import fs from "node:fs"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import request from "supertest"
 import { bearer, makeApp } from "./support/harness.js"
+import { QA_PHASE, evidenceFile } from "./support/evidence.js"
 import { synthetic } from "./support/synthetic.js"
 
 vi.mock("../../server/data.js", async () => (await import("./support/synthetic.js")).mockDataModule())
@@ -58,7 +59,7 @@ const results: Record<string, unknown>[] = []
 afterAll(() => {
   const part = (p: string) => results.filter((r) => String(r.id).startsWith(p))
   const summary = (rs: Record<string, unknown>[]) => ({ total: rs.length, passed: rs.filter((r) => r.pass).length })
-  fs.writeFileSync(`reports/evidence/copilot_holdout_${process.env.QA_PHASE ?? "adhoc"}.json`, JSON.stringify({ v1: summary(part("H")), v2: summary(part("V")), results }, null, 2))
+  fs.writeFileSync(evidenceFile(`copilot_holdout_${QA_PHASE}.json`), JSON.stringify({ v1: summary(part("H")), v2: summary(part("V")), results }, null, 2))
 })
 
 describe("Copilot held-out paraphrases", () => {

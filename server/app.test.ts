@@ -25,6 +25,8 @@ const app = createApp({
   erp: new TestErpAdapter(),
 })
 const admin = bearer("dev-admin")
+// Second reviewer: the uploader of a document (admin here) can never approve it (SEC-03).
+const accountant = bearer("dev-accountant")
 afterAll(async () => {
   await fs.rm(uploadDir, { recursive: true, force: true })
 })
@@ -163,7 +165,7 @@ describe("documents and BI", () => {
       })
     const r = await request(app)
       .post(`/api/v1/documents/${upload.body.id}/approve`)
-      .set(admin)
+      .set(accountant)
     expect(r.status).toBe(409)
     expect(r.body.error.code).toBe("EXTRACTION_INCOMPLETE")
   })
@@ -195,9 +197,9 @@ describe("documents and BI", () => {
     })
     const validation = await request(app).get(`/api/v1/documents/${upload.body.id}/validation`).set(admin)
     expect(validation.body.issues.map((issue: { code: string }) => issue.code)).toContain("HT_MISMATCH")
-    const detail = await request(app).get(`/api/v1/documents/${upload.body.id}`).set(admin)
+    const detail = await request(app).get(`/api/v1/documents/${upload.body.id}`).set(accountant)
     expect(detail.body.capabilities.canApprove).toBe(false)
-    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(admin)
+    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(accountant)
     expect(approve.status).toBe(409)
     expect(approve.body.error.code).toBe("VALIDATION_FAILED")
   })
@@ -220,9 +222,9 @@ describe("documents and BI", () => {
       expect.objectContaining({ field: "supplier", severity: "warning" }),
       expect.objectContaining({ field: "lines", severity: "warning" }),
     ]))
-    const detail = await request(app).get(`/api/v1/documents/${upload.body.id}`).set(admin)
+    const detail = await request(app).get(`/api/v1/documents/${upload.body.id}`).set(accountant)
     expect(detail.body.capabilities.canApprove).toBe(true)
-    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(admin)
+    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(accountant)
     expect(approve.status).toBe(200)
     expect(approve.body.remarks).toHaveLength(2)
   })
@@ -241,8 +243,8 @@ describe("documents and BI", () => {
     const validation = await request(app).get(`/api/v1/documents/${upload.body.id}/validation`).set(admin)
     expect(validation.body.ready).toBe(true)
     expect(validation.body.issues).toEqual([expect.objectContaining({ code: "UNUSUAL_DISCOUNT", severity: "warning" })])
-    expect((await request(app).get(`/api/v1/documents/${upload.body.id}`).set(admin)).body.capabilities.canApprove).toBe(true)
-    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(admin)
+    expect((await request(app).get(`/api/v1/documents/${upload.body.id}`).set(accountant)).body.capabilities.canApprove).toBe(true)
+    const approve = await request(app).post(`/api/v1/documents/${upload.body.id}/approve`).set(accountant)
     expect(approve.status).toBe(200)
     expect(approve.body.remarks).toEqual([expect.objectContaining({ code: "UNUSUAL_DISCOUNT" })])
   })

@@ -8,8 +8,8 @@ import { afterAll, describe, expect, it } from "vitest"
 import request from "supertest"
 import { HttpOcrProvider } from "../../server/ocr.js"
 import { bearer, makeApp } from "./support/harness.js"
+import { QA_PHASE as PHASE, evidenceFile } from "./support/evidence.js"
 
-const PHASE = process.env.QA_PHASE ?? "adhoc"
 const OCR_DIR = "fixtures/adverse/ocr"
 const UP_DIR = "fixtures/adverse/upload"
 const gt: { file: string; condition: string; groundTruth: Record<string, unknown> }[] = JSON.parse(fs.readFileSync(path.join(OCR_DIR, "ground_truth.json"), "utf8"))
@@ -20,7 +20,7 @@ const evidence: { file: string; condition?: string; status: number; latencyMs: n
 afterAll(() => {
   const lat = evidence.filter((e) => e.status === 201).map((e) => e.latencyMs).sort((a, b) => a - b)
   const p = (q: number) => lat[Math.min(lat.length - 1, Math.floor(q * lat.length))]
-  fs.writeFileSync(`reports/evidence/ocr_pipeline_${PHASE}.json`, JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), ocrProvider: "disabled", ocrAccuracy: "NOT MEASURED — no OCR engine configured or available", uploadLatencyMs: { n: lat.length, p50: p(0.5), p95: p(0.95), max: lat.at(-1) }, uploads: evidence }, null, 2))
+  fs.writeFileSync(evidenceFile(`ocr_pipeline_${PHASE}.json`), JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), ocrProvider: "disabled", ocrAccuracy: "NOT MEASURED — no OCR engine configured or available", uploadLatencyMs: { n: lat.length, p50: p(0.5), p95: p(0.95), max: lat.at(-1) }, uploads: evidence }, null, 2))
 })
 
 describe("OCR fixture uploads through the API (provider disabled)", () => {

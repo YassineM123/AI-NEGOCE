@@ -23,7 +23,17 @@ const checksum = (sql: string) => crypto.createHash("sha256").update(sql.replace
 
 const pool = new Pool({ connectionString: url })
 const client = await pool.connect()
+// One migration run at a time per database: two API instances (or a deploy and an operator)
+// starting together would otherwise both read "not applied" and run the same file twice.
+// Session-level advisory lock, taken before schema_migrations is read; PostgreSQL releases it
+// on its own if this process dies.
+const MIGRATION_LOCK = "ai-negoce.schema_migrations"
 try {
+  const locked = await client.query<{ locked: boolean }>("SELECT pg_try_advisory_lock(hashtext($1)) AS locked", [MIGRATION_LOCK])
+  if (!locked.rows[0]?.locked) {
+    console.log("Another migration run holds the lock: waiting for it to finish")
+    await client.query("SELECT pg_advisory_lock(hashtext($1))", [MIGRATION_LOCK])
+  }
   await client.query(
     "CREATE TABLE IF NOT EXISTS schema_migrations (version text PRIMARY KEY, name text NOT NULL, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())",
   )
@@ -66,6 +76,7 @@ try {
     console.log("Migrations up to date")
   }
 } finally {
+  await client.query("SELECT pg_advisory_unlock(hashtext($1))", [MIGRATION_LOCK]).catch(() => {})
   client.release()
   await pool.end()
 }

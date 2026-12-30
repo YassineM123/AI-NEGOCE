@@ -105,17 +105,23 @@ test.describe("BI 360", () => {
     expect(Number.isFinite(data.kpis.revenueHt.value)).toBe(true)
   })
 
-  test("every BI 360 KPI exposes a hover analysis and a detailed click dialog", async ({ page }) => {
+  test("every BI 360 KPI exposes a hover analysis and a detailed click dialog", async ({ page, hasTouch }) => {
     await go(page, "BI 360")
     const verifyCards = async (expected: number) => {
       const cards = page.locator(".bi-kpi-insight")
       await expect(cards).toHaveCount(expected, { timeout: 15000 })
       const first = cards.first()
       await expect(first).toBeVisible()
-      await first.hover()
-      await expect(first.locator(".bi-kpi-hover-analysis")).toBeVisible()
-      await expect(first.locator(".bi-kpi-hover-analysis")).toContainText("Analyse rapide")
-      await first.click()
+      if (hasTouch) {
+        // A touch screen has no hover, and the phone layout hides the hover panel by design
+        // (bi-360.css, max-width 600px): the analysis is reached by tapping the card.
+        await first.tap()
+      } else {
+        await first.hover()
+        await expect(first.locator(".bi-kpi-hover-analysis")).toBeVisible()
+        await expect(first.locator(".bi-kpi-hover-analysis")).toContainText("Analyse rapide")
+        await first.click()
+      }
       const dialog = page.getByRole("dialog")
       await expect(dialog).toBeVisible()
       await expect(dialog.getByRole("heading", { name: "Analyse" })).toBeVisible()

@@ -1,4 +1,16 @@
 import { createApp, defaultDependencies, type Dependencies } from "./app.js"
+// A promise rejection or exception nobody handled leaves the process in an unknown state:
+// log it and stop with a failure code, so the supervisor restarts a clean process instead of
+// keeping a half-working one. Only the error name, message and stack are written.
+const fatal = (kind: string) => (reason: unknown) => {
+  const error = reason instanceof Error ? reason : new Error(String(reason))
+  console.error(`[fatal] ${kind}: ${error.stack ?? error.message}`)
+  process.exitCode = 1
+  // Leave a moment for the log line to flush, then exit even if handles remain open.
+  setTimeout(() => process.exit(1), 100).unref()
+}
+process.on("unhandledRejection", fatal("unhandledRejection"))
+process.on("uncaughtException", fatal("uncaughtException"))
 let deps: Dependencies
 try {
   deps = defaultDependencies()

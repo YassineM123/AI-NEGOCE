@@ -160,9 +160,11 @@ describe("review history and user records", () => {
     const { app, store } = makeApp({ ocr: new StubOcr("complete") })
     const up = await request(app).post("/api/v1/documents").set(bearer("dev-admin")).field("agency", "Tunis Centre").attach("file", pdf(), { filename: "f.pdf", contentType: "application/pdf" })
     expect(up.status).toBe(201)
-    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-admin"))).status).toBe(200)
-    expect(store.approvalEvents).toEqual([expect.objectContaining({ organizationId: "demo-fictive", documentId: up.body.id, actorId: "usr-admin", decision: "approved" })])
+    // Maker/checker: the document is uploaded by the administrator and approved by the accountant.
+    expect((await request(app).post(`/api/v1/documents/${up.body.id}/approve`).set(bearer("dev-accountant"))).status).toBe(200)
+    expect(store.approvalEvents).toEqual([expect.objectContaining({ organizationId: "demo-fictive", documentId: up.body.id, actorId: "usr-comptable", decision: "approved" })])
     expect(store.users.get("demo-fictive|usr-admin")).toMatchObject({ role: "admin", displayName: "Administrateur (développement)" })
+    expect(store.users.get("demo-fictive|usr-comptable")).toMatchObject({ role: "accountant", displayName: "Comptable (développement)" })
   })
 })
 

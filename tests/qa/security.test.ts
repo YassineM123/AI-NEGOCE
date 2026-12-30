@@ -74,9 +74,11 @@ describe("authorization and isolation", () => {
 describe("injection, XSS, CSRF, CORS, headers", () => {
   it("SQL-like agency values are treated as data", async () => {
     const { app } = makeApp()
+    // Looked up as a plain agency name: it matches nothing, so no figure is returned at all.
     const r = await request(app).get("/api/v1/bi/overview").query({ agency: "' OR 1=1 --" }).set(bearer("dev-admin"))
-    expect(r.status).toBe(200)
-    expect(r.body.revenue).toBe(0)
+    expect(r.status).toBe(404)
+    expect(r.body.error.code).toBe("AGENCY_NOT_FOUND")
+    expect(r.body.revenue).toBeUndefined()
     expect((await request(app).get("/api/v1/bi/overview").query({ agency: "' OR 1=1 --" }).set(bearer("dev-manager-sfax"))).status).toBe(403)
   })
   it("script payloads are returned as JSON data, never reflected as HTML", async () => {

@@ -17,9 +17,10 @@ process.env.LOG_LEVEL = "silent"
 export const ISSUER = "https://issuer.qa.local/"
 export const AUDIENCE = "ai-negoce-api"
 
-export async function startIssuer() {
-  const { publicKey, privateKey } = await generateKeyPair("RS256")
-  const jwk = { ...(await exportJWK(publicKey)), kid: "qa-key", alg: "RS256", use: "sig" }
+/** `alg` is the signature algorithm of this issuer (RS256 unless a test needs another one). */
+export async function startIssuer(alg = "RS256") {
+  const { publicKey, privateKey } = await generateKeyPair(alg)
+  const jwk = { ...(await exportJWK(publicKey)), kid: "qa-key", alg, use: "sig" }
   const server = http.createServer((_req, res) => {
     res.setHeader("content-type", "application/json")
     res.end(JSON.stringify({ keys: [jwk] }))
@@ -27,14 +28,16 @@ export async function startIssuer() {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
   const port = (server.address() as { port: number }).port
   // Tokens belong to the synthetic demo organization unless the claims say otherwise.
-  const sign = (claims: Record<string, unknown>, opts: { issuer?: string; audience?: string; expiresIn?: string | number; key?: CryptoKey } = {}) =>
-    new SignJWT({ org_id: "demo-fictive", ...claims })
-      .setProtectedHeader({ alg: "RS256", kid: "qa-key" })
+  // expiresIn: null signs a token WITHOUT an `exp` claim (it must be refused by the API).
+  const sign = (claims: Record<string, unknown>, opts: { issuer?: string; audience?: string; expiresIn?: string | number | null; key?: CryptoKey } = {}) => {
+    const token = new SignJWT({ org_id: "demo-fictive", ...claims })
+      .setProtectedHeader({ alg, kid: "qa-key" })
       .setIssuer(opts.issuer ?? ISSUER)
       .setAudience(opts.audience ?? AUDIENCE)
       .setIssuedAt()
-      .setExpirationTime(opts.expiresIn ?? "5m")
-      .sign(opts.key ?? privateKey)
+    if (opts.expiresIn !== null) token.setExpirationTime(opts.expiresIn ?? "5m")
+    return token.sign(opts.key ?? privateKey)
+  }
   return {
     jwksUrl: `http://127.0.0.1:${port}/jwks.json`,
     sign,
@@ -72,6 +75,7 @@ const DEV_ALIASES: Record<string, string> = {
   "dev-admin": "admin",
   "dev-manager-sfax": "manager-sfax",
   "dev-commercial-tunis": "commercial-tunis",
+  "dev-accountant": "accountant",
   "dev-admin-org-b": "admin-org-b",
 }
 /**

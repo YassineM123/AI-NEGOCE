@@ -4,7 +4,8 @@ import type { FinancialRules } from "./financial-rules.js"
 
 /** Rules content as edited by an administrator (verification fields are set by the server). */
 export type FinancialRulesInput = Omit<FinancialRules, "verified" | "verifiedBy" | "verifiedAt">
-export type StoredFinancialRules = { rules: FinancialRules; revision: number }
+/** updatedBy = last user who saved the content (null for rules seeded without a user). */
+export type StoredFinancialRules = { rules: FinancialRules; revision: number; updatedBy?: string | null }
 export class RevisionConflictError extends Error {}
 
 export type Organization = {
@@ -309,13 +310,14 @@ export class MemoryStore implements Store {
         const stored = {
           rules: { ...rules, verified: markVerified, verifiedBy: markVerified ? actorId : null, verifiedAt: markVerified ? new Date().toISOString() : null },
           revision: (current?.revision ?? 0) + 1,
+          updatedBy: actorId,
         }
         this.financialRules.set(org, stored)
         return stored
       },
       ensureFinancialRules: async (rules) => {
         if (!this.financialRules.has(org))
-          this.financialRules.set(org, { rules: { ...rules, verified: false, verifiedBy: null, verifiedAt: null }, revision: 1 })
+          this.financialRules.set(org, { rules: { ...rules, verified: false, verifiedBy: null, verifiedAt: null }, revision: 1, updatedBy: null })
       },
     }
   }
@@ -323,7 +325,7 @@ export class MemoryStore implements Store {
 
 async function readRules(c: PoolClient, org: string, lock = false): Promise<StoredFinancialRules | undefined> {
   const q = await c.query(
-    `SELECT rules, verified, verified_by AS "verifiedBy", verified_at AS "verifiedAt", revision FROM organization_financial_rules WHERE organization_id=$1${lock ? " FOR UPDATE" : ""}`,
+    `SELECT rules, verified, verified_by AS "verifiedBy", verified_at AS "verifiedAt", updated_by AS "updatedBy", revision FROM organization_financial_rules WHERE organization_id=$1${lock ? " FOR UPDATE" : ""}`,
     [org],
   )
   const row = q.rows[0]
@@ -331,6 +333,7 @@ async function readRules(c: PoolClient, org: string, lock = false): Promise<Stor
   return {
     rules: { ...row.rules, verified: row.verified, verifiedBy: row.verifiedBy, verifiedAt: row.verifiedAt ? new Date(row.verifiedAt).toISOString() : null },
     revision: row.revision,
+    updatedBy: row.updatedBy ?? null,
   }
 }
 
@@ -463,8 +466,10 @@ export class PostgresStore implements Store {
             [org, id, ownerId],
           )
           if (!conv.rows[0]) return undefined
+          // Deterministic history: older turns stored a question and its answer at the same
+          // instant, so ties are broken by role ('user' before 'assistant'), then by id.
           const m = await c.query(
-            'SELECT id,role,content,sources,created_at AS "createdAt" FROM messages WHERE organization_id=$1 AND conversation_id=$2 ORDER BY created_at',
+            'SELECT id,role,content,sources,created_at AS "createdAt" FROM messages WHERE organization_id=$1 AND conversation_id=$2 ORDER BY created_at, role DESC, id',
             [org, id],
           )
           return { ...conv.rows[0], messages: m.rows }
@@ -479,7 +484,7 @@ export class PostgresStore implements Store {
             `SELECT c.id, c.owner_id AS "ownerId", c.title, c.created_at AS "createdAt",
                     COALESCE(c.updated_at, c.created_at) AS "updatedAt",
                     COUNT(m.id)::int AS "messageCount",
-                    (SELECT substring(m2.content from 1 for 120) FROM messages m2 WHERE m2.organization_id = c.organization_id AND m2.conversation_id = c.id ORDER BY m2.created_at DESC LIMIT 1) AS "lastMessagePreview"
+                    (SELECT substring(m2.content from 1 for 120) FROM messages m2 WHERE m2.organization_id = c.organization_id AND m2.conversation_id = c.id ORDER BY m2.created_at DESC, m2.role ASC, m2.id DESC LIMIT 1) AS "lastMessagePreview"
              FROM conversations c
              LEFT JOIN messages m ON m.organization_id = c.organization_id AND m.conversation_id = c.id
              WHERE c.organization_id = $1 AND c.owner_id = $2
@@ -498,7 +503,7 @@ export class PostgresStore implements Store {
           )
           if (!q.rows[0]) return undefined
           const m = await c.query(
-            'SELECT role,content,sources,created_at AS "createdAt" FROM messages WHERE organization_id=$1 AND conversation_id=$2 ORDER BY created_at',
+            'SELECT role,content,sources,created_at AS "createdAt" FROM messages WHERE organization_id=$1 AND conversation_id=$2 ORDER BY created_at, role DESC, id',
             [org, id],
           )
           return { ...q.rows[0], messages: m.rows }
@@ -518,7 +523,7 @@ export class PostgresStore implements Store {
             `SELECT DISTINCT c.id, c.owner_id AS "ownerId", c.title, c.created_at AS "createdAt",
                     COALESCE(c.updated_at, c.created_at) AS "updatedAt",
                     (SELECT count(*)::int FROM messages m WHERE m.organization_id = c.organization_id AND m.conversation_id = c.id) AS "messageCount",
-                    (SELECT substring(m2.content from 1 for 120) FROM messages m2 WHERE m2.organization_id = c.organization_id AND m2.conversation_id = c.id ORDER BY m2.created_at DESC LIMIT 1) AS "lastMessagePreview"
+                    (SELECT substring(m2.content from 1 for 120) FROM messages m2 WHERE m2.organization_id = c.organization_id AND m2.conversation_id = c.id ORDER BY m2.created_at DESC, m2.role ASC, m2.id DESC LIMIT 1) AS "lastMessagePreview"
              FROM conversations c
              LEFT JOIN messages m ON m.organization_id = c.organization_id AND m.conversation_id = c.id
              WHERE c.organization_id = $1 AND c.owner_id = $2 AND (c.title ILIKE $3 OR m.content ILIKE $3)

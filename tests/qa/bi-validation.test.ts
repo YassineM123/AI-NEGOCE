@@ -1,15 +1,16 @@
 // BI 360 validation: real API responses vs the independent Python Decimal oracle
 // (tools/qa/bi_oracle.py) over the 10,000-document synthetic dataset.
-// Every numeric discrepancy is logged to reports/evidence/bi_validation_<QA_PHASE>.json.
+// Every numeric discrepancy is logged to bi_validation_<QA_PHASE>.json in the evidence
+// directory of the run (tests/qa/support/evidence.ts).
 import fs from "node:fs"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import request from "supertest"
 import { AUDIENCE, ISSUER, bearer, makeApp, startIssuer } from "./support/harness.js"
+import { QA_PHASE as PHASE, evidenceFile } from "./support/evidence.js"
 import { toMillimes } from "./support/synthetic.js"
 
 vi.mock("../../server/data.js", async () => (await import("./support/synthetic.js")).mockDataModule())
 
-const PHASE = process.env.QA_PHASE ?? "adhoc"
 const expected = JSON.parse(fs.readFileSync("reports/evidence/bi_expected.json", "utf8"))
 type Disc = { scenario: string; metric: string; expected: unknown; actual: unknown; delta?: number }
 const discrepancies: Disc[] = []
@@ -43,8 +44,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await issuer.close()
-  fs.mkdirSync("reports/evidence", { recursive: true })
-  fs.writeFileSync(`reports/evidence/bi_validation_${PHASE}.json`, JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), comparisons: comparisons.length, failedComparisons: comparisons.filter((c) => !c.ok).length, discrepancies }, null, 2))
+  fs.writeFileSync(evidenceFile(`bi_validation_${PHASE}.json`), JSON.stringify({ phase: PHASE, executedAt: new Date().toISOString(), comparisons: comparisons.length, failedComparisons: comparisons.filter((c) => !c.ok).length, discrepancies }, null, 2))
 })
 
 describe("BI 360 vs independent oracle (synthetic dataset)", () => {
@@ -81,10 +81,10 @@ describe("BI reconciliation properties (API only)", () => {
     const sum = (t.table as { revenue: number }[]).reduce((s, r) => s + toMillimes(r.revenue)!, 0)
     expect(sum).toBe(toMillimes(all.revenue))
   })
-  it("an unknown agency returns an empty, well-formed result (no NaN)", async () => {
+  it("an unknown agency is an explicit error, never a 200 full of zeros (BI-30)", async () => {
     const r = await request(app).get("/api/v1/bi/overview?agency=Atlantis").set(bearer("dev-admin"))
-    expect(r.status).toBe(200)
-    expect(r.body.revenue).toBe(0)
-    expect(Number.isNaN(r.body.grossMarginPercent)).toBe(false)
+    expect(r.status).toBe(404)
+    expect(r.body.error.code).toBe("AGENCY_NOT_FOUND")
+    expect(r.body.revenue).toBeUndefined()
   })
 })

@@ -7,12 +7,20 @@ export class ErpError extends Error {
   constructor(
     message: string,
     public status = 422,
+    public code = "ERP_RULE",
   ) {
     super(message)
   }
 }
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+/** A real calendar day (2026-02-30 is refused, not only a well-formed string). */
+export const isoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/)
+  .refine((d) => {
+    const t = Date.parse(`${d}T00:00:00Z`)
+    return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d
+  }, "Date invalide")
 const name = z.string().trim().min(2).max(120)
 const vatRate = z.union([z.literal(0), z.literal(7), z.literal(13), z.literal(19)])
 /** An existing product (productId) or a new one created on the fly (productName + categoryId). */
@@ -38,6 +46,9 @@ export const salesInvoiceInput = z.object({
           unitPrice: z.number().min(0).max(100_000_000),
           discountPct: z.number().min(0).max(100).default(0),
           vatRate: vatRate.optional(),
+          // Declared cost of an article CREATED by this invoice only. For an existing article
+          // the cost of sale is always the server's (see costOfSale): a client-supplied value
+          // would let the caller choose the margin.
           unitCost: z.number().min(0).max(100_000_000).optional(),
         }),
       ),
@@ -124,16 +135,17 @@ export function agencyId(db: ErpDatabase, scope: AgencyScope, agency: string) {
 }
 
 export type ProductRef = z.infer<typeof productRef>
-export function resolveProduct(db: ErpDatabase, ref: ProductRef, defaults: { unitCost?: number; listPrice?: number; vatRate?: number }) {
+type ResolvedProduct = { id: string; unit_cost: number | null; vat_rate: number | null }
+export function resolveProduct(db: ErpDatabase, ref: ProductRef, defaults: { unitCost?: number; listPrice?: number; vatRate?: number }): ResolvedProduct {
   if (ref.productId) {
-    const p = db.one<{ id: string; unit_cost: number | null; vat_rate: number | null } | undefined>(
+    const p = db.one<ResolvedProduct | undefined>(
       "SELECT id, unit_cost, vat_rate FROM products WHERE id = ?",
       ref.productId,
     )
     if (!p) throw new ErpError(`Article inconnu : ${ref.productId}`)
     return p
   }
-  const existing = db.one<{ id: string; unit_cost: number | null; vat_rate: number | null } | undefined>(
+  const existing = db.one<ResolvedProduct | undefined>(
     "SELECT id, unit_cost, vat_rate FROM products WHERE lower(name) = lower(?)",
     ref.productName!,
   )
@@ -157,6 +169,60 @@ export function resolveProduct(db: ErpDatabase, ref: ProductRef, defaults: { uni
     vat,
   )
   return { id, unit_cost: defaults.unitCost ?? 0, vat_rate: vat }
+}
+
+/**
+ * Unit cost of a sale, decided by the server: the weighted average cost of the stock held by
+ * the selling agency, else the catalogue cost of the article. Nothing sent with the invoice
+ * can change it for an article that already exists.
+ */
+export function costOfSale(db: ErpDatabase, product: ResolvedProduct, agencyId: string) {
+  const stock = db.one<{ unit_cost: number } | undefined>(
+    "SELECT unit_cost FROM inventory WHERE product_id = ? AND agency_id = ?",
+    product.id,
+    agencyId,
+  )
+  return stock?.unit_cost ?? product.unit_cost ?? 0
+}
+
+/**
+ * Runs `write` once per (scope, key). A second call with the same key and the same payload
+ * returns the stored result without writing; the same key with another payload is refused.
+ * The record and the business write commit in one transaction.
+ */
+export function idempotentWrite<T>(
+  db: ErpDatabase,
+  request: { scope: string; key: string; fingerprint: string },
+  write: () => T,
+): { result: T; replayed: boolean } {
+  db.run(
+    `CREATE TABLE IF NOT EXISTS erp_idempotency_keys (
+       scope TEXT NOT NULL, key TEXT NOT NULL, fingerprint TEXT NOT NULL,
+       response TEXT NOT NULL, created_at TEXT NOT NULL,
+       PRIMARY KEY (scope, key))`,
+  )
+  return db.transaction(() => {
+    const known = db.one<{ fingerprint: string; response: string } | undefined>(
+      "SELECT fingerprint, response FROM erp_idempotency_keys WHERE scope = ? AND key = ?",
+      request.scope,
+      request.key,
+    )
+    if (known) {
+      if (known.fingerprint !== request.fingerprint)
+        throw new ErpError("Cette clé d’idempotence a déjà servi pour une autre opération", 422, "IDEMPOTENCY_KEY_REUSED")
+      return { result: JSON.parse(known.response) as T, replayed: true }
+    }
+    const result = write()
+    db.run(
+      "INSERT INTO erp_idempotency_keys (scope, key, fingerprint, response, created_at) VALUES (?, ?, ?, ?, ?)",
+      request.scope,
+      request.key,
+      request.fingerprint,
+      JSON.stringify(result),
+      new Date().toISOString(),
+    )
+    return { result, replayed: false }
+  })
 }
 
 /** Applies a signed quantity to the stock of one product in one agency (weighted average cost on receipts). */
@@ -235,7 +301,8 @@ export function createSalesInvoice(db: ErpDatabase, scope: AgencyScope, input: z
       const gross = l.quantity * l.unitPrice
       const lineHt = round3(gross * (1 - l.discountPct / 100))
       const rate = l.vatRate ?? product.vat_rate ?? 19
-      const unitCost = l.unitCost ?? product.unit_cost ?? 0
+      // l.unitCost only seeded the catalogue cost of an article created just above.
+      const unitCost = costOfSale(db, product, agency)
       const line = {
         id: `${id}-L${i + 1}`,
         productId: product.id,

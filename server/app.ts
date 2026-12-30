@@ -2,9 +2,10 @@ import { importPurchase, missingFieldsForPurchase, purchaseSubmission } from "./
 import express from "express"
 import cors from "cors"
 import helmet from "helmet"
-import rateLimit from "express-rate-limit"
+import rateLimit, { MemoryStore as RateLimitMemoryStore, ipKeyGenerator, type Options as RateLimitOptions } from "express-rate-limit"
 import multer from "multer"
 import crypto from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import {AsyncLocalStorage} from "node:async_hooks"
 import {readAnalyticalDataset} from "./analytics-database.js"
 import fs from "node:fs/promises"
@@ -21,7 +22,7 @@ import {
   requireRoles,
   scopedAgencies,
 } from "./auth.js"
-import { hasPermission, requirePermission } from "./permissions.js"
+import { BI_MODULE_PERMISSION, hasPermission, requirePermission, type BiModule, type Permission } from "./permissions.js"
 import { buildAnalyticsOverview, buildPlatformContext } from "./analytics-platform.js"
 import { loadExtractedDemo, type ExtractQuality } from "./demo-database.js"
 import { loadConfig, type AppConfig } from "./config.js"
@@ -59,6 +60,7 @@ import {
   RevisionConflictError,
   type Organization,
   type Store,
+  type StoredFinancialRules,
 } from "./store.js"
 import type { Extraction } from "./ocr.js"
 import { UnconfiguredErpAdapter, type ErpAdapter } from "./erp.js"
@@ -77,7 +79,7 @@ import {
   acknowledgeAlert,
   computeForecasting,
   generateExportReport,
-  type BiUniversalFilters,
+  EXPORT_MODULES,
 } from "./bi/index.js"
 import {
   ErpError,
@@ -85,6 +87,7 @@ import {
   createPurchaseOrder,
   createSalesInvoice,
   createStockMovement,
+  idempotentWrite,
   lookups,
   paymentInput,
   purchaseOrderInput,
@@ -134,6 +137,9 @@ export function defaultDependencies(env = process.env): Dependencies {
 
 export function createApp(deps = defaultDependencies()) {
   const { config, store, ocr, erp } = deps
+  // Defence in depth with erpGuard: the synthetic SQLite sandbox is not a dependency of a
+  // production process, even when the file exists on the host.
+  if (config.NODE_ENV === "production" && deps.erpDb) deps = { ...deps, erpDb: null }
   // BI, DS and Agentic share one authorized snapshot for each HTTP request.
   const analyticsContext=new AsyncLocalStorage<Dataset>()
   const data=()=>analyticsContext.getStore()??
@@ -146,9 +152,25 @@ export function createApp(deps = defaultDependencies()) {
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .refine(isRealDate, "Date invalide")
+  // The one period contract of every analytical route (analytics, BI 360, Copilot filters):
+  // real calendar dates, and a start that does not follow the end. An inverted range is a
+  // 400, never a silent fallback to another period.
   const periodSchema = z
     .object({ from: isoDate.optional(), to: isoDate.optional() })
     .refine((p) => !p.from || !p.to || p.from <= p.to, "Période invalide")
+  /** Agency names present in a dataset (fact rows and master data), cached per snapshot. */
+  const datasetAgencyCache = new WeakMap<Dataset, Set<string>>()
+  const datasetAgencies = (dataset: Dataset) => {
+    let names = datasetAgencyCache.get(dataset)
+    if (!names) {
+      names = new Set<string>()
+      for (const rows of [dataset.sales, dataset.receivables, dataset.inventory, dataset.collections,
+        dataset.supplierDocuments, dataset.stockMovements, dataset.procurementLines, dataset.customerProfiles])
+        for (const row of rows ?? []) names.add(row.agency)
+      datasetAgencyCache.set(dataset, names)
+    }
+    return names
+  }
   const uuid = z.string().uuid()
   const uploadDir = path.resolve(config.UPLOAD_DIR)
   const upload = multer({
@@ -175,6 +197,8 @@ export function createApp(deps = defaultDependencies()) {
   )
   const app = express()
   app.disable("x-powered-by")
+  // Client address: the socket peer unless a reverse proxy chain is declared (TRUST_PROXY hops).
+  if (config.TRUST_PROXY > 0) app.set("trust proxy", config.TRUST_PROXY)
   app.use(helmet({ contentSecurityPolicy: false }))
   app.use(
     cors({
@@ -197,15 +221,38 @@ export function createApp(deps = defaultDependencies()) {
       },
     }),
   )
-  app.use(
-    "/api/",
+  // Rate limiting. A caller is its authenticated identity when there is one, its address
+  // otherwise: colleagues behind one proxy or NAT address no longer share a single budget.
+  const addressKey = (req: express.Request) => `ip:${ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? "unknown")}`
+  const callerKey = (req: express.Request) =>
+    req.principal ? `user:${req.principal.organizationId}|${req.principal.id}` : addressKey(req)
+  const limiter = (limit: number, options: Partial<RateLimitOptions> = {}) =>
     rateLimit({
       windowMs: 60_000,
-      limit: config.RATE_LIMIT_PER_MINUTE,
+      limit,
       standardHeaders: true,
       legacyHeaders: false,
-    }),
-  )
+      keyGenerator: callerKey,
+      handler: (_req, res) =>
+        res.status(429).json({
+          error: { code: "RATE_LIMITED", message: "Trop de requêtes : réessayez dans une minute" },
+        }),
+      ...options,
+    })
+  // 1. Before authentication, every request is charged to its address: public probes, refused
+  //    tokens and development sessions stay bounded per client.
+  const anonymousBudget = new RateLimitMemoryStore()
+  app.use("/api/", limiter(config.RATE_LIMIT_PER_MINUTE, { keyGenerator: addressKey, store: anonymousBudget }))
+  // 2. Once the token is verified (see below), that charge is refunded and the request is
+  //    counted against the identity instead.
+  const identityLimiter = limiter(config.RATE_LIMIT_PER_MINUTE)
+  const chargeIdentity: express.RequestHandler = (req, res, next) => {
+    void anonymousBudget.decrement(addressKey(req))
+    return identityLimiter(req, res, next)
+  }
+  // 3. Expensive routes have their own, stricter budget per identity.
+  const uploadLimiter = limiter(config.RATE_LIMIT_UPLOAD_PER_MINUTE)
+  const copilotLimiter = limiter(config.RATE_LIMIT_COPILOT_PER_MINUTE)
   app.get("/api/v1/livez", (_req, res) => res.json({ status: "ok" }))
   app.get("/api/v1/readyz", async (_req, res) => {
     const database = await store.health()
@@ -267,6 +314,7 @@ export function createApp(deps = defaultDependencies()) {
     })
   }
   app.use("/api/v1", auth.middleware)
+  app.use("/api/v1", chargeIdentity)
   // Tenant resolution: the organization comes only from the verified principal, and it must
   // exist and be active. Cached for 30 s, so a suspension takes effect within that delay.
   const organizations = new Map<string, { org: Organization | undefined; at: number }>()
@@ -300,6 +348,45 @@ export function createApp(deps = defaultDependencies()) {
   })
   /** Store confined to the caller's organization. */
   const tenant = (req: express.Request) => store.forTenant(req.principal!.organizationId)
+  /**
+   * Agency filter of an analytical request. Sends the refusal itself and returns null:
+   * 403 AGENCY_FORBIDDEN outside the caller's scope, 404 AGENCY_NOT_FOUND for a name the data
+   * source does not hold (filtering on nothing used to answer 200 with zeros, which reads as
+   * a real figure). The scope check comes first, so a restricted user cannot probe names.
+   */
+  const agencyFilter = (
+    req: express.Request,
+    res: express.Response,
+    requested: string | undefined,
+    known: () => Set<string>,
+  ): AgencyScope | null => {
+    const wanted = requested || "all"
+    const scope = scopedAgencies(req, wanted)
+    if (scope === null) {
+      res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
+      return null
+    }
+    if (wanted !== "all" && !known().has(wanted)) {
+      res.status(404).json({
+        error: { code: "AGENCY_NOT_FOUND", message: "Agence inconnue dans la source de données" },
+      })
+      return null
+    }
+    return scope
+  }
+  /** Agencies of the local ERP sandbox (routes behind erpGuard only). */
+  const erpAgencies = () => new Set(deps.erpDb!.agencies().map((agency) => agency.name))
+  /**
+   * Agencies known to the dataset of this request. When that dataset is derived from the
+   * SQLite sandbox, its agency master counts too: an agency without any movement yet is known
+   * and legitimately empty, not "unknown".
+   */
+  const sourceAgencies = (dataset: Dataset) => {
+    const names = datasetAgencies(dataset)
+    return deps.erpDb && !deps.data && !analyticsContext.getStore()
+      ? new Set([...names, ...erpAgencies()])
+      : names
+  }
   const hasBlockingIssues = (issues: Array<{ severity: "blocking" | "warning" }>) =>
     issues.some((issue) => issue.severity === "blocking")
 
@@ -332,9 +419,11 @@ export function createApp(deps = defaultDependencies()) {
       validationIssues = validationIssues.filter((issue) => !["HT_MISMATCH", "VAT_MISMATCH"].includes(issue.code))
     return { stored, issues: [...missingIssues, ...validationIssues] }
   }
-  const documentCapabilities = (req: express.Request, status: string, extraction: { missingFields: string[]; provider?: string } | null | undefined, approvable: boolean) => ({
+  /** Maker/checker: the user who uploaded a document is never the one who approves it. */
+  const isOwnDocument = (req: express.Request, doc: { ownerId: string }) => doc.ownerId === req.principal!.id
+  const documentCapabilities = (req: express.Request, doc: { ownerId: string }, status: string, extraction: { missingFields: string[]; provider?: string } | null | undefined, approvable: boolean) => ({
     canCorrect: status === "needs_review" && hasPermission(req.principal?.role, "invoice.correct"),
-    canApprove: status === "needs_review" && approvable && hasPermission(req.principal?.role, "invoice.approve"),
+    canApprove: status === "needs_review" && approvable && hasPermission(req.principal?.role, "invoice.approve") && !isOwnDocument(req, doc),
     canReject: status === "needs_review" && hasPermission(req.principal?.role, "invoice.approve"),
     canReopen: ["approved", "rejected", "failed"].includes(status) && hasPermission(req.principal?.role, "invoice.correct"),
     canRetry: (status === "failed" || status === "needs_review") && hasPermission(req.principal?.role, "documents.upload"),
@@ -465,18 +554,16 @@ export function createApp(deps = defaultDependencies()) {
         return res.status(400).json({
           error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: parsed.error.flatten() },
         })
-      const scope = scopedAgencies(req, parsed.data.agency || "all")
-      if (scope === null)
-        return res.status(403).json({
-          error: { code: "AGENCY_FORBIDDEN", message: "Agence hors pÃ©rimÃ¨tre" },
-        })
+      const dataset = data()
+      const scope = agencyFilter(req, res, parsed.data.agency, () => sourceAgencies(dataset))
+      if (scope === null) return
       const result = buildAnalyticsOverview({
         principal: req.principal!,
         organization: res.locals.organization as Organization,
         scope,
         from: parsed.data.from,
         to: parsed.data.to,
-        dataset: data(),
+        dataset,
         // Shared PostgreSQL demo or legacy fixtures: never claim official LAI ERP data.
         sourceKind: "sandbox",
       })
@@ -507,17 +594,13 @@ export function createApp(deps = defaultDependencies()) {
             details: parsed.error.flatten(),
           },
         })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({
-          error: {
-            code: "AGENCY_FORBIDDEN",
-            message: "Agence hors périmètre",
-          },
-        })
+      const dataset = data()
+      const agencies = agencyFilter(req, res, parsed.data.agency, () => sourceAgencies(dataset))
+      if (agencies === null) return
       return res.json(
         overview(
           { agencies, from: parsed.data.from, to: parsed.data.to },
-          data(),
+          dataset,
         ),
       )
     },
@@ -544,17 +627,21 @@ export function createApp(deps = defaultDependencies()) {
         return res.status(400).json({
           error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: parsed.error.flatten() },
         })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null)
-        return res.status(403).json({
-          error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
-        })
+      const agencies = agencyFilter(req, res, parsed.data.agency, erpAgencies)
+      if (agencies === null) return
       return res.json(deps.erpDb.dashboard(parsed.data.period, agencies))
     },
   )
+  // The SQLite ERP sandbox (management pages, BI 360 and every /erp write route) is a
+  // demonstration tool on synthetic data. It is never served in production, whatever the
+  // organization and even when the file exists on the host.
   const erpGuard: express.RequestHandler = (req, res, next) =>
     !sandboxTenant(req)
       ? sandboxDenied(res)
+      : config.NODE_ENV === "production"
+      ? res.status(403).json({
+          error: { code: "ERP_SANDBOX_DISABLED", message: "Bac à sable ERP de démonstration indisponible en production" },
+        })
       : deps.erpDb
       ? next()
       : res.status(503).json({
@@ -571,8 +658,31 @@ export function createApp(deps = defaultDependencies()) {
         })
       const scope = scopedAgencies(req, "all")
       if (scope === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Aucune agence autorisée" } })
+      // Idempotency-Key (optional): the same key sent again by the same user for the same
+      // operation returns the first result and writes nothing. Reusing a key for another
+      // payload is refused instead of being silently replayed.
+      const rawKey = req.headers["idempotency-key"]
+      if (rawKey !== undefined && (typeof rawKey !== "string" || !/^[A-Za-z0-9_.:-]{8,128}$/.test(rawKey)))
+        return res.status(400).json({
+          error: { code: "INVALID_IDEMPOTENCY_KEY", message: "En-tête Idempotency-Key invalide (8 à 128 caractères : lettres, chiffres, _ . : -)" },
+        })
       try {
-        const result = fn(deps.erpDb!, scope, parsed.data, req)
+        const db = deps.erpDb!
+        const { result, replayed } = rawKey
+          ? idempotentWrite(
+              db,
+              {
+                scope: `${req.principal!.organizationId}|${req.principal!.id}|${action}`,
+                key: rawKey,
+                fingerprint: crypto.createHash("sha256").update(JSON.stringify([req.params, parsed.data])).digest("hex"),
+              },
+              () => fn(db, scope, parsed.data, req),
+            )
+          : { result: fn(db, scope, parsed.data, req), replayed: false }
+        if (replayed) {
+          res.setHeader("Idempotency-Replayed", "true")
+          return res.status(200).json(result)
+        }
         await tenant(req).audit({
           actorId: req.principal!.id,
           action,
@@ -582,7 +692,7 @@ export function createApp(deps = defaultDependencies()) {
         return res.status(201).json(result)
       } catch (error) {
         if (error instanceof ErpError)
-          return res.status(error.status).json({ error: { code: "ERP_RULE", message: error.message } })
+          return res.status(error.status).json({ error: { code: error.code, message: error.message } })
         throw error
       }
     }
@@ -602,9 +712,8 @@ export function createApp(deps = defaultDependencies()) {
       const parsed = pageQuery.safeParse(req.query)
       if (!module.success || !parsed.success)
         return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null)
-        return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
+      const agencies = agencyFilter(req, res, parsed.data.agency, erpAgencies)
+      if (agencies === null) return
       return res.json(managementPage(deps.erpDb!, module.data, agencies, parsed.data))
     },
   )
@@ -619,21 +728,29 @@ export function createApp(deps = defaultDependencies()) {
       return res.json(lookups(deps.erpDb!, agencies))
     },
   )
-  const biFilterSchema = z.object({
-    agency: z.string().max(80).optional(),
-    period: z.enum(["month", "quarter", "year", "custom", "all"]).default("year"),
-    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-    customerId: z.string().max(40).optional(),
-    supplierId: z.string().max(40).optional(),
-    categoryId: z.string().max(40).optional(),
-    productId: z.string().max(40).optional(),
-    repId: z.string().max(40).optional(),
-  })
+  // BI 360 filters. The period is the shared periodSchema (real dates, start <= end); a
+  // custom period must name both bounds instead of silently becoming the current year.
+  const biFilterSchema = z
+    .object({
+      agency: z.string().max(80).optional(),
+      period: z.enum(["month", "quarter", "year", "custom", "all"]).default("year"),
+      customerId: z.string().max(40).optional(),
+      supplierId: z.string().max(40).optional(),
+      categoryId: z.string().max(40).optional(),
+      productId: z.string().max(40).optional(),
+      repId: z.string().max(40).optional(),
+    })
+    .and(periodSchema)
+    .refine((f) => f.period !== "custom" || (!!f.from && !!f.to), "Période personnalisée : from et to requis")
+  type BiFilters = z.infer<typeof biFilterSchema>
+  const invalidBiFilters = (res: express.Response, error: z.ZodError) =>
+    res.status(400).json({
+      error: { code: "INVALID_REQUEST", message: "Filtres invalides", details: error.flatten() },
+    })
 
   app.get(
     "/api/v1/bi/360",
-    requireRoles("admin", "manager", "accountant", "commercial"),
+    requirePermission("analytics.bi.read"),
     requireErpData,
     erpGuard,
     (req, res) => {
@@ -647,9 +764,8 @@ export function createApp(deps = defaultDependencies()) {
         .safeParse(req.query)
       if (!parsed.success)
         return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null)
-        return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
+      const agencies = agencyFilter(req, res, parsed.data.agency, erpAgencies)
+      if (agencies === null) return
       const focus =
         parsed.data.category && parsed.data.focusAgency
           ? { categoryId: parsed.data.category, agency: parsed.data.focusAgency }
@@ -658,156 +774,130 @@ export function createApp(deps = defaultDependencies()) {
     },
   )
 
-  app.get(
-    "/api/v1/bi/360/cockpit",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeExecutiveCockpit(deps.erpDb!, agencies, parsed.data))
-    },
-  )
+  // BI 360 modules: one permission per business domain (server/permissions.ts), then the same
+  // guards for all of them: data source, sandbox tenant, filters, agency scope.
+  const biModuleRoutes: {
+    path: string
+    permission: Permission
+    compute: (db: ErpDatabase, scope: AgencyScope, filters: BiFilters) => unknown
+  }[] = [
+    { path: "cockpit", permission: BI_MODULE_PERMISSION.cockpit, compute: computeExecutiveCockpit },
+    { path: "sales", permission: BI_MODULE_PERMISSION.sales, compute: computeSalesIntelligence },
+    { path: "profitability", permission: BI_MODULE_PERMISSION.profitability, compute: computeProfitability },
+    { path: "purchases", permission: BI_MODULE_PERMISSION.purchases, compute: computePurchases },
+    { path: "inventory", permission: BI_MODULE_PERMISSION.inventory, compute: computeInventory },
+    { path: "finance", permission: BI_MODULE_PERMISSION.finance, compute: computeFinance },
+    { path: "diagnostics", permission: "analytics.bi.read", compute: computeDiagnostics },
+    { path: "forecasting", permission: "analytics.bi.read", compute: computeForecasting },
+  ]
+  for (const route of biModuleRoutes)
+    app.get(
+      `/api/v1/bi/360/${route.path}`,
+      requirePermission(route.permission),
+      requireErpData,
+      erpGuard,
+      (req, res) => {
+        const parsed = biFilterSchema.safeParse(req.query)
+        if (!parsed.success) return invalidBiFilters(res, parsed.error)
+        const agencies = agencyFilter(req, res, parsed.data.agency, erpAgencies)
+        if (agencies === null) return
+        return res.json(route.compute(deps.erpDb!, agencies, parsed.data))
+      },
+    )
 
-  app.get(
-    "/api/v1/bi/360/sales",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeSalesIntelligence(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
-  app.get(
-    "/api/v1/bi/360/profitability",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeProfitability(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
-  app.get(
-    "/api/v1/bi/360/purchases",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computePurchases(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
-  app.get(
-    "/api/v1/bi/360/inventory",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeInventory(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
-  app.get(
-    "/api/v1/bi/360/finance",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeFinance(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
-  app.get(
-    "/api/v1/bi/360/diagnostics",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeDiagnostics(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
+  // An alert belongs to a business domain: it is listed only to roles that may read that domain.
+  const ALERT_PERMISSION: Record<string, Permission> = {
+    margin: "bi.profitability.read",
+    receivables: "bi.finance.read",
+    stock: "bi.inventory.read",
+    purchases: "bi.purchasing.read",
+    customer: "bi.sales.read",
+  }
   app.get(
     "/api/v1/bi/360/alerts",
-    requireRoles("admin", "manager", "accountant", "commercial"),
+    requirePermission("analytics.bi.read"),
     requireErpData,
     erpGuard,
     (req, res) => {
       const agencies = scopedAgencies(req, "all")
       if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
       const includeAck = req.query.includeAcknowledged === "true"
-      return res.json(computeAlerts(deps.erpDb!, agencies, includeAck))
+      const result = computeAlerts(deps.erpDb!, agencies, includeAck)
+      const alerts = result.alerts.filter((alert) => {
+        const permission = ALERT_PERMISSION[alert.category]
+        return permission !== undefined && hasPermission(req.principal?.role, permission)
+      })
+      return res.json({
+        ...result,
+        alerts,
+        totalCount: alerts.length,
+        criticalCount: alerts.filter((alert) => alert.severity === "critical").length,
+      })
     },
   )
 
   app.post(
     "/api/v1/bi/360/alerts/:id/acknowledge",
-    requireRoles("admin", "manager", "accountant", "commercial"),
+    requirePermission("analytics.bi.read"),
     requireErpData,
     erpGuard,
-    (req, res) => {
-      const alertId = String(req.params.id)
+    async (req, res) => {
+      const alertId = String(req.params.id).slice(0, 200)
       acknowledgeAlert(alertId)
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "bi.alert.acknowledged",
+        resourceType: "bi_alert",
+        resourceId: alertId,
+      })
       return res.json({ success: true, alertId })
     },
   )
 
-  app.get(
-    "/api/v1/bi/360/forecasting",
-    requireRoles("admin", "manager", "accountant", "commercial"),
-    requireErpData,
-    erpGuard,
-    (req, res) => {
-      const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      return res.json(computeForecasting(deps.erpDb!, agencies, parsed.data))
-    },
-  )
-
+  // Export of one module, or of all of them. The module is an enumeration (the list the report
+  // generator supports; anything else is a 400), the caller needs the permission of every
+  // module exported, and each export is audited.
+  const exportModule = z.enum(EXPORT_MODULES)
   app.get(
     "/api/v1/bi/360/export",
-    requireRoles("admin", "manager", "accountant", "commercial"),
+    requirePermission("analytics.bi.read"),
     requireErpData,
     erpGuard,
-    (req, res) => {
+    async (req, res) => {
       const parsed = biFilterSchema.safeParse(req.query)
-      if (!parsed.success) return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Filtres invalides" } })
-      const agencies = scopedAgencies(req, parsed.data.agency || "all")
-      if (agencies === null) return res.status(403).json({ error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" } })
-      const format = req.query.format === "json" ? "json" : "csv"
-      const moduleParam = (req.query.module as any) ?? "all"
-      const report = generateExportReport(deps.erpDb!, agencies, parsed.data, { format, module: moduleParam })
+      const options = z
+        .object({ module: exportModule.default("all"), format: z.enum(["csv", "json"]).default("csv") })
+        .safeParse({ module: req.query.module, format: req.query.format })
+      if (!parsed.success) return invalidBiFilters(res, parsed.error)
+      if (!options.success)
+        return res.status(400).json({
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Module ou format d’export inconnu",
+            details: { modules: exportModule.options, formats: ["csv", "json"] },
+          },
+        })
+      const { module, format } = options.data
+      const wanted: BiModule[] = module === "all" ? (Object.keys(BI_MODULE_PERMISSION) as BiModule[]) : [module]
+      const refused = wanted.filter((name) => !hasPermission(req.principal?.role, BI_MODULE_PERMISSION[name]))
+      if (refused.length)
+        return res.status(403).json({
+          error: { code: "FORBIDDEN", message: "Export non autorisé pour ce module", details: { modules: refused } },
+        })
+      const agencies = agencyFilter(req, res, parsed.data.agency, erpAgencies)
+      if (agencies === null) return
+      const report = generateExportReport(deps.erpDb!, agencies, parsed.data, { format, module })
+      await tenant(req).audit({
+        actorId: req.principal!.id,
+        action: "bi.export.generated",
+        resourceType: "bi_export",
+        resourceId: module,
+        metadata: {
+          format, scope: agencies, period: parsed.data.period,
+          from: parsed.data.from ?? null, to: parsed.data.to ?? null, asOf: deps.erpDb!.asOf(),
+        },
+      })
+      res.setHeader("Cache-Control", "no-store")
       if (format === "json") return res.json(report)
       res.setHeader("Content-Type", "text/csv; charset=utf-8")
       res.setHeader("Content-Disposition", `attachment; filename="bi360-rapport-${deps.erpDb!.asOf()}.csv"`)
@@ -831,7 +921,7 @@ export function createApp(deps = defaultDependencies()) {
     requireRoles("admin", "manager"),
     erpGuard,
     erpWrite(
-      z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), supplierInvoiceNumber: z.string().trim().max(60).optional() }),
+      z.object({ date: isoDate, supplierInvoiceNumber: z.string().trim().max(60).optional() }),
       "erp.purchase_order.received",
       (db, scope, input, req) => receivePurchaseOrder(db, scope, String(req.params.id), input),
     ),
@@ -854,10 +944,10 @@ export function createApp(deps = defaultDependencies()) {
     async (req, res) => {
       const q = typeof req.query.q === "string" ? req.query.q.trim() : undefined
       const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50))
-      const result = q
-        ? { conversations: await tenant(req).searchConversations(req.principal!.id, q), total: 0 }
-        : await tenant(req).listConversations(req.principal!.id, limit)
-      return res.json(result)
+      if (!q) return res.json(await tenant(req).listConversations(req.principal!.id, limit))
+      // total = number of conversations matching the search (the store returns at most 50).
+      const conversations = await tenant(req).searchConversations(req.principal!.id, q.slice(0, 200))
+      return res.json({ conversations: conversations.slice(0, limit), total: conversations.length })
     },
   )
   app.post(
@@ -960,7 +1050,9 @@ export function createApp(deps = defaultDependencies()) {
       const parsed = z
         .object({
           key: z.string().trim().min(1).max(60),
-          value: z.unknown(),
+          // A JSON value is required: `undefined` cannot be stored (it used to fail in the
+          // store and answer 500). `null` is a value; use DELETE to remove a preference.
+          value: z.json().refine((value) => JSON.stringify(value).length <= 8_192, "Valeur trop volumineuse"),
         })
         .safeParse(req.body)
       if (!parsed.success) return res.status(400).json({
@@ -1016,13 +1108,12 @@ export function createApp(deps = defaultDependencies()) {
       if (!parsed.success) return res.status(400).json({
         error: { code: "INVALID_REQUEST", message: "Paramètres Agentic invalides", details: parsed.error.flatten() },
       })
-      const scope = scopedAgencies(req, parsed.data.agency || "all")
-      if (scope === null) return res.status(403).json({
-        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
-      })
+      const dataset = data()
+      const scope = agencyFilter(req, res, parsed.data.agency, () => sourceAgencies(dataset))
+      if (scope === null) return
       if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
         return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
-      const result = handler.compute({ scope, dataset: data(), limit: parsed.data.limit,
+      const result = handler.compute({ scope, dataset, limit: parsed.data.limit,
         period:{from:parsed.data.from,to:parsed.data.to} })
       await tenant(req).audit({
         actorId: req.principal!.id,
@@ -1053,14 +1144,13 @@ export function createApp(deps = defaultDependencies()) {
       if (!parsed.success) return res.status(400).json({
         error: { code: "INVALID_REQUEST", message: "Mission Director invalide", details: parsed.error.flatten() },
       })
-      const scope = scopedAgencies(req, parsed.data.agency || "all")
-      if (scope === null) return res.status(403).json({
-        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
-      })
+      const dataset = data()
+      const scope = agencyFilter(req, res, parsed.data.agency, () => sourceAgencies(dataset))
+      if (scope === null) return
       if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
         return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
       const result = investigateWithDirector({
-        objective: parsed.data.objective, scope, dataset: data(),
+        objective: parsed.data.objective, scope, dataset,
         period:{from:parsed.data.from,to:parsed.data.to},
         agents: parsed.data.agents as typeof DIRECTOR_AGENTS | undefined,
         limit: parsed.data.limit,
@@ -1096,16 +1186,15 @@ export function createApp(deps = defaultDependencies()) {
         minChangeTnd: z.coerce.number().min(0).max(1_000_000_000).optional(),
       }).safeParse(req.query)
       if (!parsed.success) return res.status(400).json({
-        error: { code: "INVALID_REQUEST", message: "Parametres Agentic invalides", details: parsed.error.flatten() },
+        error: { code: "INVALID_REQUEST", message: "Paramètres Agentic invalides", details: parsed.error.flatten() },
       })
-      const scope = scopedAgencies(req, parsed.data.agency || "all")
-      if (scope === null) return res.status(403).json({
-        error: { code: "AGENCY_FORBIDDEN", message: "Agence hors perimetre" },
-      })
+      const dataset = data()
+      const scope = agencyFilter(req, res, parsed.data.agency, () => sourceAgencies(dataset))
+      if (scope === null) return
       if(parsed.data.from&&parsed.data.to&&parsed.data.from>parsed.data.to)
         return res.status(400).json({error:{code:"INVALID_REQUEST",message:"Période inversée"}})
       const result = analyzeRevenueGrowth({
-        scope, dataset: data(), period:{from:parsed.data.from,to:parsed.data.to},windowDays: parsed.data.windowDays,
+        scope, dataset, period:{from:parsed.data.from,to:parsed.data.to},windowDays: parsed.data.windowDays,
         dormantDays: parsed.data.dormantDays, limit: parsed.data.limit,
         minChangePercent: parsed.data.minChangePercent, minChangeTnd: parsed.data.minChangeTnd,
       })
@@ -1125,9 +1214,24 @@ export function createApp(deps = defaultDependencies()) {
       return res.json(result)
     },
   )
+  /**
+   * Timestamps of one Copilot turn. The question is dated when it was asked, strictly after
+   * the last stored message, and the answer strictly after the question: a history sorted by
+   * date always reads in the order it was written (question and answer used to carry the same
+   * instant, which left their order undefined).
+   */
+  const turnTimestamps = (askedAt: number, conversation: { messages: { createdAt: string | Date }[] }) => {
+    const last = conversation.messages.at(-1)?.createdAt
+    const question = Math.max(askedAt, last ? new Date(last).getTime() + 1 : 0)
+    return {
+      question: new Date(question).toISOString(),
+      answer: new Date(Math.max(Date.now(), question + 1)).toISOString(),
+    }
+  }
   app.post(
     "/api/v1/copilot/query",
     requireRoles("admin", "manager", "accountant", "commercial"),
+    copilotLimiter,
     requireErpData,
     async (req, res) => {
       const parsed = z
@@ -1148,13 +1252,9 @@ export function createApp(deps = defaultDependencies()) {
           },
         })
       const requested = parsed.data.filters?.agency || "all"
-      const scope = scopedAgencies(req, requested)
-      if (scope === null) return res.status(403).json({
-          error: {
-            code: "AGENCY_FORBIDDEN",
-            message: "Agence hors périmètre",
-          },
-        })
+      const dataset = data()
+      const scope = agencyFilter(req, res, requested, () => sourceAgencies(dataset))
+      if (scope === null) return
       let c = parsed.data.conversationId
         ? await tenant(req).getConversation(
             parsed.data.conversationId,
@@ -1171,6 +1271,7 @@ export function createApp(deps = defaultDependencies()) {
         c = await tenant(req).createConversation(req.principal!.id, autoTitle)
       }
 
+      const askedAt = Date.now()
       const answer = await processConversationalQuery(
         parsed.data.question,
         {
@@ -1180,22 +1281,22 @@ export function createApp(deps = defaultDependencies()) {
           to: parsed.data.filters?.to,
           conversation: c,
           erpDb: deps.erpDb,
-          dataset: data(),
+          dataset,
           llm: deps.llm,
         },
       )
       if (c) {
-        const now = new Date().toISOString()
+        const at = turnTimestamps(askedAt, c)
         await tenant(req).addMessage(c.id, {
           role: "user",
           content: parsed.data.question,
-          createdAt: now,
+          createdAt: at.question,
         })
         await tenant(req).addMessage(c.id, {
           role: "assistant",
           content: answer.answer,
           sources: answer.sources,
-          createdAt: now,
+          createdAt: at.answer,
         })
       }
       await tenant(req).audit({
@@ -1214,6 +1315,7 @@ export function createApp(deps = defaultDependencies()) {
   app.post(
     "/api/v1/copilot/query/stream",
     requireRoles("admin", "manager", "accountant", "commercial"),
+    copilotLimiter,
     requireErpData,
     async (req, res) => {
       const parsed = z
@@ -1230,10 +1332,9 @@ export function createApp(deps = defaultDependencies()) {
           error: { code: "INVALID_REQUEST", message: "Question invalide", details: parsed.error.flatten() },
         })
       const requested = parsed.data.filters?.agency || "all"
-      const scope = scopedAgencies(req, requested)
-      if (scope === null) return res.status(403).json({
-          error: { code: "AGENCY_FORBIDDEN", message: "Agence hors périmètre" },
-        })
+      const dataset = data()
+      const scope = agencyFilter(req, res, requested, () => sourceAgencies(dataset))
+      if (scope === null) return
 
       let conv = parsed.data.conversationId
         ? await tenant(req).getConversation(parsed.data.conversationId, req.principal!.id)
@@ -1260,6 +1361,7 @@ export function createApp(deps = defaultDependencies()) {
       sendEvent("init", { conversationId: conv.id, title: conv.title })
       sendEvent("status", { state: "thinking", message: "Interrogation des écritures et règles ERP..." })
 
+      const askedAt = Date.now()
       const answer = await processConversationalQuery(
         parsed.data.question,
         {
@@ -1269,7 +1371,7 @@ export function createApp(deps = defaultDependencies()) {
           to: parsed.data.filters?.to,
           conversation: conv,
           erpDb: deps.erpDb,
-          dataset: data(),
+          dataset,
           llm: deps.llm,
         },
       )
@@ -1285,17 +1387,17 @@ export function createApp(deps = defaultDependencies()) {
         sendEvent("delta", { delta: chunk })
       }
 
-      const now = new Date().toISOString()
+      const at = turnTimestamps(askedAt, conv)
       await tenant(req).addMessage(conv.id, {
         role: "user",
         content: parsed.data.question,
-        createdAt: now,
+        createdAt: at.question,
       })
       await tenant(req).addMessage(conv.id, {
         role: "assistant",
         content: answer.answer,
         sources: answer.sources,
-        createdAt: now,
+        createdAt: at.answer,
       })
 
       await tenant(req).audit({
@@ -1316,6 +1418,7 @@ export function createApp(deps = defaultDependencies()) {
   app.post(
     "/api/v1/documents",
     requirePermission("documents.upload"),
+    uploadLimiter,
     upload.single("file"),
     async (req, res) => {
       if (!req.file) return res.status(400).json({
@@ -1499,6 +1602,7 @@ export function createApp(deps = defaultDependencies()) {
         },
         capabilities: documentCapabilities(
           req,
+          doc,
           doc.status,
           extraction,
           doc.status === "needs_review" && !hasBlockingIssues((await approvalIssues(req, res, extraction)).issues),
@@ -1510,6 +1614,7 @@ export function createApp(deps = defaultDependencies()) {
   app.post(
     "/api/v1/documents/:id/retry",
     requirePermission("documents.upload"),
+    uploadLimiter,
     async (req, res) => {
       const id = String(req.params.id)
       const doc = uuid.safeParse(id).success ? await tenant(req).getDocument(id) : undefined
@@ -1645,6 +1750,13 @@ export function createApp(deps = defaultDependencies()) {
             message: "Document hors périmètre",
           },
         })
+      // Segregation of duties, checked before any state is read or changed.
+      if (isOwnDocument(req, doc)) return res.status(403).json({
+          error: {
+            code: "SELF_APPROVAL_FORBIDDEN",
+            message: "Le déposant d’un document ne peut pas l’approuver : un second valideur est requis",
+          },
+        })
       if (doc.status !== "needs_review") return res.status(409).json({
           error: {
             code: "INVALID_STATE",
@@ -1777,8 +1889,35 @@ export function createApp(deps = defaultDependencies()) {
       const codes = parsed.data.rules.vatRates.map((v) => v.code)
       if (new Set(codes).size !== codes.length)
         return res.status(400).json({ error: { code: "INVALID_REQUEST", message: "Codes de TVA en double" } })
+      // Double regard: rules are saved by one user and verified, unchanged, by another. The
+      // verifier therefore cannot be the last editor, and cannot alter the content in the
+      // request that marks it verified (that would verify their own change).
+      let expectedRevision = parsed.data.expectedRevision
+      if (parsed.data.markVerified) {
+        const current = await tenant(req).getFinancialRules()
+        const { verified: _v, verifiedBy: _b, verifiedAt: _a, ...currentContent } = current?.rules ?? ({} as Partial<StoredFinancialRules["rules"]>)
+        const reason = !current
+          ? "no_saved_rules"
+          : !current.updatedBy || current.updatedBy === req.principal!.id
+            ? "same_user"
+            : !isDeepStrictEqual(currentContent, parsed.data.rules)
+              ? "content_changed"
+              : null
+        if (reason)
+          return res.status(403).json({
+            error: {
+              code: "SECOND_APPROVER_REQUIRED",
+              message: "Les règles doivent être enregistrées par un utilisateur, puis validées sans modification par un second",
+              details: { reason },
+            },
+          })
+        // Verify exactly the revision that was compared, whatever the client sent.
+        if (expectedRevision !== undefined && expectedRevision !== current!.revision)
+          return res.status(409).json({ error: { code: "REVISION_CONFLICT", message: "Les règles ont été modifiées entre-temps" } })
+        expectedRevision = current!.revision
+      }
       try {
-        const saved = await tenant(req).saveFinancialRules({ ...parsed.data, actorId: req.principal!.id })
+        const saved = await tenant(req).saveFinancialRules({ ...parsed.data, expectedRevision, actorId: req.principal!.id })
         await tenant(req).audit({
           actorId: req.principal!.id,
           action: "financial_rules.updated",

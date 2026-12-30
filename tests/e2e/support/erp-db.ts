@@ -1,38 +1,35 @@
-// Throwaway ERP database for the E2E stack.
+// Throwaway ERP database for the E2E stack, built from the canonical synthetic dataset.
 //
-// Copying the developer's seeded database and pinning as_of to the dataset manifest keeps the
-// journey deterministic on any calendar day, and leaves var/ai-negoce.db (which may hold manual
-// data) untouched. The copy is page-for-page valid because the server only reads it: the WAL is
-// flushed to the main file (TRUNCATE checkpoint) before the copy, so `cp -r` semantics suffice.
+// The journeys assert exact figures (for instance the Copilot revenue), so the database cannot
+// be a copy of the developer's var/ai-negoce.db: the local launcher re-seeds that file with a
+// later period end, and it may hold manual entries. The same canonical dataset as the Vitest
+// suites is used instead (tests/qa/support/canonical-dataset.ts: default seed, period ending
+// CANONICAL_PERIOD_END), seeded into a file of its own. var/ai-negoce.db is never read.
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { CANONICAL_PERIOD_END, resolveQaDatasetDir } from "../../qa/support/canonical-dataset.ts"
 
 const target = path.resolve(process.env.ERP_DB_FILE ?? "var/e2e-ai-negoce.db")
-const source = path.resolve("var/ai-negoce.db")
-const manifest = path.resolve("datasets/synthetic/v1/manifest.json")
+const csvDir = path.resolve(resolveQaDatasetDir(), "csv")
 
-if (!fs.existsSync(source)) {
-  console.error(`Base ERP introuvable: ${source} (lancez npm run db:seed)`)
+if (!fs.existsSync(csvDir)) {
+  console.error(`Jeu de données canonique introuvable: ${csvDir} (lancez npm run dataset:generate)`)
   process.exit(1)
 }
-fs.mkdirSync(path.dirname(target), { recursive: true })
-for (const f of [target, `${target}-wal`, `${target}-shm`]) fs.rmSync(f, { force: true })
+// scripts/db-seed.ts replaces the target file and pins as_of to the dataset manifest.
+const seeded = spawnSync(process.execPath, ["--import", "tsx", "scripts/db-seed.ts", csvDir, target], { stdio: "ignore" })
+if (seeded.status !== 0) {
+  console.error(`Création de la base E2E impossible depuis ${csvDir}`)
+  process.exit(1)
+}
 
-const db = new DatabaseSync(source)
-db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+const db = new DatabaseSync(target, { readOnly: true })
+const asOf = (db.prepare("SELECT value FROM app_settings WHERE key = 'as_of'").get() as { value?: string } | undefined)?.value
 db.close()
-fs.copyFileSync(source, target)
-
-const asOf = fs.existsSync(manifest)
-  ? JSON.parse(fs.readFileSync(manifest, "utf8"))?.scenario?.asOf
-  : null
-if (!asOf) {
-  console.error(`as_of introuvable dans ${manifest}`)
+if (asOf !== CANONICAL_PERIOD_END) {
+  console.error(`Base E2E non canonique: as_of ${asOf ?? "absent"}, attendu ${CANONICAL_PERIOD_END}`)
   process.exit(1)
 }
-const copy = new DatabaseSync(target)
-copy.exec("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-copy.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('as_of', ?)").run(asOf)
-copy.close()
-console.log(`Base E2E prête: ${target} (as_of ${asOf})`)
+console.log(`Base E2E prête: ${target} (jeu canonique, as_of ${asOf})`)

@@ -38,9 +38,15 @@ export class ErpDatabase {
   run(sql: string, ...params: SQLInputValue[]) {
     return this.db.prepare(sql).run(...params)
   }
-  /** Runs fn atomically; any throw rolls every write back. */
+  private transactionDepth = 0
+  /**
+   * Runs fn atomically; any throw rolls every write back. Re-entrant: a call made inside a
+   * running transaction joins it (one BEGIN/COMMIT for the outermost call).
+   */
   transaction<T>(fn: () => T): T {
+    if (this.transactionDepth > 0) return fn()
     this.db.exec("BEGIN IMMEDIATE")
+    this.transactionDepth++
     try {
       const result = fn()
       this.db.exec("COMMIT")
@@ -49,6 +55,8 @@ export class ErpDatabase {
     } catch (error) {
       this.db.exec("ROLLBACK")
       throw error
+    } finally {
+      this.transactionDepth--
     }
   }
 

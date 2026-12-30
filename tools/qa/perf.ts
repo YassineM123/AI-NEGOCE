@@ -23,7 +23,7 @@ const loadMs = performance.now() - t0
 const data = { sales: s.sales, receivables: s.receivables, inventory: s.inventory, metadata: s.datasetMetadata }
 const afterLoad = process.memoryUsage()
 const app = createApp({
-  config: loadConfig({ NODE_ENV: "test", AUTH_MODE: "local-dev", AUTH_DEV_SIGNING_KEY: TEST_DEV_KEY, RATE_LIMIT_PER_MINUTE: "1000000", UPLOAD_DIR: path.join(os.tmpdir(), `ai-negoce-perf-${Date.now()}`) }),
+  config: loadConfig({ NODE_ENV: "test", AUTH_MODE: "local-dev", AUTH_DEV_SIGNING_KEY: TEST_DEV_KEY, RATE_LIMIT_PER_MINUTE: "1000000", RATE_LIMIT_UPLOAD_PER_MINUTE: "1000000", RATE_LIMIT_COPILOT_PER_MINUTE: "1000000", UPLOAD_DIR: path.join(os.tmpdir(), `ai-negoce-perf-${Date.now()}`) }),
   store: new MemoryStore(),
   ocr: new DisabledOcrProvider(),
   erp: new TestErpAdapter(),

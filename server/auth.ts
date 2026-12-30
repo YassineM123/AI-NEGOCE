@@ -1,7 +1,7 @@
 import crypto from "node:crypto"
 import type { NextFunction, Request, RequestHandler, Response } from "express"
 import { createRemoteJWKSet, jwtVerify } from "jose"
-import type { AppConfig } from "./config.js"
+import { LOOPBACK_HOSTS, type AppConfig } from "./config.js"
 
 export type Role = "admin" | "manager" | "accountant" | "commercial"
 export type Principal = {
@@ -53,6 +53,15 @@ export const DEV_IDENTITIES: Readonly<Record<string, Principal>> = Object.freeze
     name: "Commercial Tunis (développement)",
     role: "commercial",
     agencies: ["Tunis Centre"],
+  },
+  // Second reviewer of the synthetic organization: the person who uploads an invoice cannot
+  // approve it (maker/checker), so local development needs someone else holding invoice.approve.
+  accountant: {
+    id: "usr-comptable",
+    organizationId: "demo-fictive",
+    name: "Comptable (développement)",
+    role: "accountant",
+    agencies: ["*"],
   },
   // Second synthetic organization, to exercise tenant isolation by hand.
   "admin-org-b": {
@@ -114,10 +123,34 @@ const PROXY_HEADERS = [
   "true-client-ip",
 ]
 
-/** AUTH_MODE=local-dev: refuses any request that does not come directly from this machine. */
+/** Host name of a Host header ("localhost:3001", "[::1]:3001", "127.0.0.1"), lower-cased. */
+export function hostnameOfHostHeader(host?: string) {
+  const value = host?.trim().toLowerCase()
+  if (!value) return undefined
+  if (value.startsWith("[")) {
+    const end = value.indexOf("]")
+    return end > 1 && /^(:\d+)?$/.test(value.slice(end + 1)) ? value.slice(1, end) : undefined
+  }
+  const match = /^([^:\s/]+)(?::\d+)?$/.exec(value)
+  return match?.[1]
+}
+
+/** True when the Host header names this machine (loopback name or address), whatever the port. */
+export function isLoopbackHost(host?: string) {
+  const name = hostnameOfHostHeader(host)
+  return !!name && (LOOPBACK_HOSTS.includes(name) || isLoopbackAddress(name))
+}
+
+/**
+ * AUTH_MODE=local-dev: refuses any request that does not come directly from this machine.
+ * The Host header must also name the loopback interface, so a page served under another
+ * name that resolves to 127.0.0.1 (DNS rebinding) or a LAN address relayed by a local dev
+ * proxy cannot reach the development identities.
+ */
 export function localOnly(): RequestHandler {
   return (req, res, next) =>
     isLoopbackAddress(req.socket.remoteAddress) &&
+    isLoopbackHost(req.headers.host) &&
     !PROXY_HEADERS.some((h) => req.headers[h] !== undefined)
       ? next()
       : res.status(403).json({
@@ -162,10 +195,15 @@ export function createAuth(config: AppConfig) {
     }
     if (!jwks) throw new Error("No identity provider configured")
     const { payload } = await jwtVerify(token, jwks, {
+      // Public-key algorithms only (config refuses HS* and "none"), and an expiry is mandatory:
+      // jose checks `exp` when present but would accept a token that never expires.
+      algorithms: config.OIDC_ALGORITHMS,
       issuer: config.OIDC_ISSUER,
       audience: config.OIDC_AUDIENCE,
+      requiredClaims: ["sub", "exp"],
     })
-    const role = payload.role
+    const role = payload[config.OIDC_ROLE_CLAIM]
+    const agencies = payload[config.OIDC_AGENCIES_CLAIM]
     const organizationId = payload[config.OIDC_ORGANIZATION_CLAIM]
     if (
       !payload.sub ||
@@ -181,8 +219,8 @@ export function createAuth(config: AppConfig) {
       organizationId,
       name: typeof payload.name === "string" ? payload.name : payload.sub,
       role: role as Role,
-      agencies: Array.isArray(payload.agencies)
-        ? payload.agencies.filter((x): x is string => typeof x === "string")
+      agencies: Array.isArray(agencies)
+        ? agencies.filter((x): x is string => typeof x === "string")
         : [],
     }
   }

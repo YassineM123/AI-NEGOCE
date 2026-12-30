@@ -38,4 +38,14 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: npx vitest run server/agents/workspace.pg.test.ts server/analytics-database.pg.test.ts server/agents/final-demo-recipe.pg.test.ts
+      # Every *.pg.test.ts of the repository (store and model RLS, migration round trip,
+      # workspace, analytics, demo recipe), selected by name so a new file is picked up.
+      - name: Run every PostgreSQL test file
+        run: |
+          mkdir -p test-results
+          npx vitest run .pg.test.ts --reporter=default --reporter=json --outputFile.json=test-results/pg-tests.json
+      # These files skip themselves without TEST_DATABASE_URL and a skipped file is green:
+      # fail unless each of them ran, with no skipped test.
+      - name: Fail if any PostgreSQL test file was skipped
+        if: always()
+        run: node scripts/check-pg-tests.mjs test-results/pg-tests.json

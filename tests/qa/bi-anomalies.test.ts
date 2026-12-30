@@ -3,6 +3,7 @@ import fs from "node:fs"
 import { afterAll, describe, expect, it, vi } from "vitest"
 import request from "supertest"
 import { bearer, makeApp } from "./support/harness.js"
+import { QA_PHASE, evidenceFile } from "./support/evidence.js"
 
 const holder = vi.hoisted(() => ({ sales: [] as Record<string, unknown>[], receivables: [] as Record<string, unknown>[], inventory: [] as Record<string, unknown>[] }))
 vi.mock("../../server/data.js", () => ({
@@ -23,7 +24,7 @@ function load(c: Case) {
 }
 
 afterAll(() => {
-  fs.writeFileSync(`reports/evidence/bi_anomalies_${process.env.QA_PHASE ?? "adhoc"}.json`, JSON.stringify(results, null, 2))
+  fs.writeFileSync(evidenceFile(`bi_anomalies_${QA_PHASE}.json`), JSON.stringify(results, null, 2))
 })
 
 describe("BI anomaly fixtures", () => {

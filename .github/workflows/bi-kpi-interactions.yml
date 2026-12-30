@@ -2,17 +2,36 @@ name: BI 360 KPI and platform integration
 
 on:
   push:
-    branches: [feature/ai-negoce-complete-demo]
+    branches: [main, "feature/**", "fix/**"]
     paths:
       - "src/features/bi-360/**"
       - "dashboards/bi-360/**"
       - "dashboards/agentic-ai/**"
-      - "tests/e2e/app.spec.ts"
+      - "server/bi/**"
+      - "server/app.ts"
+      - "server/permissions.ts"
+      - "tests/e2e/**"
+      - "playwright.config.ts"
+      - ".github/workflows/bi-kpi-interactions.yml"
+  pull_request:
+    paths:
+      - "src/features/bi-360/**"
+      - "dashboards/bi-360/**"
+      - "dashboards/agentic-ai/**"
+      - "server/bi/**"
+      - "server/app.ts"
+      - "server/permissions.ts"
+      - "tests/e2e/**"
+      - "playwright.config.ts"
       - ".github/workflows/bi-kpi-interactions.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   bi-360-platform:
@@ -35,8 +54,9 @@ jobs:
           npm run agentic:typecheck
       - name: Install browser dependencies
         run: npx playwright install --with-deps chromium chrome
+      # Desktop (hover then click) and mobile (tap): the phone layout has no hover panel.
       - name: Test interactive KPI cards in ERP React app
-        run: npx playwright test tests/e2e/app.spec.ts --project=desktop --grep "every BI 360 KPI"
+        run: npx playwright test tests/e2e/app.spec.ts --project=desktop --project=mobile --grep "every BI 360 KPI"
       - name: Test unified BI 360, shared snapshot and Agentic handoff
         run: npx playwright test --config dashboards/agentic-ai/playwright.config.ts dashboards/agentic-ai/tests/platform-integration.spec.ts dashboards/agentic-ai/tests/recette-all-pages.spec.ts
       - name: Production builds
@@ -51,6 +71,6 @@ jobs:
           path: |
             test-results/
             dashboards/agentic-ai/test-results/
-            reports/evidence/playwright_adhoc.json
+            var/qa/evidence/playwright_adhoc.json
           if-no-files-found: warn
           retention-days: 14

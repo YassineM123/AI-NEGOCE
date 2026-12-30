@@ -2,6 +2,7 @@
 // invoice validation rules — the gate applied before a reviewed extraction can be approved.
 import fs from "node:fs"
 import { afterAll, describe, expect, it } from "vitest"
+import { QA_PHASE, evidenceFile } from "./support/evidence.js"
 
 type Case = { id: string; invoice: Record<string, unknown>; expectedCodes: string[]; expectedBehaviour: string }
 const fx: { registeredInvoices: { supplierId: string; invoiceNumber: string }[]; knownPurchaseOrders: string[]; cases: Case[] } = JSON.parse(fs.readFileSync("fixtures/adverse/invoices/invoice_anomalies.json", "utf8"))
@@ -20,7 +21,7 @@ afterAll(() => {
   const tp = results.reduce((s, r) => s + (Array.isArray(r.actual) ? r.expected.filter((c) => r.actual.includes(c)).length : 0), 0)
   const fn = results.reduce((s, r) => s + (Array.isArray(r.actual) ? r.expected.filter((c) => !r.actual.includes(c)).length : r.expected.length), 0)
   const fp = results.reduce((s, r) => s + (Array.isArray(r.actual) ? (r.actual as string[]).filter((c) => !r.expected.includes(c)).length : 0), 0)
-  fs.writeFileSync(`reports/evidence/invoice_validation_${process.env.QA_PHASE ?? "adhoc"}.json`, JSON.stringify({ cases: results.length, exactCases: results.filter((r) => r.exact).length, truePositives: tp, falseNegatives: fn, falsePositives: fp, detectionRate: tp + fn ? tp / (tp + fn) : null, results }, null, 2))
+  fs.writeFileSync(evidenceFile(`invoice_validation_${QA_PHASE}.json`), JSON.stringify({ cases: results.length, exactCases: results.filter((r) => r.exact).length, truePositives: tp, falseNegatives: fn, falsePositives: fp, detectionRate: tp + fn ? tp / (tp + fn) : null, results }, null, 2))
 })
 
 describe("invoice anomaly detection", () => {

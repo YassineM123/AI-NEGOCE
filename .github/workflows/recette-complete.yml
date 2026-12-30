@@ -2,11 +2,16 @@ name: recette-ui-et-cinq-scenarios-postgresql
 
 on:
   push:
-    branches: [feature/ai-negoce-complete-demo]
+    branches: [main, "feature/**", "fix/**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ui-45-pages:
