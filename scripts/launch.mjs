@@ -29,7 +29,8 @@ let stopping = false
 const step = (text) => console.log(`\n=== ${text}`)
 
 function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { stdio: "inherit", ...options })
+  // stdin is not shared: with --stop-on-stdin-close it is a pipe we are reading, and npm would hang on it.
+  const result = spawnSync(command, args, { stdio: ["ignore", "inherit", "inherit"], ...options })
   if (result.error) throw result.error
   if (result.status !== 0) throw new Error(`Command failed (${result.status}): ${path.basename(command)} ${args.join(" ")}`)
 }
@@ -161,6 +162,8 @@ function stop(code) {
   process.exit(code)
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"]) process.on(signal, () => stop(0))
+// Used by the desktop application: it holds our stdin open, so closing (or crashing) it stops everything.
+if (process.argv.includes("--stop-on-stdin-close")) process.stdin.on("end", () => stop(0)).on("error", () => stop(0)).resume()
 
 const openBrowser = () => {
   if (!process.argv.includes("--no-open")) spawn("explorer.exe", [HOME], { stdio: "ignore", detached: true }).unref()

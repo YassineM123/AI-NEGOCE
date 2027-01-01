@@ -1,0 +1,11 @@
+body { margin: 0; height: 100vh; display: grid; place-items: center; background: #1e344e; color: #fff; font-family: "Segoe UI", sans-serif; text-align: center }
+main { max-width: 560px; padding: 24px }
+.logo { width: 72px; height: 72px; margin: auto; border-radius: 14px; background: #fff; color: #1e344e; font: 700 44px/72px "Segoe UI", sans-serif }
+h1 { font-size: 24px; margin: 18px 0 8px }
+#status { white-space: pre-line; overflow-wrap: anywhere }
+#hint { opacity: .7; font-size: 13px }
+#bar { height: 4px; margin: 20px 0; border-radius: 2px; background: #ffffff30; overflow: hidden }
+#bar i { display: block; width: 35%; height: 100%; background: #7fb2dd; animation: move 1.4s ease-in-out infinite alternate }
+@keyframes move { to { transform: translateX(186%) } }
+.failed #bar, .failed #hint { display: none }
+.failed #status { color: #ffc9c9 }

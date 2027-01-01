@@ -29,7 +29,7 @@ Dépôt de la suite AI-NÉGOCE : un cockpit web (`/suite`) qui réunit Data Anal
 | BI Standard V6 | `/platform/bi-v6/` | `dashboards/bi-standard-v6/` (React) | Serveur de développement seulement, absent du build |
 | Prototype Data Science hérité | `/platform/ds/` | `dashboards/data-science/` (HTML) | Démonstration |
 | Maquette statique | `/platform/suite-preview/` | `dashboards/unified-suite/prototype/` | Valeurs fictives étiquetées |
-| Application de bureau | — | `desktop/` (Tauri) | Affiche la maquette statique |
+| Application de bureau | — | `desktop/` (Tauri) | Ouvre `/suite` et démarre les services locaux ; exige ce dépôt et Node.js sur le poste, pas d'installeur |
 | Application historique | `http://127.0.0.1:8443` | `src/` (React) ; ERP bac à sable SQLite, Copilot, Smart OCR | Partielle, redondante |
 
 Autres dossiers : [`server/`](server/) et [`migrations/`](migrations/) (API Express, authentification, stockage, agents sous `server/agents/`), [`docs/`](docs/), [`data/`](data/) (dictionnaires et catalogues), [`tools/`](tools/) et [`scripts/`](scripts/).

@@ -3,7 +3,7 @@
 Rédigé le 30 décembre 2026, à la suite de `docs/audit/AUDIT_COMPLET_2026-12-30.md`.
 
 Ce document liste les décisions que les corrections techniques ne peuvent pas prendre à la place du
-propriétaire. Aucune n'a été appliquée. Pour chacune : le contexte, les options, et ce que l'option
+propriétaire. Aucune n'a été appliquée, sauf la F, décidée le 1er janvier 2027. Pour chacune : le contexte, les options, et ce que l'option
 entraîne. Les chiffres sont reproductibles par la commande indiquée, ou attribués à leur source.
 
 | # | Décision | Réf. audit | Bloque |
@@ -13,7 +13,7 @@ entraîne. Les chiffres sont reproductibles par la commande indiquée, ou attrib
 | C | Retrait des surfaces et moteurs redondants | PRD-04 | Cohérence des indicateurs |
 | D | Validation de la matrice d'autorisations BI | SEC-02 | Mise en service multi-rôles |
 | E | Validation des seuils Data Science et du glossaire KPI | BI-13 à BI-18 | Publication de prévisions |
-| F | Application de bureau : maquette ou produit | PRD-05 | Distribution de l'installeur |
+| F | Application de bureau : **décidé** (suite connectée) ; distribution à d'autres postes à décider | PRD-05 | Distribution |
 | G | Clé API du fournisseur LLM : rotation et crédit | — | Conversations réelles |
 
 ---
@@ -176,19 +176,18 @@ matrice) ; ou reporter si la décision C retire le moteur A.
 
 ## F. Application de bureau
 
-**Contexte.** L'application Tauri charge la maquette statique
-(`desktop/src-tauri/tauri.conf.json`, `frontendDist` = `dashboards/unified-suite/prototype`), par
-décision antérieure du propriétaire. La fenêtre est titrée « AI-NÉGOCE — Démo (données fictives) »,
-le produit installé s'appelle « AI-NEGOCE ». L'audit note que le livrable installable n'est pas le
-produit (PRD-05).
+**Décidé le 1er janvier 2027 par le propriétaire : option 3, l'application ouvre la suite connectée.**
 
-**Options.**
+**État.** L'application Tauri (`desktop/`) démarre les services locaux par `scripts/launch.mjs` s'ils
+ne tournent pas déjà, affiche `/suite` en mode bac à sable, puis arrête en se fermant ce qu'elle a
+démarré. La maquette reste consultable à `/platform/suite-preview/` et, sur le poste du propriétaire,
+par un raccourci séparé nommé « AI-NEGOCE Maquette ».
 
-1. **Garder en l'état.**
-2. **Garder la maquette et la nommer comme telle** : nom du produit, de l'installeur et de la
-   fenêtre « AI-NÉGOCE — Maquette ». Changement court, lève l'ambiguïté.
-3. **Pointer l'application vers la suite connectée** `/suite`. Suppose un serveur joignable et une
-   authentification réelle, qui n'existent pas encore côté frontend (voir `DEPLOYMENT_GUIDE.md`).
+**Limites.** L'exécutable exige ce dépôt et Node.js sur le même ordinateur. Il utilise l'identité de
+développement et les données de démonstration. Il n'y a plus d'installeur.
+
+**Reste à décider.** La distribution sur d'autres postes, qui suppose un serveur joignable et une
+authentification réelle côté frontend (voir `DEPLOYMENT_GUIDE.md`).
 
 ---
 

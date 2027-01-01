@@ -4,19 +4,21 @@
   "mainBinaryName": "AI-NEGOCE",
   "version": "1.0.0",
   "identifier": "com.ainegoce.suite",
-  "build": { "frontendDist": "../../dashboards/unified-suite/prototype" },
+  "build": {
+    "frontendDist": "../ui"
+  },
   "app": {
-    "windows": [
-      { "title": "AI-NÉGOCE — Démo (données fictives)", "width": 1360, "height": 860, "minWidth": 720, "minHeight": 560, "center": true }
-    ],
+    "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {
-    "active": true,
-    "targets": ["nsis"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
-    "windows": { "nsis": { "installMode": "currentUser", "languages": ["French", "English"] } }
+    "active": false,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ]
   }
 }
