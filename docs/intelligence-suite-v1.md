@@ -22,6 +22,7 @@ Ouvrir http://localhost:8444/suite. Le lanceur local (`START-AI-NEGOCE.cmd`, `np
 - `dashboards/agentic-ai/src/suite/analytics/model.ts` : indicateurs, règles de comparaison et ventilations, sans dépendance React.
 - `dashboards/agentic-ai/src/suite/analytics/ComparisonWorkspace.tsx` : filtre A/B, graphiques, tableaux, exports CSV/JSON, détail des formules.
 - `dashboards/agentic-ai/src/suite/suite.css` : thème classique, isolé du portail historique.
+- `dashboards/agentic-ai/src/suite/theme.css` : même thème appliqué aux pages Agentic et aux outils communs, sous `.suite-shell` seulement ; le portail historique garde son apparence.
 - `dashboards/agentic-ai/src/suite/datascience/` : module Data Science natif (16 vues React). `model.ts` dérive les vues du contrat analytique sans React ni réseau, `ui.tsx` fournit tableaux, tuiles et graphiques, `DataScienceWorkspace.tsx` assemble les vues.
 - `dashboards/data-science/index.html` : ancien tableau de bord à 16 pages ; il n'est plus intégré à `/suite` et reste accessible depuis le portail historique (« Plateformes BI / DS »).
 - `dashboards/unified-suite/prototype/` : maquette de conception indépendante, HTML/CSS/JS ; pas de connexion ERP.
@@ -32,7 +33,7 @@ Ouvrir http://localhost:8444/suite. Le lanceur local (`START-AI-NEGOCE.cmd`, `np
 | --- | --- |
 | Data Analytics | Activité & finances : synthèse, rentabilité, créances, encaissements, qualité ; ventes & clients : ventes, clients, articles, devis/commandes ; achats & stocks : stock, achats, fournisseurs, réceptions/mouvements. |
 | Data Science | 16 vues existantes : direction/clients, prévisions/risques, opérations/simulations, contrôle/modèles. |
-| Agentic AI | Centre de commandement, missions, agents, directeur, approbations, notifications et audit existants. |
+| Agentic AI | Quatre entrées à onglets, reprises de la maquette V1. Centre de pilotage : vue d'ensemble, agents, plateformes et connexions ; assistant métier : AI Director, quatre spécialistes, laboratoire de décision ; actions & validations : missions, approbations, notifications, centre d'actions ; historique & audit. Les onglets non autorisés pour le profil ne sont pas proposés. |
 
 BI 360 et V6 détaillées sont conservées sous « Analyses détaillées BI ». Les fonctions Smart OCR et Copilot de l'ERP d'origine restent dans leur application existante : elles ne font pas partie de cette intégration V1.
 

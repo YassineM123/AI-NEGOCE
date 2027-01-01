@@ -38,6 +38,35 @@ export const DS_MENU_GROUPS: readonly { id: string; label: string; icon: typeof 
     views: (group.views as readonly { id: DsView; label: string }[]).filter(view => !DS_VIEWS_WITHOUT_SOURCE.includes(view.id)),
   }))
 export const dsMenuGroupFor = (id: DsView) => DS_MENU_GROUPS.find(g => g.views.some(v => v.id === id)) ?? DS_MENU_GROUPS[0]
+/**
+ * The Agentic module keeps the structure of the V1 mock-up: four menu entries, each with its tabs.
+ * A view names the page to display and, for a specialist, the agent to select.
+ */
+export const AGENT_GROUPS = [
+  {id:"pilotage",label:"Centre de pilotage",icon:"home",description:"État des agents, missions, décisions et sources",views:[
+    {id:"overview",page:"overview",label:"Vue d’ensemble"},{id:"agents",page:"agents",label:"Mes agents"},{id:"connections",page:"connections",label:"Plateformes & connexions"},
+  ]},
+  {id:"assistant",label:"Assistant métier",icon:"message",description:"Interroger les données et les spécialistes dans un seul espace",views:[
+    {id:"director",page:"director",label:"AI Director"},{id:"revenue",page:"agent",agent:"revenue",label:"Revenue Growth"},{id:"finance",page:"agent",agent:"finance",label:"Financial Strategy"},
+    {id:"supply",page:"agent",agent:"supply",label:"Supply Chain"},{id:"strategy",page:"agent",agent:"strategy",label:"Business Strategy"},{id:"lab",page:"lab",label:"Laboratoire de décision"},
+  ]},
+  {id:"actions",label:"Actions & validations",icon:"shield",description:"Gérer les missions, les recommandations et les décisions",views:[
+    {id:"missions",page:"missions",label:"Centre de missions"},{id:"decisions",page:"decisions",label:"Approbations"},{id:"notifications",page:"notifications",label:"Notifications"},{id:"signals",page:"actions",label:"Centre d’actions"},
+  ]},
+  {id:"history",label:"Historique & audit",icon:"history",description:"Traçabilité de l’activité, des décisions et des opérations",views:[
+    {id:"audit",page:"audit",label:"Journal des actions"},
+  ]},
+] as const
+export type AgentGroup = typeof AGENT_GROUPS[number]
+export type AgentView = { id: string; page: AgentGroup["views"][number]["page"]; label: string; agent?: "revenue" | "finance" | "supply" | "strategy" }
+/** The group and the tab that display a page, or null when the page is not part of the Agentic module. */
+export function agentPlace(page: string, agent: string): { group: AgentGroup; view: AgentView } | null {
+  for (const group of AGENT_GROUPS) {
+    const view = (group.views as readonly AgentView[]).find(item => item.page === page && (!item.agent || item.agent === agent))
+    if (view) return { group, view }
+  }
+  return null
+}
 export type SuiteModule = "bi" | "ds" | "agent"
 export const isDsView = (value:unknown): value is DsView =>
   typeof value==="string" && DS_GROUPS.some(group=>group.views.some(view=>view.id===value))

@@ -25,18 +25,19 @@ import { SuiteHeader, SuiteSidebar } from "./suite/SuiteNavigation"
 import ComparisonWorkspace from "./suite/analytics/ComparisonWorkspace"
 import { LiveApprovals, LiveAudit, LiveMissions, LiveNotifications, missionsOf, openSignals, pendingApprovals, useWorkspaceLive } from "./WorkspaceLive"
 import DataScienceWorkspace, { type AgentTarget, type MissionOutcome } from "./suite/datascience/DataScienceWorkspace"
-import type { BiView, DsView, SuiteModule } from "./suite/navigation"
+import { AGENT_GROUPS, agentPlace, type AgentView, type BiView, type DsView, type SuiteModule } from "./suite/navigation"
 import "./suite/suite.css"
+import "./suite/theme.css"
 import DecisionScenarioLab from "./DecisionScenarioLab"
 import SpecialistDecisionSupport from "./SpecialistDecisionSupport"
 import DecisionIntelligencePanel from "./DecisionIntelligencePanel"
 import { AGENT_DOMAIN, AdvancedMissions, AdvancedApprovals, AdvancedNotifications, AdvancedAgentChat, AdvancedOverview, StakeAmount } from "./AdvancedWorkspace"
-import { Modal, onTabListKeyDown } from "./suite/a11y"
+import { Modal, TabList, onTabListKeyDown } from "./suite/a11y"
 import { agentAllowed, canReview, isGlobalAdmin, pageAllowed, type AccessContext } from "./suite/access"
 import ActionCenter from "./ActionCenter"
 import {ReportingCenter,AdministrationCenter} from "./P2Centers"
 
-type Page = "reports" | "administration" | "overview" | "actions" | "missions" | "agents" | "agent" | "director" | "decisions" | "notifications" | "platforms" | "connections" | "audit" | "settings"
+type Page = "lab" | "reports" | "administration" | "overview" | "actions" | "missions" | "agents" | "agent" | "director" | "decisions" | "notifications" | "platforms" | "connections" | "audit" | "settings"
 // Tools shared by the three modules of the suite. Opening one never changes the module shown
 // in the header: it is displayed over the current module until a module entry is clicked.
 const COMMON_TOOLS: readonly Page[] = ["connections", "reports", "administration", "audit", "settings", "notifications"]
@@ -526,7 +527,8 @@ export default function App() {
   // or from a link that names the agent to open.
   const navigate = (dest: Page, agent?: AgentKey) => {
     if (suiteMode) {
-      const tool = COMMON_TOOLS.includes(dest)
+      // Inside the Agentic module the connections, the notifications and the audit trail are tabs of the module.
+      const tool = COMMON_TOOLS.includes(dest) && !(suiteModule === "agent" && agentPlace(dest, selectedAgent))
       setSuiteTool(tool)
       if (!tool) setSuiteModule("agent")
     }
@@ -755,6 +757,13 @@ export default function App() {
     </>
   }
   function overview() {
+    // Suite: the counters and the latest missions come first, as in the V1 design.
+    if (token && suiteMode) return <>
+      <AdvancedOverview token={token} agency={agency} role={platform?.principal.role} from={sharedFilters.from} to={sharedFilters.to} onNavigate={(dest) => navigate(dest)}/>
+      <DecisionIntelligencePanel overview={sharedOverview} revenue={revenue}
+        specialists={specialistReports} errors={specialistErrors} filters={sharedFilters}
+        connected={backendStatus==="connected"} onOpenAgent={agent=>navigate("agent",agent)}/>
+    </>
     if (token) return <>
       <DecisionIntelligencePanel overview={sharedOverview} revenue={revenue}
         specialists={specialistReports} errors={specialistErrors} filters={sharedFilters}
@@ -849,7 +858,7 @@ export default function App() {
   }
   function agentsPage() {
     return <>
-      {token&&<DecisionIntelligencePanel overview={sharedOverview} revenue={revenue}
+      {token&&!suiteMode&&<DecisionIntelligencePanel overview={sharedOverview} revenue={revenue}
         specialists={specialistReports} errors={specialistErrors} filters={sharedFilters}
         connected={backendStatus==="connected"} onOpenAgent={agent=>navigate("agent",agent)}/>}
       <div className="stats-row stats-four">
@@ -861,7 +870,7 @@ export default function App() {
       </div>
       <div className="agents-layout">
         <div className="agent-grid">
-          {agents.filter(agent => agentAllowed(agent.id, access)).map((agent) => <Card key={agent.id} className={"agent-card " + (selectedAgent === agent.id ? "agent-selected" : "")}>
+          {agents.filter(agent => agentAllowed(agent.id, access)).map((agent) => <Card key={agent.id} className={"agent-card " + (!suiteMode && selectedAgent === agent.id ? "agent-selected" : "")}>
             <div className="agent-card-top"><Avatar agent={agent.id} size="large"/><Pill tone={agent.implemented ? "green" : "gray"}>{agent.implemented ? "MVP disponible" : "À intégrer"}</Pill></div>
             <h3>{agent.name}</h3><p>{agent.description}</p>
             <div className="agent-stat"><span>Dernière exécution</span><b>{agent.id === "revenue" ? (revenue?.snapshot.asOf ?? "Non disponible") : (specialistReports[agent.id]?.snapshot.asOf ?? "Non disponible")}</b></div>
@@ -871,7 +880,7 @@ export default function App() {
             <div className="agent-buttons"><Action icon="message" onClick={() => navigate("agent", agent.id)}>Parler</Action><Action icon="chart" light onClick={() => { setSelectedAgent(agent.id); navigate("agent", agent.id) }}>Suivre</Action></div>
           </Card>)}
         </div>
-        <Card title="Vue rapide de l'agent sélectionné"><div className="selected-agent-top"><Avatar agent={selectedAgent} size="large"/><div><h3>{byAgent(selectedAgent).name}</h3><span>{byAgent(selectedAgent).subtitle}</span></div></div><div className="detail-highlight"><Icon name="document"/><div><b>Résumé</b><p>{byAgent(selectedAgent).description}</p></div></div><div className="detail-highlight"><Icon name="shield"/><div><b>État de l'intégration</b><p>{selectedAgent === "revenue" ? "Moteur Revenue Growth disponible en lecture seule." : "Moteur déterministe disponible en lecture seule ; connexion API locale requise."}</p></div></div><h4>Prochaine action suggérée</h4><button className="suggested-action" onClick={() => navigate("agent", selectedAgent)}>Ouvrir le dossier de {byAgent(selectedAgent).name} <Icon name="chevron" size={16} /></button>{!token && <><h4>Notifications</h4>{selectedNotifications.slice(0, 2).map((n) => <div key={n.id} className="small-notice">{n.title}</div>)}</>}</Card>
+        {!suiteMode && <Card title="Vue rapide de l'agent sélectionné"><div className="selected-agent-top"><Avatar agent={selectedAgent} size="large"/><div><h3>{byAgent(selectedAgent).name}</h3><span>{byAgent(selectedAgent).subtitle}</span></div></div><div className="detail-highlight"><Icon name="document"/><div><b>Résumé</b><p>{byAgent(selectedAgent).description}</p></div></div><div className="detail-highlight"><Icon name="shield"/><div><b>État de l'intégration</b><p>{selectedAgent === "revenue" ? "Moteur Revenue Growth disponible en lecture seule." : "Moteur déterministe disponible en lecture seule ; connexion API locale requise."}</p></div></div><h4>Prochaine action suggérée</h4><button className="suggested-action" onClick={() => navigate("agent", selectedAgent)}>Ouvrir le dossier de {byAgent(selectedAgent).name} <Icon name="chevron" size={16} /></button>{!token && <><h4>Notifications</h4>{selectedNotifications.slice(0, 2).map((n) => <div key={n.id} className="small-notice">{n.title}</div>)}</>}</Card>}
       </div>
       {token ? <Card title="Notifications du serveur" action={<span className="muted-text small">{live.unread} non lue(s)</span>}><LiveNotifications notifications={live.notifications}/></Card>
       : <Card title="Flux de recommandations" action={<span className="muted-text small">Suggestions illustratives</span>}>
@@ -895,7 +904,7 @@ export default function App() {
     return <>
       <div className="agent-page-head">
         <Avatar agent={selectedAgent} size="large"/>
-        <div><h1>{a.name} Agent</h1><p>{a.description}</p></div>
+        <div>{suiteMode ? <h2>{a.name}</h2> : <h1>{a.name} Agent</h1>}<p>{a.description}</p></div>
         <Pill tone="green">Moteur read-only</Pill>
         <Action light icon="layers" onClick={() => navigate("director")}>Voir AI Director</Action>
         <Action icon="plus" onClick={() => token ? navigate("missions") : (setNewAgent(selectedAgent),setMissionModal(true))}>Créer une mission</Action>
@@ -1207,9 +1216,14 @@ export default function App() {
     // Navigate using its existing validated data-nav buttons without exposing the token.
     iframeRef.current?.contentDocument?.querySelector<HTMLElement>('nav [data-nav="' + view + '"]')?.click()
   }
-  const suiteNav = (common: boolean) => navigation.filter(item => pageAllowed(item.page, access)).filter(item =>
-    common ? ["connections","reports","administration","audit","settings"].includes(item.page) : !["platforms","connections","reports","administration","audit","settings"].includes(item.page)
-  ).map(item => <button key={item.page} type="button" className={"nav-link " + ((common ? suiteTool : suiteModule === "agent") && (page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span></button>)
+  const suiteNav = () => navigation.filter(item => pageAllowed(item.page, access)).filter(item =>
+    ["connections","reports","administration","audit","settings"].includes(item.page) && !(suiteModule === "agent" && agentPlace(item.page, selectedAgent))
+  ).map(item => <button key={item.page} type="button" className={"nav-link " + (suiteTool && page === item.page ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={18}/><span>{item.label}</span></button>)
+  // Agentic module of the suite: four entries and their tabs, limited to what the profile may open.
+  const agentViews = (group: typeof AGENT_GROUPS[number]) => (group.views as readonly AgentView[]).filter(view => pageAllowed(view.page, access) && (!view.agent || agentAllowed(view.agent, access)))
+  const openAgentView = (view: AgentView) => navigate(view.page, view.agent)
+  const place = suiteMode && suiteModule === "agent" && !suiteTool ? agentPlace(page, selectedAgent) : null
+  const agentNav = AGENT_GROUPS.filter(group => agentViews(group).length > 0).map(group => <button key={group.id} type="button" className={"nav-link " + (place?.group.id === group.id ? "active" : "")} onClick={() => openAgentView(agentViews(group)[0])}><Icon name={group.icon} size={18}/><span>{group.label}</span></button>)
   const title = page === "reports" ? "Reporting Center" : page === "administration" ? "Administration & supervision" : page === "overview" ? "Centre de commandement — Agentic AI" : page === "missions" ? "Centre de missions" : page === "actions" ? "Centre d’actions" : page === "agents" ? "Mes agents" : page === "director" ? "AI Director — Orchestration centrale" : page === "decisions" ? "Décisions et approbations" : page === "notifications" ? "Notifications automatiques" : page === "connections" ? "Connexions BI / Data Science" : page === "platforms" ? "Plateformes — BI et Data Science" : page === "audit" ? "Historique & audit" : page === "settings" ? "Paramètres" : byAgent(selectedAgent).name + " Agent"
   const subtitle = page === "reports" ? "Rapports personnalisés, exports PDF et Excel, historique et planification." : page === "administration" ? "Supervision, utilisateurs, audit et configuration de votre organisation." : page === "overview" ? "Orchestration des agents IA, suivi des missions, décisions et impact business sur l'ERP."
     : page === "actions" ? "Risques métier, dossiers Data Science, validation et suivi opérationnel." : page === "missions" ? "Suivez les missions de l'ensemble des agents et contrôlez les étapes de validation."
@@ -1232,13 +1246,15 @@ export default function App() {
   const agencyChoices = token && principal ? agencyOptions(principal.agencies) : [...KNOWN_AGENCIES]
   const allAgenciesLabel = token && principal && scopeText !== "Toutes les agences" ? "Toutes mes agences" : "Toutes les agences"
   const checking = Boolean(token) && !platform && backendStatus === "loading"
+  // The suite states the source in the same strip as Data Science; the embedded BI keeps the figures it is reconciled with.
+  const suiteStrip = suiteMode && Boolean(token) && page !== "platforms"
   const resetReports = () => { setRevenue(null); setSpecialistReports({}); setDirectorReport(null); setSharedOverview(null) }
 
   return <div className={suiteMode ? "suite-shell" : "app-shell"}>
     {suiteMode && <SuiteHeader module={suiteModule} onModule={switchSuiteModule} connected={Boolean(token)} onConnect={connectSandbox} onDisconnect={disconnectSandbox} identity={demoIdentity} onIdentity={setDemoIdentity} busy={backendStatus==="loading"}/>}
     <aside className="sidebar">
       {suiteMode ? <SuiteSidebar module={suiteModule} biView={biView} dsView={dsView} onBi={view=>{setBiView(view);setLegacyBi(false);setSuiteTool(false)}} onDs={openDsView} onLegacy={openLegacyBi} legacy={legacyBi} tool={suiteTool}
-        tenant={{name:organizationName,detail:token?userName+(principal?" · "+roleLabel(principal.role):""):"Aucune donnée affichée avant connexion"}} agentNavigation={suiteNav(false)} commonNavigation={suiteNav(true)}/> : <>
+        tenant={{name:organizationName,detail:token?userName+(principal?" · "+roleLabel(principal.role):""):"Aucune donnée affichée avant connexion"}} agentNavigation={agentNav} commonNavigation={suiteNav()}/> : <>
       <div className="brand"><div className="brand-mark"><Icon name="layers" size={27}/></div><div><strong>AI-NÉGOCE</strong><span>Intelligence Suite</span></div></div><p className="brand-sub">ERP & Agentic AI Enterprise</p>
       <nav aria-label="Navigation principale">{navigation.filter(item => pageAllowed(item.page, access)).map((item) => <button key={item.page} type="button" aria-label={item.label} className={"nav-link " + ((page === item.page || item.page === "agents" && page === "agent") ? "active" : "")} onClick={() => navigate(item.page)}><Icon name={item.icon} size={19}/><span>{item.label}</span>{item.page === "decisions" && navPendingDecisions > 0 && <em>{navPendingDecisions}</em>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="sidebar-rule" /><b>Plateformes</b><div className="sidebar-system"><i className="system-dot amber"/>ERP LAI <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>BI 360 <span>à connecter</span></div><div className="sidebar-system"><i className="system-dot amber"/>Data Science <span>à connecter</span></div></div>
@@ -1260,10 +1276,15 @@ export default function App() {
             filters={sharedFilters} onConnect={connectSandbox} onOpenAgent={openAgentFromDataScience} onMission={createMissionFromDataScience}
             onWidenPeriod={()=>{setPeriod("Historique 2025–2026");resetReports()}}/>
          </> : <>
-        {page !== "agent" && <div className="page-heading"><div><div className="breadcrumb">{suiteMode && suiteTool ? "AI-NÉGOCE / OUTILS COMMUNS" : "AI-NÉGOCE / AGENTIC INTELLIGENCE"}</div><h1>{title}</h1><p>{subtitle}</p></div><div className="heading-actions"><Action light icon="refresh" onClick={() => { if (token) { setRefreshSeq((n) => n + 1); setToast("Actualisation de la session et des rapports en cours."); } else setToast("Connectez la session centrale pour actualiser."); }}>Rafraîchir</Action>{(page === "overview" || page === "missions" || page === "director") && <Action icon="play" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Lancer une mission</Action>}</div></div>}
-        <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. " + (live.llm?.configured ? "Chat LLM : fournisseur " + live.llm.provider + " configuré, non vérifié ici. " : "Le chat LLM exige une clé modèle réelle. ") + "Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>
+        {(place || page !== "agent") && <div className="page-heading"><div><div className="breadcrumb">{place ? <>Agentic AI / <b>{place.group.label}</b></> : suiteMode && suiteTool ? <>Outils communs / <b>{title}</b></> : suiteMode ? <>Data Analytics / <b>Analyses détaillées BI</b></> : "AI-NÉGOCE / AGENTIC INTELLIGENCE"}</div><h1>{place ? place.group.label : title}</h1><p>{place ? place.group.description : subtitle}</p></div><div className="heading-actions">{suiteMode && sharedOverview?.snapshot.isSynthetic && <span className="suite-demo-tag">Données fictives</span>}<Action light icon="refresh" onClick={() => { if (token) { setRefreshSeq((n) => n + 1); setToast("Actualisation de la session et des rapports en cours."); } else setToast("Connectez la session centrale pour actualiser."); }}>Rafraîchir</Action>{(page === "overview" || page === "missions" && !suiteStrip || page === "director") && <Action icon="play" onClick={() => token ? navigate("missions") : setMissionModal(true)}>Lancer une mission</Action>}</div></div>}
+        {place && agentViews(place.group).length > 1 && <TabList label={place.group.label} tabs={agentViews(place.group)} selected={place.view.id} onSelect={id => { const view = agentViews(place.group).find(item => item.id === id); if (view) openAgentView(view) }}/>}
+        {suiteStrip ? <div className="suite-strip" data-suite-strip={sharedOverview?.snapshotId ?? ""}>
+          {sharedOverview && <><span>{sharedOverview.snapshot.isSynthetic ? "Données synthétiques du serveur" : "Données du serveur, source à vérifier"} · {sharedOverview.snapshot.source} · arrêté {sharedOverview.snapshot.asOf}{sharedOverview.snapshot.storage === "postgres" ? " · révision " + sharedOverview.snapshot.revision : ""}</span>
+          <span>{sharedOverview.scope === "*" ? "Toutes les agences autorisées" : sharedOverview.scope.join(", ")} · {sharedFilters.from} → {sharedFilters.to} · référence {sharedOverview.snapshotId}</span></>}
+          <span>{live.llm ? live.llm.configured ? "Chat LLM : fournisseur " + live.llm.provider + " configuré, non vérifié ici. " : "Le chat LLM exige une clé modèle réelle. " : ""}Aucune écriture dans l’ERP.</span>
+        </div> : <div className="demo-banner"><Icon name="alert" size={17}/><span><strong>{token ? "Session sandbox connectée." : "Mode démonstration."}</strong> {token ? "Missions, approbations et notifications serveur actives. " + (live.llm?.configured ? "Chat LLM : fournisseur " + live.llm.provider + " configuré, non vérifié ici. " : "Le chat LLM exige une clé modèle réelle. ") + "Aucun write-back ERP." : "Les missions et décisions affichées sont illustratives tant que le backend n'est pas connecté."}</span><SmallLink onClick={() => navigate("connections")}>Connexions</SmallLink></div>}
         {token && contextFailure && <SessionIssue failure={contextFailure} {...issueActions}/>}
-        {sharedSnapshotPanel()}
+        {suiteStrip && sharedOverview ? null : sharedSnapshotPanel()}
         {token&&snapshotChange&&sharedOverview?.snapshot.storage==="postgres"&&
           <section className="demo-banner" role="status" data-analytics-change={snapshotChange.current}>
             <Icon name="refresh" size={18}/>
@@ -1286,6 +1307,7 @@ export default function App() {
           : page === "agents" ? agentsPage()
           : page === "agent" ? agentPage()
           : page === "director" ? directorPage()
+          : page === "lab" ? <DecisionScenarioLab token={token} agency={agency} asOf={sharedOverview?.snapshot.asOf??""} from={sharedFilters.from} to={sharedFilters.to}/>
           : page === "decisions" ? (token ? <AdvancedApprovals token={token} agency={agency} from={sharedFilters.from} to={sharedFilters.to} userId={platform?.principal.id}/> : decisionsPage())
           : page === "notifications" ? (token ? <AdvancedNotifications token={token} agency={agency} userId={platform?.principal.id}/> : <Card title="Notifications démo"><p>Connectez le backend pour les notifications persistantes.</p></Card>)
           : page === "platforms" ? platformsPage()

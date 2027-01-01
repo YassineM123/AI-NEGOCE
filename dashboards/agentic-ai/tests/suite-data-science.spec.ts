@@ -693,7 +693,8 @@ test("opening a common tool keeps the module of the header; only a module click 
   await workspace(page).getByRole("tab", { name: "Clients 360° & RFM", exact: true }).click()
   await workspace(page).getByRole("button", { name: "Examiner avec Revenue Growth", exact: true }).click()
   await pressed("Agentic AI")
-  await expect(page.getByRole("heading", { level: 1, name: "Revenue Growth Agent", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Assistant métier", exact: true })).toBeVisible()
+  await expect(page.locator("main").getByRole("tab", { name: "Revenue Growth", exact: true })).toHaveAttribute("aria-selected", "true")
   await expect(workspace(page)).toHaveCount(0)
 })
 
@@ -959,6 +960,39 @@ test("a commercial profile is offered only the pages and the agents of its role,
   for (const reserved of ["/workspace/approvals", "/workspace/signals", "/api/v1/administration", "/financial-strategy/", "/supply-chain/", "/business-strategy/", "/ai-director/"])
     expect(requested.filter((p) => p.includes(reserved)), reserved).toEqual([])
   expect(requested.some((p) => p.includes("/workspace/missions"))).toBe(true)
+})
+
+test("the Agentic module has the four V1 entries with their tabs, and every page uses the suite palette", async ({ page }) => {
+  await mockBackend(page)
+  await page.goto("/suite")
+  await connect(page)
+  await moduleButton(page, "Agentic AI").click()
+  const nav = page.getByRole("navigation", { name: "Navigation principale" })
+  const places: [string, string[]][] = [
+    ["Centre de pilotage", ["Vue d’ensemble", "Mes agents", "Plateformes & connexions"]],
+    ["Assistant métier", ["AI Director", "Revenue Growth", "Financial Strategy", "Supply Chain", "Business Strategy", "Laboratoire de décision"]],
+    ["Actions & validations", ["Centre de missions", "Approbations", "Notifications", "Centre d’actions"]],
+    ["Historique & audit", []],
+  ]
+  const main = page.locator("main")
+  for (const [group, tabs] of places) {
+    await nav.getByRole("button", { name: group, exact: true }).click()
+    await expect(page.getByRole("heading", { level: 1, name: group, exact: true })).toBeVisible()
+    const list = main.getByRole("tablist", { name: group, exact: true }).getByRole("tab")
+    await expect(list).toHaveText(tabs)
+    for (const tab of tabs) {
+      await list.filter({ hasText: tab }).click()
+      await expect(list.filter({ hasText: tab })).toHaveAttribute("aria-selected", "true")
+      await expect(nav.getByRole("button", { name: group, exact: true })).toHaveClass(/active/)
+      await expect(main.locator("[data-suite-strip]")).toContainText("Aucune écriture dans l’ERP")
+      // The blue of the legacy portal never shows on a primary button of the suite.
+      for (const color of await main.locator(".action-primary,.aw-primary,.p2-primary").evaluateAll(nodes => nodes.filter(node => !node.matches(":hover")).map(node => getComputedStyle(node).backgroundColor)))
+        expect(color, group + " / " + tab).toBe("rgb(44, 101, 144)")
+    }
+  }
+  // These pages are tabs here: the common tools do not repeat them.
+  await expect(nav.getByRole("button", { name: "Connexions BI / Data Science", exact: true })).toHaveCount(0)
+  await expect(nav.getByRole("button", { name: "Historique & audit", exact: true })).toHaveCount(1)
 })
 
 test("tabs are reached with the arrow keys, and a dialog closes on Escape and gives the focus back", async ({ page }) => {

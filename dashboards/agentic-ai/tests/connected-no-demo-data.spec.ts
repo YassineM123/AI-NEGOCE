@@ -36,8 +36,16 @@ async function mockBackend(page: Page, server: Server) {
   })
 }
 
+/** The Agentic module has four menu entries; the pages are their tabs. */
+const PLACES: Record<string, [group: string, tab?: string]> = {
+  "AI Director": ["Assistant métier", "AI Director"],
+  "Mes agents": ["Centre de pilotage", "Mes agents"],
+  "Historique & audit": ["Historique & audit"],
+}
 async function open(page: Page, name: string) {
-  await page.locator("aside").getByRole("button", { name, exact: true }).click()
+  const [group, tab] = PLACES[name]
+  await page.locator("aside").getByRole("button", { name: group, exact: true }).click()
+  if (tab) await page.locator("main").getByRole("tab", { name: tab, exact: true }).click()
 }
 async function connectToAgentic(page: Page) {
   await page.goto("/suite?connect=sandbox")
