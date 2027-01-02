@@ -28,11 +28,18 @@ export type RevenueAgentInput = {
    * defaults to 0 because no amount has been agreed with the business.
    */
   minChangeTnd?: number
+  /**
+   * Optional filter applied to the ranked opportunities before `limit`, so that a
+   * caller can list one state or one named customer that is not on the first page.
+   * `analysis` keeps describing the whole scope; only `opportunities` and
+   * `analysis.returned` follow the filter.
+   */
+  select?: (opportunity: { customerId: string; customerName: string; agency: string; state: CustomerState }) => boolean
 }
 
 export const DEFAULT_MIN_CHANGE_PERCENT = 10
 
-type CustomerState = "growing" | "declining" | "dormant" | "new"
+export type CustomerState = "growing" | "declining" | "dormant" | "new"
 type CustomerAccumulator = {
   id: string
   name: string
@@ -189,6 +196,7 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
     b.priorityScore - a.priorityScore ||
     b.metrics.currentRevenueTnd - a.metrics.currentRevenueTnd ||
     a.customerId.localeCompare(b.customerId))
+  const selected = input.select ? ordered.filter(input.select) : ordered
   return {
     agent: "revenue_growth",
     status: scopedPostedLines ? "ok" : "no_data",
@@ -216,9 +224,9 @@ export function analyzeRevenueGrowth(input: RevenueAgentInput) {
         dormant: ordered.filter((o) => o.state === "dormant").length,
         new: ordered.filter((o) => o.state === "new").length,
       },
-      returned: Math.min(ordered.length, limit),
+      returned: Math.min(selected.length, limit),
     },
-    opportunities: ordered.slice(0, limit),
+    opportunities: selected.slice(0, limit),
     decisionSupport:{portfolio:analyzeCustomerConcentration(input.dataset,input.scope,input.period),
       accountPlans:commercialAccountPlans(input.dataset,input.scope,input.period,limit)},
     warnings: [

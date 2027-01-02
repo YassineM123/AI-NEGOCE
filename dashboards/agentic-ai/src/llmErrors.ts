@@ -71,6 +71,58 @@ export function budgetLine(budget: LlmBudget): string {
   return budget.callsToday + " / " + budget.dailyLimit + " appels LLM aujourd'hui" + (budget.failedCallsToday === null ? "" : " · " + budget.failedCallsToday + " échec(s) non décompté(s)")
 }
 
+// When the model cannot answer, the server still answers the turn from its engines (HTTP 200,
+// `mode: "deterministic_fallback"`) and states why in `llm`. The refusal of a request by the
+// model is not in this list: it stays an error.
+export type ChatFallbackCause = Exclude<LlmCause, "refusal"> | "unconfigured" | "quota_exceeded"
+export type ChatFallback = {
+  /** null when the server names a cause this client does not know. */
+  cause: ChatFallbackCause | null
+  /** True when the server says a new attempt on the model can succeed as is. */
+  retryable: boolean
+  /** False when asking the model again cannot help: no provider configured, or the daily ceiling is reached. */
+  canAskModel: boolean
+}
+
+const FALLBACK_CAUSES: Readonly<Record<ChatFallbackCause, string>> = {
+  unconfigured: "aucun fournisseur LLM n'est configuré sur le serveur. Un administrateur doit en configurer un pour obtenir des réponses rédigées",
+  quota_exceeded: "le plafond quotidien d'appels au modèle est atteint. Il repart de zéro demain",
+  insufficient_credit: "le fournisseur LLM n'a plus de crédit. Un administrateur doit réapprovisionner le compte",
+  authentication: "le fournisseur LLM refuse la clé configurée sur le serveur. Un administrateur doit la vérifier",
+  timeout: "le fournisseur LLM n'a pas répondu dans le délai imparti",
+  rate_limited: "le fournisseur LLM limite temporairement le nombre d'appels",
+  unreachable: "le fournisseur LLM est injoignable",
+  provider_error: "le fournisseur LLM a renvoyé une erreur",
+  empty_response: "le fournisseur LLM a renvoyé une réponse vide",
+  other: "l'appel au fournisseur LLM a échoué",
+}
+
+/** Reads the answer of a chat turn; null unless the server says the turn was answered without the model. */
+export function readChatFallback(body: unknown): ChatFallback | null {
+  const response = object(body)
+  if (response?.mode !== "deterministic_fallback") return null
+  const llm = object(response.llm)
+  const cause = typeof llm?.cause === "string" && llm.cause in FALLBACK_CAUSES ? (llm.cause as ChatFallbackCause) : null
+  return { cause, retryable: llm?.retryable === true, canAskModel: cause !== "unconfigured" && cause !== "quota_exceeded" }
+}
+
+/** One sentence: what the answer is, why the model did not write it, and that nothing was charged. */
+export function chatFallbackNotice(fallback: ChatFallback): string {
+  return "Réponse factuelle calculée sans IA générative : " + (fallback.cause ? FALLBACK_CAUSES[fallback.cause] : "le modèle conversationnel n'a pas répondu") +
+    ". Aucun appel n'a été décompté."
+}
+
+/**
+ * Label of the engine that wrote a stored answer. The two internal engines are not models and
+ * are named as such; any other identifier is the model reported by the provider.
+ */
+export function chatModelLabel(model: string | null | undefined): string | null {
+  if (!model) return null
+  if (model === "rules-engine-v1") return "Réponse calculée · sans IA générative"
+  if (model === "facts-fallback-v1") return "Réponse factuelle · sans IA générative"
+  return model
+}
+
 /** The error thrown by the calls of the Agentic workspace: the message is ready to display. */
 export class WorkspaceError extends Error {
   failure: WorkspaceFailure

@@ -71,7 +71,7 @@ export function routeAnalyticalQuestion(input:{
     if(/\b(top clients|plus gros clients|principaux clients)\b/.test(q)){
       const x=analyzeCustomerConcentration(dataset,scope,{from:input.from,to:input.to})
       return answer("customer_top3",x.top5.slice(0,3).length?
-        x.top5.slice(0,3).map((c,i)=>String(i+1)+". "+c.customerId+" ("+c.agency+") : "+money(c.revenueTnd)).join("\n"):
+        x.top5.slice(0,3).map((c,i)=>String(i+1)+". "+c.customerName+" ("+c.agency+") : "+money(c.revenueTnd)).join("\n"):
         "Aucun client exploitable dans les ventes du périmètre.")
     }
   }

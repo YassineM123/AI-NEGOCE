@@ -50,7 +50,7 @@ Ouvrir `http://127.0.0.1:8444/suite?connect=sandbox`. Sous Windows, `START-AI-NE
 
 Compléments : [intégration des plateformes](docs/PLATFORM_INTEGRATION.md), [PostgreSQL commun](docs/UNIFIED_POSTGRES_DEMO.md), [workflows Agentic](docs/agentic/ADVANCED_WORKFLOWS.md), [suite v1](docs/intelligence-suite-v1.md), [variables d'environnement](docs/CONFIGURATION.md), [autorisations et rôles PostgreSQL](docs/SECURITY_MODEL.md), [sauvegarde et restauration](docs/BACKUP_RESTORE.md), [décisions en attente du propriétaire](docs/audit/DECISIONS_EN_ATTENTE.md).
 
-Le chat des agents demande un fournisseur de modèle de langage configuré côté serveur (`LLM_PROVIDER`, clé Gemini ou Anthropic). Sans fournisseur, le service répond 503 et n'invente pas de réponse. Les missions et approbations ne sont durables qu'avec PostgreSQL (`DATABASE_URL`) ; les rappels d'échéance demandent `npm run agentic:worker`.
+Le chat des agents demande un fournisseur de modèle de langage configuré côté serveur (`LLM_PROVIDER`, clé Gemini ou Anthropic). Sans fournisseur, ou si le fournisseur ne répond pas (crédit, délai, quota), l'agent ne simule pas de conversation : il restitue les constats calculés par ses moteurs, dans une réponse étiquetée « factuelle, sans IA générative ». Les missions et approbations ne sont durables qu'avec PostgreSQL (`DATABASE_URL`) ; les rappels d'échéance demandent `npm run agentic:worker`.
 
 ## Vérifications
 

@@ -99,10 +99,20 @@ describe("Advanced Agentic workspace — authenticated and scoped",()=>{
     const {app}=makeApp()
     const r=await request(app).post(base+"/chat/financial_strategy").set(bearer("dev-admin"))
       .send({agency:"Sfax",turnId:crypto.randomUUID(),message:"Explique les créances échues."})
-    expect(r.status).toBe(503)
-    expect(r.body.error.code).toBe("AGENT_LLM_UNCONFIGURED")
+    // The agent answers from its engines and says so: never a model name, never a model call.
+    expect(r.status).toBe(200)
+    expect(r.body.mode).toBe("deterministic_fallback")
+    expect(r.body.modelCalls).toBe(0)
+    expect(r.body.llm).toEqual({answered:false,cause:"unconfigured",retryable:false,quotaCharged:false})
+    expect(r.body.message.model).toBe("facts-fallback-v1")
+    expect(r.body.message.content).toMatch(/^Réponse factuelle calculée sans IA générative : aucun modèle conversationnel n'est configuré/)
+    const status=await request(app).get(base+"/status").set(bearer("dev-admin"))
+    expect(status.body.llmConfigured).toBe(false)
+    expect(status.body.llmProvider).toBe("unconfigured")
+    const usage=await request(app).get(base+"/usage").set(bearer("dev-admin"))
+    expect([usage.body.callsToday,usage.body.successfulReplies,usage.body.deterministicReplies]).toEqual([0,0,1])
     const history=await request(app).get(base+"/chat/financial_strategy?agency=Sfax").set(bearer("dev-admin"))
-    expect(history.body.messages).toEqual([])
+    expect(history.body.messages).toHaveLength(2)
   })
   it("persists real-provider-style grounded conversation and resists duplicate turn IDs",async()=>{
     let calls=0

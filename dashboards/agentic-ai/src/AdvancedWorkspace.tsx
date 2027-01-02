@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 import AgenticV2Panel from "./AgenticV2Panel"
-import { WorkspaceError, budgetLine, readWorkspaceFailure, type LlmBudget, type WorkspaceFailure } from "./llmErrors"
+import { WorkspaceError, budgetLine, chatFallbackNotice, chatModelLabel, readChatFallback, readWorkspaceFailure, type ChatFallback, type LlmBudget, type WorkspaceFailure } from "./llmErrors"
 import { formatDate, formatTnd } from "./suite/format"
 import { KNOWN_AGENCIES, amountBasisLabel, modelStatusLabel, workflowStatusLabel } from "./suite/labels"
 
@@ -344,6 +344,8 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
   const [error,setError]=useState("")
   // The failed turn, kept so that "Réessayer" resends the same message under the same turn identifier.
   const [failed,setFailed]=useState<{failure:WorkspaceFailure;text:string;turnId:string}|null>(null)
+  // The last turn answered from the engines because the model could not answer: why, and its question.
+  const [fallback,setFallback]=useState<{info:ChatFallback;text:string}|null>(null)
   const fetchHistory=useCallback(async()=>{
     try{
       const q=new URLSearchParams({agency,from,to})
@@ -352,7 +354,7 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
     }catch(e){setError(e instanceof Error?e.message:"Historique indisponible")}
   },[token,agency,agent,from,to])
   useEffect(()=>{void fetchHistory()},[fetchHistory])
-  useEffect(()=>{setBrief(null);setBudget(null);setMessages([]);setFailed(null)},[agent,agency,from,to,token])
+  useEffect(()=>{setBrief(null);setBudget(null);setMessages([]);setFailed(null);setFallback(null)},[agent,agency,from,to,token])
   const getBrief=async()=>{
     setBusy(true);setError("")
     try{
@@ -361,14 +363,17 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
     }catch(e){setError(e instanceof Error?e.message:"Résumé non disponible")}
     finally{setBusy(false)}
   }
-  const post=async(text:string,turnId:string)=>{
+  // `retryModel` asks the server for a new attempt on the model even while it avoids a provider known to fail.
+  const post=async(text:string,turnId:string,retryModel=false)=>{
     if(!text||busy)return
-    setBusy(true);setError("");setFailed(null)
+    setBusy(true);setError("");setFailed(null);setFallback(null)
     try{
-      const result=await api<{message:ChatMessage;budget?:{callsToday:number;dailyLimit:number;failedCallsToday?:number}}>(token,"/chat/"+agent,{
-        method:"POST",body:{agency,from,to,turnId,message:text},
+      const result=await api<{message:ChatMessage;mode?:string;llm?:unknown;budget?:{callsToday:number;dailyLimit:number;failedCallsToday?:number}}>(token,"/chat/"+agent,{
+        method:"POST",body:{agency,from,to,turnId,message:text,...(retryModel?{retryModel:true}:{})},
       })
       setDraft("");if(result.budget)setBudget({callsToday:result.budget.callsToday,dailyLimit:result.budget.dailyLimit,failedCallsToday:result.budget.failedCallsToday??null})
+      const info=readChatFallback(result)
+      if(info)setFallback({info,text})
       await fetchHistory()
       if(!result.message)throw new Error("Réponse vide")
     }catch(err){
@@ -421,14 +426,18 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
       {brief.remainingFindings>0&&<p className="aw-sub">+ {brief.remainingFindings} autres constats consultables dans les rapports métier.</p>}
     </section>}
     <div className="aw-chat-history" aria-live="polite">
-      {messages.length===0?<Empty>Aucun échange pour cette agence et cette période. Le résumé gratuit fonctionne sans LLM.</Empty>:
+      {messages.length===0?<Empty>Aucun échange pour cette agence et cette période. Sans modèle disponible, l'agent répond par les constats calculés.</Empty>:
         messages.map(m=><article className={"aw-chat-bubble "+m.role} key={m.id}>
           <strong>{m.role==="assistant"?label(agent):"Vous"}</strong>
           <p>{m.content}</p>
           {m.sources.length>0&&<small>Sources : {m.sources.slice(0,7).join(", ")}</small>}
-          <small>{when(m.createdAt)}{m.model?" · "+m.model:""}{m.usage?.totalTokens!=null?" · "+m.usage.totalTokens+" tokens mesurés":m.usage?" · consommation fournisseur non reportée":""}</small>
+          <small>{when(m.createdAt)}{m.model?" · "+chatModelLabel(m.model):""}{m.usage?.totalTokens!=null?" · "+m.usage.totalTokens+" tokens mesurés":m.usage?" · consommation fournisseur non reportée":""}</small>
         </article>)}
     </div>
+    {fallback&&<div className="aw-notice aw-chat-fallback" role="status" data-llm-fallback={fallback.info.cause??"other"}>
+      <span>{chatFallbackNotice(fallback.info)}</span>
+      {fallback.info.canAskModel&&<button type="button" className="aw-secondary" disabled={busy} onClick={()=>{void post(fallback.text,crypto.randomUUID(),true)}}>Redemander au modèle</button>}
+    </div>}
     {error&&<div className="aw-notice aw-chat-error" role="alert" data-llm-cause={failed?.failure.cause??failed?.failure.code??"other"}>
       <span>{error}</span>
       {failed?.failure.retryable&&<button type="button" className="aw-secondary" disabled={busy} onClick={()=>{void post(failed.text,failed.turnId)}}>Réessayer</button>}
@@ -440,7 +449,7 @@ export function AdvancedAgentChat({token,agency,agent,from,to}:{token:string;age
         placeholder="Posez une question basée sur les données et recommandations..."/>
       <button className="aw-primary" disabled={busy||draft.trim().length<2} type="submit">{busy?"Analyse...":"Envoyer"}</button>
     </form>
-    <p className="aw-sub">{budget?<span data-llm-budget>{budgetLine(budget)} · </span>:null}Le résumé est gratuit. Les conversations ont un contexte et une sortie plafonnés. Aucun email, achat, paiement ou autre action ERP n'est déclenché.</p>
+    <p className="aw-sub">{budget?<span data-llm-budget>{budgetLine(budget)} · </span>:null}Le résumé est gratuit. Si le modèle ne peut pas répondre, l'agent restitue les constats calculés, sans appel décompté. Les conversations ont un contexte et une sortie plafonnés. Aucun email, achat, paiement ou autre action ERP n'est déclenché.</p>
   </section>
 }
 

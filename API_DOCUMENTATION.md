@@ -40,11 +40,13 @@ Chaque ligne a été relue dans le code cité le 30 décembre 2026 ; les tests d
 | Écritures du bac à sable ERP | Répétables | En-tête facultatif **`Idempotency-Key`** (8 à 128 caractères parmi lettres, chiffres, `_ . : -`). Même clé, même utilisateur, même opération : 200 avec le premier résultat et l'en-tête `Idempotency-Replayed: true`, sans nouvelle écriture. Même clé, autre contenu : 422 `IDEMPOTENCY_KEY_REUSED`. Clé mal formée : 400 `INVALID_IDEMPOTENCY_KEY` | `erpWrite`, `server/app.ts` ; `server/erp-writes.ts` |
 | Bac à sable ERP en production | Servi si le fichier existait | 403 `ERP_SANDBOX_DISABLED`, quelle que soit l'organisation | `erpGuard` |
 | Limite de débit | Par adresse | Par identité authentifiée (par adresse avant authentification). Réponse **429** `{ "error": { "code": "RATE_LIMITED", "message": "Trop de requêtes : réessayez dans une minute" } }`, avec les en-têtes normalisés `RateLimit-*`. Budgets distincts : dépôt et relance de document, questions Copilot | `server/app.ts` ; clés `RATE_LIMIT_*` dans [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) |
-| Quota du chat Agentic dépassé | — | 429 `MODEL_BUDGET_EXCEEDED` (distinct de `RATE_LIMITED`) | `server/agents/workspace-api.ts` |
+| Quota du chat Agentic dépassé | — | Depuis le 01/01/2027 : 200 avec une réponse factuelle (`mode: "deterministic_fallback"`, `llm.cause: "quota_exceeded"`). 429 `MODEL_BUDGET_EXCEEDED` (distinct de `RATE_LIMITED`) seulement si les moteurs ne peuvent pas être lus | `server/agents/workspace-api.ts` |
 
 ### Échecs du modèle de langage (`POST /api/v1/agentic/workspace/chat/:agent`)
 
-Un échec du fournisseur renvoie `{ "error": { "code": "AGENT_LLM_UNAVAILABLE", "cause", "message", "retryable", "quotaCharged": false, "budget": { "callsToday", "dailyLimit", "failedCallsToday" } } }`. Le message ne recopie jamais le texte du fournisseur. **L'unité de quota réservée est rendue** : seul un appel auquel le fournisseur a répondu reste décompté.
+**Depuis le 01/01/2027, un échec du fournisseur autre qu'un refus ne laisse plus la question sans réponse** : la route répond 200 avec `{ "message", "mode": "deterministic_fallback", "modelCalls": 0, "erpWrites": 0, "llm": { "answered": false, "cause", "retryable", "quotaCharged": false, "message" }, "budget" }`. Le message, enregistré sous le modèle `facts-fallback-v1`, est composé par les moteurs déterministes (`server/agents/factual-answer.ts`) et commence par « Réponse factuelle calculée sans IA générative ». `llm.cause` reprend la cause du tableau ci-dessous, ou `unconfigured` (aucun fournisseur réel) ou `quota_exceeded` (plafond quotidien atteint). Champ facultatif de la requête : `retryModel: true` force une tentative sur le modèle pendant la pause décrite dans [`docs/agentic/ADVANCED_WORKFLOWS.md`](docs/agentic/ADVANCED_WORKFLOWS.md). `GET /api/v1/agentic/workspace/status` expose `llmUnavailable` (`null` ou `{ cause, until }`) et `chatWithoutModel: "factual_answer_zero_token"`.
+
+La réponse d'erreur ci-dessous reste celle d'un refus du modèle (`refusal`) et celle de toute cause lorsque les moteurs ne peuvent pas être lus. Un échec du fournisseur renvoie alors `{ "error": { "code": "AGENT_LLM_UNAVAILABLE", "cause", "message", "retryable", "quotaCharged": false, "budget": { "callsToday", "dailyLimit", "failedCallsToday" } } }`. Le message ne recopie jamais le texte du fournisseur. **L'unité de quota réservée est rendue** : seul un appel auquel le fournisseur a répondu reste décompté.
 
 | `cause` | Statut HTTP | `retryable` |
 |---|---|---|
@@ -58,5 +60,5 @@ Un échec du fournisseur renvoie `{ "error": { "code": "AGENT_LLM_UNAVAILABLE", 
 | `empty_response` | 502 | oui |
 | `other` | 502 | non |
 
-Source : `server/llm/errors.ts`. Autres réponses de la même route : 503 `AGENT_LLM_UNCONFIGURED` sans fournisseur réel (le fournisseur `mock` n'est pas accepté) ; 500 `AGENT_CHAT_NOT_SAVED` lorsque le fournisseur a répondu mais que la réponse n'a pas pu être enregistrée — dans ce cas l'appel **reste décompté**.
+Source : `server/llm/errors.ts`. Autres réponses de la même route : 503 `AGENT_LLM_UNCONFIGURED` sans fournisseur réel (le fournisseur `mock` n'est pas accepté) et uniquement si les moteurs ne peuvent pas être lus — sinon la réponse factuelle ci-dessus ; 500 `AGENT_CHAT_NOT_SAVED` lorsque le fournisseur a répondu mais que la réponse n'a pas pu être enregistrée — dans ce cas l'appel **reste décompté**.
 

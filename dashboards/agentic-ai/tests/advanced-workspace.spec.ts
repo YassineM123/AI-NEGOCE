@@ -231,6 +231,86 @@ test("an approval whose mission cannot be read says so and still shows its refer
   await expect(page.locator("[data-approval-period]")).toHaveText("Période du dossier : toutes dates · autre que la période affichée")
 })
 
+test("a turn the model could not answer shows the factual answer, says why, and asks the model again only on request",async({page})=>{
+  const posts:Array<{turnId:string;message:string;retryModel?:boolean}>=[]
+  const saved:Array<Record<string,unknown>>=[]
+  const factual="Réponse factuelle calculée sans IA générative : le crédit du compte fournisseur du modèle est insuffisant.\nEncours client documenté : 31 785,714 TND.\n1. Créance échue : Client Démo 03 SARL (Sfax)"
+  let next:{mode:string;cause?:string;retryable?:boolean}={mode:"deterministic_fallback",cause:"insufficient_credit",retryable:false}
+  await page.route(root+"/chat/financial_strategy?*",route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({messages:saved})}))
+  await page.route(root+"/chat/financial_strategy",async route=>{
+    const sent=route.request().postDataJSON() as {turnId:string;message:string;retryModel?:boolean}
+    posts.push(sent)
+    const n=saved.length
+    saved.push({id:"qa-u"+n,role:"user",content:sent.message,createdAt:"2026-11-21T12:00:00.000Z",sources:[],model:null})
+    if(next.mode==="deterministic_fallback"){
+      saved.push({id:"qa-a"+n,role:"assistant",content:factual,sources:["FV-2501-0391"],model:"facts-fallback-v1",createdAt:"2026-11-21T12:00:01.000Z",
+        usage:{promptTokens:0,completionTokens:0,totalTokens:0}})
+      return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({message:saved[saved.length-1],mode:"deterministic_fallback",modelCalls:0,erpWrites:0,
+        llm:{answered:false,cause:next.cause,retryable:next.retryable,quotaCharged:false},
+        ...(next.cause==="insufficient_credit"&&!sent.retryModel?{budget:{callsToday:0,dailyLimit:40,failedCallsToday:1}}:{})})})
+    }
+    saved.push({id:"qa-a"+n,role:"assistant",content:"Réponse rédigée par le modèle sur les créances de Sfax.",sources:["INV-101"],model:"test-provider",createdAt:"2026-11-21T12:00:02.000Z"})
+    return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({message:saved[saved.length-1],mode:"llm_grounded",erpWrites:0,budget:{callsToday:1,dailyLimit:40,failedCallsToday:1}})})
+  })
+  await connect(page)
+  await page.getByRole("button",{name:"Mes agents"}).click()
+  await page.getByRole("button",{name:"Parler"}).nth(1).click()
+  await expect(page.getByRole("heading",{name:"Conversation — Financial Strategy"})).toBeVisible()
+  const notice=page.locator(".aw-chat-fallback")
+  const again=notice.getByRole("button",{name:"Redemander au modèle",exact:true})
+  const input=page.getByRole("textbox",{name:"Message à Financial Strategy"})
+  const send=page.getByRole("button",{name:"Envoyer"}).first()
+
+  // No credit at the provider: the agent answers anyway, and the answer is not presented as an error.
+  await input.fill("Quels clients ont le plus de retard ?")
+  await send.click()
+  await expect(notice).toHaveAttribute("data-llm-fallback","insufficient_credit")
+  await expect(notice).toHaveAttribute("role","status")
+  await expect(notice.locator("span")).toHaveText("Réponse factuelle calculée sans IA générative : le fournisseur LLM n'a plus de crédit. Un administrateur doit réapprovisionner le compte. Aucun appel n'a été décompté.")
+  await expect(page.locator(".aw-chat-error")).toHaveCount(0)
+  const bubbles=page.locator(".aw-chat-bubble")
+  await expect(bubbles).toHaveCount(2)
+  await expect(bubbles.nth(1)).toContainText("Encours client documenté : 31 785,714 TND.")
+  // The engine is named as such, never as a model; the line breaks of the answer are kept.
+  await expect(bubbles.nth(1)).toContainText("Réponse factuelle · sans IA générative")
+  await expect(bubbles.nth(1)).not.toContainText("facts-fallback-v1")
+  await expect(bubbles.nth(1).locator("p")).toHaveCSS("white-space","pre-wrap")
+  await expect(input).toHaveValue("")
+  await expect(page.locator("[data-llm-budget]")).toContainText("0 / 40 appels LLM aujourd'hui · 1 échec(s) non décompté(s)")
+  expect(posts[0].retryModel).toBeUndefined()
+
+  // Asking the model again is an explicit act: same question, new turn, `retryModel` set.
+  await expect(again).toBeVisible()
+  await again.click()
+  await expect(bubbles).toHaveCount(4)
+  expect(posts).toHaveLength(2)
+  expect(posts[1]).toMatchObject({message:"Quels clients ont le plus de retard ?",retryModel:true})
+  expect(posts[1].turnId).not.toBe(posts[0].turnId)
+  await expect(notice).toHaveAttribute("data-llm-fallback","insufficient_credit")
+
+  // The model answers again: the notice goes away and the answer carries the provider's model.
+  next={mode:"llm_grounded"}
+  await again.click()
+  await expect(page.getByText("Réponse rédigée par le modèle sur les créances de Sfax.")).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  await expect(bubbles.nth(5)).toContainText("test-provider")
+  expect(posts[2].retryModel).toBe(true)
+
+  // Without any provider, or past the daily ceiling, there is nothing to ask again.
+  for(const [cause,sentence] of [
+    ["unconfigured","Réponse factuelle calculée sans IA générative : aucun fournisseur LLM n'est configuré sur le serveur. Un administrateur doit en configurer un pour obtenir des réponses rédigées. Aucun appel n'a été décompté."],
+    ["quota_exceeded","Réponse factuelle calculée sans IA générative : le plafond quotidien d'appels au modèle est atteint. Il repart de zéro demain. Aucun appel n'a été décompté."],
+  ] as const){
+    next={mode:"deterministic_fallback",cause,retryable:false}
+    await input.fill("Autre question sur "+cause)
+    await send.click()
+    await expect(notice).toHaveAttribute("data-llm-fallback",cause)
+    await expect(notice.locator("span")).toHaveText(sentence)
+    await expect(again).toHaveCount(0)
+  }
+  expect(posts.slice(3).every(p=>p.retryModel===undefined)).toBe(true)
+})
+
 test("a failed conversation names its cause, says what happened to the quota, and offers a retry only when the server allows it",async({page})=>{
   const posts:Array<{turnId:string;message:string}>=[]
   type Reply={status:number;body:unknown}

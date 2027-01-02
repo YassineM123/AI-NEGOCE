@@ -2,7 +2,7 @@
 
 > **Fichier généré, ne pas le modifier à la main.** Commande : `node scripts/gen-api-routes.mjs`.
 >
-> **Extrait du code le 2026-12-30** par lecture de l'arbre de travail de la branche `fix/audit-2026-12-30`, à partir de trois fichiers : `server/app.ts`, `server/agents/workspace-api.ts` et `server/reporting/api.ts` (les deux derniers sont montés par `registerAgenticWorkspaceRoutes` et `registerReportingRoutes` dans `server/app.ts`). Aucun autre fichier de `server/` n'enregistre de route.
+> **Extrait du code le 2027-01-01** par lecture de l'arbre de travail de la branche `fix/audit-2026-12-30`, à partir de trois fichiers : `server/app.ts`, `server/agents/workspace-api.ts` et `server/reporting/api.ts` (les deux derniers sont montés par `registerAgenticWorkspaceRoutes` et `registerReportingRoutes` dans `server/app.ts`). Aucun autre fichier de `server/` n'enregistre de route.
 >
 > **Les colonnes d'autorisation doivent être régénérées après toute modification de ces fichiers.** L'extraction lit l'arbre de travail, modifications non validées comprises ; les numéros de ligne sont ceux du jour de l'extraction. Ce document recopie les gardes telles qu'elles sont écrites à l'enregistrement de la route ; il ne prouve pas leur comportement et ne remplace pas les tests d'autorisation.
 >
@@ -113,30 +113,30 @@ La colonne « Contrôles dans le gestionnaire » liste les appels `scopedAgencie
 
 | Méthode | Chemin | Gardes à l'enregistrement | Contrôles dans le gestionnaire | Source |
 |---|---|---|---|---|
-| GET | `/api/v1/agentic/workspace/usage` | `allAgents` | — | `server/agents/workspace-api.ts:177` |
-| GET | `/api/v1/agentic/workspace/status` | `allAgents` | — | `server/agents/workspace-api.ts:185` |
-| GET | `/api/v1/agentic/workspace/missions` | `allAgents` | — | `server/agents/workspace-api.ts:200` |
-| POST | `/api/v1/agentic/workspace/missions` | `allAgents` | — | `server/agents/workspace-api.ts:204` |
-| POST | `/api/v1/agentic/workspace/missions/from-data-science` | `allAgents`, `requirePermission("analytics.ds.read")`, `requirePermission("agentic.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:224` |
-| POST | `/api/v1/agentic/workspace/missions/:id/cancel` | `allAgents` | — | `server/agents/workspace-api.ts:256` |
-| GET | `/api/v1/agentic/workspace/missions/:id/plan` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:272` |
-| POST | `/api/v1/agentic/workspace/missions/:id/run` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:286` |
-| GET | `/api/v1/agentic/workspace/approvals` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:380` |
-| POST | `/api/v1/agentic/workspace/approvals/:id/review` | `requireRoles("admin","manager")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:384` |
-| GET | `/api/v1/agentic/workspace/predictions` | `allAgents`, `requirePermission("analytics.ds.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:424` |
-| GET | `/api/v1/agentic/workspace/signals/policy` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:438` |
-| PUT | `/api/v1/agentic/workspace/signals/policy` | `requireRoles("admin")` | — | `server/agents/workspace-api.ts:442` |
-| GET | `/api/v1/agentic/workspace/signals` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:457` |
-| POST | `/api/v1/agentic/workspace/signals/scan` | `requireRoles("admin")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:463` |
-| POST | `/api/v1/agentic/workspace/signals/:id/mission` | `requireRoles("admin","manager")`, `requirePermission("agentic.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:470` |
-| POST | `/api/v1/agentic/workspace/signals/:id/acknowledge` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:480` |
-| GET | `/api/v1/agentic/workspace/actions` | `allAgents` | — | `server/agents/workspace-api.ts:489` |
-| GET | `/api/v1/agentic/workspace/actions/:id/export` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:493` |
-| GET | `/api/v1/agentic/workspace/notifications` | `allAgents` | — | `server/agents/workspace-api.ts:518` |
-| POST | `/api/v1/agentic/workspace/notifications/:id/read` | `allAgents` | — | `server/agents/workspace-api.ts:523` |
-| GET | `/api/v1/agentic/workspace/brief/:agent` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:533` |
-| GET | `/api/v1/agentic/workspace/chat/:agent` | `allAgents` | — | `server/agents/workspace-api.ts:549` |
-| POST | `/api/v1/agentic/workspace/chat/:agent` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:561` |
+| GET | `/api/v1/agentic/workspace/usage` | `allAgents` | — | `server/agents/workspace-api.ts:186` |
+| GET | `/api/v1/agentic/workspace/status` | `allAgents` | — | `server/agents/workspace-api.ts:194` |
+| GET | `/api/v1/agentic/workspace/missions` | `allAgents` | — | `server/agents/workspace-api.ts:213` |
+| POST | `/api/v1/agentic/workspace/missions` | `allAgents` | — | `server/agents/workspace-api.ts:217` |
+| POST | `/api/v1/agentic/workspace/missions/from-data-science` | `allAgents`, `requirePermission("analytics.ds.read")`, `requirePermission("agentic.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:237` |
+| POST | `/api/v1/agentic/workspace/missions/:id/cancel` | `allAgents` | — | `server/agents/workspace-api.ts:269` |
+| GET | `/api/v1/agentic/workspace/missions/:id/plan` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:285` |
+| POST | `/api/v1/agentic/workspace/missions/:id/run` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:299` |
+| GET | `/api/v1/agentic/workspace/approvals` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:393` |
+| POST | `/api/v1/agentic/workspace/approvals/:id/review` | `requireRoles("admin","manager")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:397` |
+| GET | `/api/v1/agentic/workspace/predictions` | `allAgents`, `requirePermission("analytics.ds.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:437` |
+| GET | `/api/v1/agentic/workspace/signals/policy` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:451` |
+| PUT | `/api/v1/agentic/workspace/signals/policy` | `requireRoles("admin")` | — | `server/agents/workspace-api.ts:455` |
+| GET | `/api/v1/agentic/workspace/signals` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:470` |
+| POST | `/api/v1/agentic/workspace/signals/scan` | `requireRoles("admin")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:476` |
+| POST | `/api/v1/agentic/workspace/signals/:id/mission` | `requireRoles("admin","manager")`, `requirePermission("agentic.read")`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:483` |
+| POST | `/api/v1/agentic/workspace/signals/:id/acknowledge` | `requireRoles("admin","manager")` | — | `server/agents/workspace-api.ts:493` |
+| GET | `/api/v1/agentic/workspace/actions` | `allAgents` | — | `server/agents/workspace-api.ts:502` |
+| GET | `/api/v1/agentic/workspace/actions/:id/export` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:506` |
+| GET | `/api/v1/agentic/workspace/notifications` | `allAgents` | — | `server/agents/workspace-api.ts:531` |
+| POST | `/api/v1/agentic/workspace/notifications/:id/read` | `allAgents` | — | `server/agents/workspace-api.ts:536` |
+| GET | `/api/v1/agentic/workspace/brief/:agent` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:546` |
+| GET | `/api/v1/agentic/workspace/chat/:agent` | `allAgents` | — | `server/agents/workspace-api.ts:562` |
+| POST | `/api/v1/agentic/workspace/chat/:agent` | `allAgents`, `deps.requireErpData` | — | `server/agents/workspace-api.ts:574` |
 
 ## Documents (Smart OCR) et règles financières
 

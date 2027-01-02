@@ -37,7 +37,7 @@ function appWith(reply: (messages: LlmMessage[]) => LlmResponse | Promise<LlmRes
 const usage = async (app: ReturnType<typeof appWith>["app"]) =>
   (await request(app).get(base + "/usage").set(admin())).body
 
-describe("AG-04 — a provider failure names its cause and is not charged to the quota", () => {
+describe("AG-04 — a provider failure names its cause, is not charged to the quota, and the agent still answers from its engines", () => {
   const PROVIDER_TEXT = "raw provider text echoing sk-live-SECRET-0001 and the prompt"
   const failures: Array<{ name: string; thrown: () => unknown; cause: string; status: number; retryable: boolean; httpStatus: number | null }> = [
     { name: "timeout", thrown: () => new LlmProviderError("timeout", "stub-provider", "STUB_TIMEOUT"), cause: "timeout", status: 504, retryable: true, httpStatus: null },
@@ -57,13 +57,31 @@ describe("AG-04 — a provider failure names its cause and is not charged to the
     })
     const payload = { agency: "Sfax", turnId: crypto.randomUUID(), message: question }
     const failed = await request(app).post(base + "/chat/financial_strategy").set(admin()).send(payload)
-    expect(failed.status).toBe(f.status)
-    expect(failed.body.error).toMatchObject({
-      code: "AGENT_LLM_UNAVAILABLE", cause: f.cause, retryable: f.retryable, quotaCharged: false,
-      budget: { callsToday: 0, failedCallsToday: 1 },
-    })
-    expect(failed.body.error.message).toContain("pas décompté")
+    const refused = f.cause === "refusal"
+    if (refused) {
+      // The model declined the request itself: the error is kept, no factual answer replaces it.
+      expect(failed.status).toBe(f.status)
+      expect(failed.body.error).toMatchObject({
+        code: "AGENT_LLM_UNAVAILABLE", cause: f.cause, retryable: f.retryable, quotaCharged: false,
+        budget: { callsToday: 0, failedCallsToday: 1 },
+      })
+      expect(failed.body.error.message).toContain("pas décompté")
+    } else {
+      // The HTTP status the failure had before the factual answer existed is kept in the
+      // table above; it is still the one returned when the engines cannot be read.
+      expect(failed.status).toBe(200)
+      expect(failed.body).toMatchObject({
+        mode: "deterministic_fallback", modelCalls: 0, erpWrites: 0,
+        llm: { answered: false, cause: f.cause, retryable: f.retryable, quotaCharged: false },
+        budget: { callsToday: 0, failedCallsToday: 1 },
+        message: { role: "assistant", model: "facts-fallback-v1" },
+      })
+      expect(failed.body.llm.message).toContain("pas décompté")
+      expect(failed.body.message.content).toMatch(/^Réponse factuelle calculée sans IA générative : /)
+      expect(failed.body.error).toBeUndefined()
+    }
     expect(JSON.stringify(failed.body)).not.toContain("SECRET")
+    expect(JSON.stringify(failed.body)).not.toContain("raw provider text")
     expect(sent).toHaveLength(1)
 
     const after = await usage(app)
@@ -72,6 +90,7 @@ describe("AG-04 — a provider failure names its cause and is not charged to the
     expect(after.failedCallsToday).toBe(1)
     expect(after.organizationFailedCallsToday).toBe(1)
     expect(after.successfulReplies).toBe(0)
+    expect(after.deterministicReplies).toBe(refused ? 0 : 1)
 
     const line = logs().split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.reason === "provider_failed")
     expect(line).toMatchObject({ level: 40, reason: "provider_failed", cause: f.cause, provider: "stub-provider",
@@ -79,12 +98,32 @@ describe("AG-04 — a provider failure names its cause and is not charged to the
     expect(logs()).not.toContain("SECRET")
     expect(logs()).not.toContain("raw provider text")
 
-    // Nothing was stored, and the same turn can be retried at once: it is then charged once.
-    expect((await request(app).get(base + "/chat/financial_strategy?agency=Sfax").set(admin())).body.messages).toEqual([])
+    const history = async () =>
+      (await request(app).get(base + "/chat/financial_strategy?agency=Sfax").set(admin())).body.messages
     fail = false
-    const retried = await request(app).post(base + "/chat/financial_strategy").set(admin()).send(payload)
-    expect(retried.status).toBe(200)
-    expect(retried.body.budget.callsToday).toBe(1)
+    if (refused) {
+      // Nothing was stored, and the same turn can be retried at once: it is then charged once.
+      expect(await history()).toEqual([])
+      const retried = await request(app).post(base + "/chat/financial_strategy").set(admin()).send(payload)
+      expect(retried.status).toBe(200)
+      expect(retried.body.mode).toBe("llm_grounded")
+      expect(retried.body.budget.callsToday).toBe(1)
+    } else {
+      // The factual answer is a stored turn: replaying it costs nothing and calls nobody.
+      expect((await history()).map((m: { role: string; model?: string }) => m.role + ":" + (m.model ?? "")))
+        .toEqual(["user:", "assistant:facts-fallback-v1"])
+      const replayed = await request(app).post(base + "/chat/financial_strategy").set(admin()).send(payload)
+      expect(replayed.body).toMatchObject({ reused: true, message: { model: "facts-fallback-v1" } })
+      expect(sent).toHaveLength(1)
+      // Asking the model again is a new turn; it is then charged once.
+      const retried = await request(app).post(base + "/chat/financial_strategy").set(admin())
+        .send({ ...payload, turnId: crypto.randomUUID(), retryModel: true })
+      expect(retried.status).toBe(200)
+      expect(retried.body.mode).toBe("llm_grounded")
+      expect(retried.body.message.model).toBe("stub-model")
+      expect(retried.body.budget.callsToday).toBe(1)
+      expect(sent).toHaveLength(2)
+    }
     const final = await usage(app)
     expect([final.callsToday, final.failedCallsToday, final.successfulReplies]).toEqual([1, 1, 1])
   })
@@ -93,10 +132,24 @@ describe("AG-04 — a provider failure names its cause and is not charged to the
     const { app, logs } = appWith(() => ({ model: "stub-model", content: "   " }))
     const r = await request(app).post(base + "/chat/financial_strategy").set(admin())
       .send({ agency: "Sfax", turnId: crypto.randomUUID(), message: question })
-    expect(r.status).toBe(502)
-    expect(r.body.error).toMatchObject({ code: "AGENT_LLM_UNAVAILABLE", cause: "empty_response", quotaCharged: false })
-    expect((await usage(app)).callsToday).toBe(0)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ mode: "deterministic_fallback",
+      llm: { answered: false, cause: "empty_response", retryable: true, quotaCharged: false } })
+    expect(r.body.message.content).toContain("le modèle a renvoyé une réponse vide")
+    const after = await usage(app)
+    expect([after.callsToday, after.failedCallsToday, after.successfulReplies]).toEqual([0, 1, 0])
     expect(logs()).toContain('"cause":"empty_response"')
+  })
+
+  it("the error of a failure is still returned when the engines cannot be read either", async () => {
+    const broken = { ...defaultDataset(), metadata: { ...defaultDataset().metadata, asOf: "" } }
+    const llm: LlmProvider = { name: "stub-provider", isConfigured: () => true,
+      async chat() { throw new LlmProviderError("timeout", "stub-provider", "STUB_TIMEOUT") } }
+    const { app } = makeApp({ llm, data: broken })
+    const r = await request(app).post(base + "/chat/financial_strategy").set(admin())
+      .send({ agency: "Sfax", turnId: crypto.randomUUID(), message: question })
+    expect(r.body.message).toBeUndefined()
+    expect(r.status).toBeGreaterThanOrEqual(500)
   })
 
   it("failed calls have their own daily ceiling, so a faulty provider cannot be hammered", async () => {

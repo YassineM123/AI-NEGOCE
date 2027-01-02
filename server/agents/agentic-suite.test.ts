@@ -3,7 +3,7 @@ import type { Dataset } from "../services.js"
 import { analyzeFinancialStrategy } from "./financial-strategy.js"
 import { analyzeSupplyChain } from "./supply-chain.js"
 import { analyzeBusinessStrategy } from "./business-strategy.js"
-import { investigateWithDirector } from "./ai-director.js"
+import { chooseAgents, investigateWithDirector } from "./ai-director.js"
 import { compareFindingsByImpact } from "./common.js"
 
 function sample(): Dataset {
@@ -103,6 +103,29 @@ describe("AI Director — bounded specialist delegation",()=>{
     expect(x.sections).toHaveLength(4)
     expect(x.summary.agentsInvoked).toBe(4)
     expect(x.highlights.every(h=>h.action.status==="draft_only")).toBe(true)
+    expect(JSON.stringify(x)).not.toContain("Confidentiel Tunis")
+  })
+  it("an overall view covers the four domains even when the request names an agency or the management",()=>{
+    const ALL=["revenue_growth","financial_strategy","supply_chain_intelligence","business_strategy"]
+    // "agence", "direction" and "comparer" say where or for whom: they do not narrow a synthesis.
+    for(const objective of [
+      "Analyser les priorités de l'agence Sfax",
+      "Fais-moi une synthèse et compare avec Tunis Centre",
+      "Quelle est la situation de l'agence ?",
+      "Bilan pour la direction",
+      "Fais-moi une synthèse de la situation",
+      "Que dois-je faire cette semaine ?",
+    ])expect(chooseAgents(objective),objective).toEqual(ALL)
+    // A named operational domain is still the only one read, synthesis or not.
+    expect(chooseAgents("Synthèse des créances et des stocks")).toEqual(["financial_strategy","supply_chain_intelligence"])
+    expect(chooseAgents("Quels clients relancer en priorité ?")).toEqual(["revenue_growth"])
+    expect(chooseAgents("Priorités de recouvrement de l'agence Sfax")).toEqual(["financial_strategy","business_strategy"])
+    // A question about the agencies themselves stays a strategy question.
+    expect(chooseAgents("Quelle agence est la plus performante ?")).toEqual(["business_strategy"])
+    expect(chooseAgents("Comparer les agences")).toEqual(["business_strategy"])
+    expect(chooseAgents("Scénarios d'expansion")).toEqual(["business_strategy"])
+    const x=investigateWithDirector({objective:"Analyser les priorités de l'agence Sfax",scope:["Sfax"],dataset:sample()})
+    expect(x.plan.map(p=>p.agent)).toEqual(ALL)
     expect(JSON.stringify(x)).not.toContain("Confidentiel Tunis")
   })
   it("AG-03: equal priorities are ordered by amount at stake, not alphabetically",()=>{

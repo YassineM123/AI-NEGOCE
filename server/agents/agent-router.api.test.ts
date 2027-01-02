@@ -28,6 +28,24 @@ describe("Cost-aware factual routing",()=>{
       question:"Quel est le CA ?",scope:["Sfax"],dataset:data})
     expect(scoped?.content).toEqual(sfax?.content)
   })
+  it("names the largest customers by their label, never by an internal grouping key",()=>{
+    const data=defaultDataset()
+    const top=routeAnalyticalQuestion({agent:"revenue_growth",question:"Quels sont les top clients ?",scope:["Sfax"],dataset:data})
+    expect(top?.rule).toBe("customer_top3")
+    const rows=top!.content.split("\n").filter(line=>/^\d+\. /.test(line))
+    expect(rows.length).toBeGreaterThan(0)
+    const sfaxCustomers=new Set(data.sales.filter(s=>s.agency==="Sfax").map(s=>s.customer))
+    for(const row of rows){
+      const name=/^\d+\. (.+) \(Sfax\) : /.exec(row)?.[1]
+      expect(name,row).toBeDefined()
+      expect(sfaxCustomers.has(name!),row).toBe(true)
+    }
+    expect(top!.content).not.toContain("name:")
+    // An identified customer is shown by its label too.
+    const identified={...data,sales:data.sales.map(s=>({...s,customerId:"CLI-"+s.customer.length}))}
+    const byId=routeAnalyticalQuestion({agent:"director",question:"Quels sont les principaux clients ?",scope:["Sfax"],dataset:identified})
+    expect(byId!.content).not.toMatch(/^\d+\. CLI-/m)
+  })
   it("provides zero-token answers without any configured LLM",async()=>{
     const {app}=makeApp()
     const turnId=crypto.randomUUID()

@@ -17,6 +17,7 @@
 | `OIDC_ORGANIZATION_CLAIM` | Revendication du jeton qui porte l'identifiant d'organisation | `org_id` | Existait déjà ; rappelée ici car les trois revendications se configurent ensemble |
 | `AGENTIC_DAILY_LLM_CALL_LIMIT` | Appels au modèle de langage par utilisateur et par jour | `40` | Entier de 1 à 100 ; hors bornes : 40. Un appel échoué n'est pas décompté |
 | `AGENTIC_TENANT_DAILY_LLM_CALL_LIMIT` | Appels au modèle de langage par organisation et par jour | `250` | Entier de 1 à 10 000 ; hors bornes : 250 |
+| `AGENTIC_LLM_PAUSE_SECONDS` | Durée pendant laquelle le chat des agents n'appelle plus un fournisseur qui vient de répondre « crédit insuffisant » ou « clé refusée » ; les agents donnent alors leur réponse factuelle sans délai | `600` | Entier de 0 à 3 600 ; hors bornes : 600. `0` désactive la pause. En mémoire du processus, non partagée entre instances |
 
 Un jeton OIDC doit porter `sub` et `exp` (`server/auth.ts`) : un jeton sans date d'expiration est refusé, quelle que soit la configuration.
 

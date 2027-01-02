@@ -31,6 +31,12 @@ export function chooseAgents(objective: string): DirectorAgent[] {
       /(?:\d+[\s.,]*%|objectif|cible|target)/.test(q) &&
       /(?:mois|an(?:nee)?s?|marge|cash|budget|croissance)/.test(q))
     return [...DIRECTOR_AGENTS]
+  // A request for an overall view ("synthèse", "priorités", "situation"…) that names no
+  // operational domain covers the four of them: "agence", "direction" or "comparer" in such a
+  // request describes who asks or where, not a wish to read the agency comparison alone.
+  if (selected.every((agent)=>agent==="business_strategy") &&
+      /\b(synthese|vue d.ensemble|global|diagnostic|bilan|priorit|situation|etat des lieux|resume|point complet)/.test(q))
+    return [...DIRECTOR_AGENTS]
   return selected.length ? selected : [...DIRECTOR_AGENTS]
 }
 const stakeOf=(windowRevenueTnd:number)=>windowRevenueTnd>0

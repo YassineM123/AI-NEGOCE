@@ -42,6 +42,8 @@ describe("Specialist zero-token decision support",()=>{
     expect(x.customers).toBe(2)
     expect(x.top5SharePercent).toBe(100)
     expect(x.top5.every(y=>y.agency==="Sfax")).toBe(true)
+    // Each row carries the label a reader recognises next to the grouping identifier.
+    expect(x.top5.map(y=>[y.customerId,y.customerName,y.revenueTnd])).toEqual([["C1","A",200],["C2","B",100]])
     expect(JSON.stringify(x)).not.toContain("SECRET CUSTOMER")
     expect(analyzeRevenueGrowth({dataset:fixture(),scope:["Sfax"]}).decisionSupport.portfolio.customers).toBe(2)
   })

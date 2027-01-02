@@ -18,6 +18,7 @@ import { ALERT_REVIEW_TOOL, alertFingerprint, alertSourceFresh, evaluateAgencyAl
 import { configuredAlertChannels } from "./alert-delivery.js"
 import { HANDOFF_KINDS, DS_HANDOFF_TOOL, resolveDataScienceHandoff, makeDataScienceOrigin, sameDataScienceFact } from "./data-science-handoff.js"
 import { routeAnalyticalQuestion } from "./agent-router.js"
+import { composeFactualAnswer, fallbackReasonOf, FACTUAL_FALLBACK_MODEL, type FallbackReason } from "./factual-answer.js"
 import { requirePermission } from "../permissions.js"
 import { analyzeFinancialStrategy } from "./financial-strategy.js"
 import { analyzeSupplyChain } from "./supply-chain.js"
@@ -173,6 +174,14 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     error:{code:"AGENCY_FORBIDDEN",message:"Agence non autorisée"},
   })
   const base="/api/v1/agentic/workspace"
+  // A provider failure that no retry can fix (no credit, refused key) is remembered for a
+  // while: the next questions get the factual answer at once, without a call known to fail
+  // and without adding to the failed-call ceiling. An explicit `retryModel` skips the pause.
+  let providerPause:{until:number;reason:FallbackReason}|null=null
+  const providerPauseMs=()=>{
+    const seconds=Number(process.env.AGENTIC_LLM_PAUSE_SECONDS??"600")
+    return (Number.isInteger(seconds)&&seconds>=0&&seconds<=3600?seconds:600)*1000
+  }
 
   app.get(base+"/usage",allAgents,async(req,res)=>{
     const usage=await workspace.getLlmUsage(org(req),actor(req))
@@ -188,6 +197,10 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       persistence:deps.store.forTenant(org(req)).transaction?"postgres":"memory",
       llmConfigured:Boolean(deps.llm && deps.llm.isConfigured() && deps.llm.name!=="mock"),
       llmProvider:deps.llm?.name==="mock"?"unconfigured":deps.llm?.name??"unconfigured",
+      // Last provider failure that a retry cannot fix, while its pause lasts; null otherwise.
+      llmUnavailable:providerPause&&providerPause.until>Date.now()?
+        {cause:providerPause.reason,until:new Date(providerPause.until).toISOString()}:null,
+      chatWithoutModel:"factual_answer_zero_token",
       notifications:"in_app_worker_optional_sandbox_relays",
       predictionService:"linear_trend_naive_gated_pilot",
       proactiveSignals:"deterministic_read_only",
@@ -564,6 +577,8 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       agency:agencySchema.default("all"),
       turnId:uuid, message:z.string().trim().min(2).max(MAX_MESSAGE),
       from:z.iso.date().optional(),to:z.iso.date().optional(),
+      // The user explicitly asks for a new attempt on the model, even during a provider pause.
+      retryModel:z.boolean().optional(),
     }).strict().safeParse(req.body)
     if(!agent.success||!parsed.success||!withPeriod.safeParse(parsed.data).success)
       return res.status(400).json({error:{code:"INVALID_REQUEST"}})
@@ -595,12 +610,53 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
       res.setHeader("Cache-Control","no-store")
       return res.json({message:saved,mode:"deterministic",modelCalls:0,erpWrites:0})
     }
+    // When the model cannot answer, the agent still answers from its engines: zero model
+    // call, zero token, stored as a turn and labelled as a factual answer. `otherwise` is
+    // the error response kept for the case where even the engines cannot be read.
+    const answerFactually=async(reason:FallbackReason,
+      state:{retryable:boolean;providerCalled:boolean;message?:string;
+        budget?:{callsToday:number;dailyLimit:number;failedCallsToday:number}},
+      otherwise:()=>express.Response)=>{
+      let composed
+      try{
+        composed=composeFactualAnswer({agent:agent.data,question:parsed.data.message,scope:s,
+          dataset:deps.dataset(),period:periodOf(parsed.data),reason})
+      }catch{
+        req.log.error({reason:"factual_answer_failed",agent:agent.data},"agent factual answer could not be computed")
+        return otherwise()
+      }
+      try{
+        const saved=await workspace.saveChat(org(req),actor(req),agent.data,
+          parsed.data.agency,parsed.data.turnId,parsed.data.message,
+          composed.content,composed.sources,FACTUAL_FALLBACK_MODEL,{
+            promptTokens:0,completionTokens:0,totalTokens:0,
+            estimatedContextTokens:0,maxOutputTokens:0,
+          },periodOf(parsed.data))
+        await audit(req,"agent.chat.factual_fallback",saved.id,{
+          agent:agent.data,agency:parsed.data.agency,reason,rule:composed.rule,
+          from:parsed.data.from??null,to:parsed.data.to??null,
+          providerCalled:state.providerCalled,modelCalls:0,tokens:0,erpWrites:0,
+        })
+        res.setHeader("Cache-Control","no-store")
+        return res.json({message:saved,mode:"deterministic_fallback",modelCalls:0,erpWrites:0,
+          llm:{answered:false,cause:reason,retryable:state.retryable,quotaCharged:false,
+            ...(state.message?{message:state.message}:{})},
+          ...(state.budget?{budget:state.budget}:{})})
+      }catch(error){return apiError(res,error)}
+    }
     const llm=deps.llm
     if(!llm || !llm.isConfigured() || llm.name==="mock")
-      return res.status(503).json({error:{
+      return answerFactually("unconfigured",{retryable:false,providerCalled:false},()=>res.status(503).json({error:{
         code:"AGENT_LLM_UNCONFIGURED",
         message:"Modèle conversationnel non configuré ; consultez le résumé factuel gratuit ou configurez ANTHROPIC_API_KEY ou GEMINI_API_KEY côté serveur.",
-      }})
+      }}))
+    if(providerPause&&providerPause.until>Date.now()&&!parsed.data.retryModel){
+      const paused=providerPause
+      return answerFactually(paused.reason,{retryable:false,providerCalled:false},()=>res.status(503).json({error:{
+        code:"AGENT_LLM_UNAVAILABLE",cause:paused.reason,
+        message:"Modèle conversationnel indisponible.",retryable:false,quotaCharged:false,
+      }}))
+    }
     const history=await workspace.listChat(org(req),actor(req),agent.data,parsed.data.agency,periodOf(parsed.data))
     const report=extractReport(agent.data,s,deps.dataset(),parsed.data.message,periodOf(parsed.data))
     // AG-01: third-party names are replaced by per-request aliases in everything
@@ -633,22 +689,37 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
           turnId:parsed.data.turnId,agent:agent.data,agency:parsed.data.agency,
           question:parsed.data.message,
         })
-    }catch(error){return apiError(res,error)}
+    }catch(error){
+      // A reached quota is not a reason to leave the question unanswered.
+      if(error instanceof WorkspaceBudgetExceeded)
+        return answerFactually("quota_exceeded",{retryable:false,providerCalled:false,message:error.message},
+          ()=>apiError(res,error))
+      return apiError(res,error)
+    }
     // AG-04: a provider failure is classified (timeout, rate limit, insufficient
     // credit, refusal, …), logged without the provider's text, and the reserved
-    // quota unit is given back. Only an answered call stays counted.
+    // quota unit is given back. Only an answered call stays counted. Unless the model
+    // declined the request itself, the agent then answers from its engines.
     const providerFailure=async(failure:LlmFailure)=>{
       const refunded=await workspace.refundLlmCall(org(req),actor(req),parsed.data.turnId,reservedAt)
       req.log.warn({reason:"provider_failed",cause:failure.cause,provider:failure.provider,
         httpStatus:failure.httpStatus,retryable:failure.retryable,quotaCharged:false},"agent LLM call failed")
-      res.setHeader("Cache-Control","no-store")
-      return res.status(LLM_FAILURE_HTTP_STATUS[failure.cause]).json({error:{
-        code:"AGENT_LLM_UNAVAILABLE",cause:failure.cause,
-        message:LLM_FAILURE_MESSAGES[failure.cause],
-        retryable:failure.retryable,quotaCharged:false,
-        budget:{callsToday:refunded.callsToday,dailyLimit:quota.dailyLimit,
-          failedCallsToday:refunded.failedCallsToday},
-      }})
+      const budget={callsToday:refunded.callsToday,dailyLimit:quota.dailyLimit,
+        failedCallsToday:refunded.failedCallsToday}
+      const failed=()=>{
+        res.setHeader("Cache-Control","no-store")
+        return res.status(LLM_FAILURE_HTTP_STATUS[failure.cause]).json({error:{
+          code:"AGENT_LLM_UNAVAILABLE",cause:failure.cause,
+          message:LLM_FAILURE_MESSAGES[failure.cause],
+          retryable:failure.retryable,quotaCharged:false,budget,
+        }})
+      }
+      const reason=fallbackReasonOf(failure.cause)
+      if(!reason)return failed()
+      if(failure.cause==="insufficient_credit"||failure.cause==="authentication")
+        providerPause={until:Date.now()+providerPauseMs(),reason}
+      return answerFactually(reason,{retryable:failure.retryable,providerCalled:true,
+        message:LLM_FAILURE_MESSAGES[failure.cause],budget},failed)
     }
     let response:LlmResponse
     try {
@@ -660,6 +731,7 @@ export function registerAgenticWorkspaceRoutes(app:express.Express,deps:AgentDep
     }catch(error){return providerFailure(classifyLlmFailure(error,llm.name))}
     const answer=typeof response?.content==="string"?pseudonyms.unmask(response.content).trim().slice(0,4500):""
     if(!answer)return providerFailure({cause:"empty_response",provider:llm.name,httpStatus:null,retryable:true})
+    providerPause=null
     try {
       const saved=await workspace.saveChat(org(req),actor(req),agent.data,
         parsed.data.agency,parsed.data.turnId,parsed.data.message,

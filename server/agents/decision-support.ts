@@ -14,12 +14,12 @@ const daysBetween=(old:string,at:string)=>
 
 export function analyzeCustomerConcentration(data:Dataset,scope:AgencyScope,period:ReportPeriod={}){
   const sales=salesInScope(data,scope,period)
-  const clients=new Map<string,{id:string;agency:string;revenueMilli:number;invoices:Set<string>;lastPurchase:string|null}>()
+  const clients=new Map<string,{id:string;name:string;agency:string;revenueMilli:number;invoices:Set<string>;lastPurchase:string|null}>()
   for(const sale of sales){
     const id=sale.customerId || "name:"+sale.agency+":"+sale.customer
     const key=sale.agency+"\u0000"+id
     const item=clients.get(key)??{
-      id,agency:sale.agency,revenueMilli:0,invoices:new Set<string>(),lastPurchase:null,
+      id,name:sale.customer,agency:sale.agency,revenueMilli:0,invoices:new Set<string>(),lastPurchase:null,
     }
     item.revenueMilli+=Math.round(sale.revenue*1000)
     item.invoices.add(sale.invoiceId)
@@ -39,7 +39,8 @@ export function analyzeCustomerConcentration(data:Dataset,scope:AgencyScope,peri
     dormant90Observed:ranked.filter(r=>r.lastPurchase!==null&&
       daysBetween(r.lastPurchase,reportEnd(data.metadata.asOf,period))>=90).length,
     top5:ranked.slice(0,5).map(r=>({
-      customerId:r.id,agency:r.agency,revenueTnd:money(r.revenueMilli/1000),
+      // The label is what a reader recognises; the identifier stays the grouping key.
+      customerId:r.id,customerName:r.name,agency:r.agency,revenueTnd:money(r.revenueMilli/1000),
       documents:r.invoices.size,daysSinceLastPurchase:r.lastPurchase?
         daysBetween(r.lastPurchase,reportEnd(data.metadata.asOf,period)):null,
     })),

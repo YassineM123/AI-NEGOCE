@@ -33,7 +33,9 @@ Le catalogue représente la cible de conception, **et non 253 fonctionnalités h
 - GET /brief/:agent : constats déterministes, tableaux métier, zéro token LLM.
 - POST /chat/:agent : questions factuelles simples dirigées vers les calculateurs
   serveur BI / finance / stock / scénarios, sans appel à un modèle. Questions
-  complexes : LLM configuré seulement, réponse brève et avec sources.
+  complexes : LLM configuré, réponse brève et avec sources ; si le modèle ne
+  peut pas répondre, réponse factuelle des moteurs, étiquetée comme telle
+  (voir ADVANCED_WORKFLOWS.md).
 - Contexte plafonné : 4 faits, 4 messages d'historique et 320 tokens de sortie
   par spécialiste (440 pour Director). Les plafonds ne prédisent pas la
   consommation réelle facturée.

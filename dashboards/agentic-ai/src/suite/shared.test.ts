@@ -13,7 +13,7 @@ import {
 import { DEFAULT_PERIOD, NAMED_PERIODS, defaultPeriod, isIsoDate, lastClosedMonths } from "./period.ts"
 import { CSV_BOM, CSV_ROW_SEPARATOR, csvCell, toCsv } from "./csv.ts"
 import { ApiError, FAILURE_PRESENTATION, contractFailure, describedFailure, errorCode, failureKind, failurePresentation, httpFailure, toApiError } from "../apiErrors.ts"
-import { WorkspaceError, budgetLine, readWorkspaceFailure, workspaceFailureMessage } from "../llmErrors.ts"
+import { WorkspaceError, budgetLine, chatFallbackNotice, chatModelLabel, readChatFallback, readWorkspaceFailure, workspaceFailureMessage } from "../llmErrors.ts"
 import { agentAllowed, canReview, isGlobalAdmin, pageAllowed } from "./access.ts"
 import { nextTabIndex, trappedFocusIndex } from "./keyboard.ts"
 
@@ -242,6 +242,36 @@ test("each cause of a failed LLM call has its own sentence, and a retry is offer
   assert.equal(unknown.cause, null)
   assert.equal(workspaceFailureMessage(unknown), "Fournisseur indisponible")
   assert.equal(readWorkspaceFailure(502, { error: { budget: { callsToday: 1 } } }).budget, null)
+})
+
+test("a turn answered without the model says so, says why, and offers the model again only when that can help", () => {
+  const turn = (cause: unknown, retryable: unknown = false) => ({ message: { id: "m1" }, mode: "deterministic_fallback", modelCalls: 0, llm: { answered: false, cause, retryable, quotaCharged: false } })
+  // Only the mode stated by the server makes a turn a factual answer.
+  for (const body of [null, "texte", [], {}, { mode: "llm_grounded" }, { mode: "deterministic" }, { llm: { cause: "timeout" } }]) assert.equal(readChatFallback(body), null)
+  const causes = ["unconfigured", "quota_exceeded", "insufficient_credit", "authentication", "timeout", "rate_limited", "unreachable", "provider_error", "empty_response", "other"]
+  const notices = causes.map((cause) => chatFallbackNotice(readChatFallback(turn(cause))!))
+  assert.equal(new Set(notices).size, causes.length)
+  for (const notice of notices) assert.match(notice, /^Réponse factuelle calculée sans IA générative : .+\. Aucun appel n'a été décompté\.$/)
+  assert.equal(chatFallbackNotice(readChatFallback(turn("insufficient_credit"))!),
+    "Réponse factuelle calculée sans IA générative : le fournisseur LLM n'a plus de crédit. Un administrateur doit réapprovisionner le compte. Aucun appel n'a été décompté.")
+  // Asking the model again is pointless without a provider or past the daily ceiling; elsewhere it is offered.
+  assert.deepEqual(causes.filter((cause) => !readChatFallback(turn(cause))!.canAskModel), ["unconfigured", "quota_exceeded"])
+  // `retryable` is read, never deduced; a refusal is an error, never a factual answer cause.
+  assert.equal(readChatFallback(turn("timeout", true))!.retryable, true)
+  assert.equal(readChatFallback(turn("timeout", "yes"))!.retryable, false)
+  for (const cause of ["refusal", "solar_flare", 7, undefined]) {
+    const unknown = readChatFallback(turn(cause))!
+    assert.equal(unknown.cause, null)
+    assert.equal(chatFallbackNotice(unknown), "Réponse factuelle calculée sans IA générative : le modèle conversationnel n'a pas répondu. Aucun appel n'a été décompté.")
+  }
+  assert.equal(readChatFallback({ mode: "deterministic_fallback" })!.cause, null)
+})
+
+test("an answer computed by an engine is never labelled with a model name", () => {
+  assert.equal(chatModelLabel("rules-engine-v1"), "Réponse calculée · sans IA générative")
+  assert.equal(chatModelLabel("facts-fallback-v1"), "Réponse factuelle · sans IA générative")
+  assert.equal(chatModelLabel("claude-opus-5-6"), "claude-opus-5-6")
+  for (const absent of [null, undefined, ""]) assert.equal(chatModelLabel(absent), null)
 })
 
 test("the other refusals of the workspace are worded from their code or status", () => {

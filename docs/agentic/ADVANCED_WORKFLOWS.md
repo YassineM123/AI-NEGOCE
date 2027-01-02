@@ -57,7 +57,7 @@ Le worker crée des rappels d'échéance **dans l'application** (idempotents par
 | Notifications | GET | `/api/v1/agentic/workspace/notifications` |
 | Marquer une notification lue | POST | `/api/v1/agentic/workspace/notifications/:id/read` |
 | Historique du chat par utilisateur, Agent et agence | GET | `/api/v1/agentic/workspace/chat/:agent?agency=Sfax` |
-| Envoyer un message au LLM configuré | POST | `/api/v1/agentic/workspace/chat/:agent` |
+| Envoyer un message à un Agent (calculateur, puis LLM configuré, sinon réponse factuelle) | POST | `/api/v1/agentic/workspace/chat/:agent` |
 
 Agents possibles : `revenue_growth`, `financial_strategy`, `supply_chain_intelligence`, `business_strategy` et `director`.
 
@@ -67,7 +67,43 @@ Une mission est créée en `draft`. L'exécution appelle uniquement les **moteur
 
 Le backend utilise le fournisseur LLM configuré dans `server/llm/` ; les requêtes contiennent les constats autorisés par tenant, agence et rôle, ainsi que l'historique de cette conversation. Un résultat comporte le texte, le nom du modèle et les références des pièces. Les messages sont sauvegardés si le fournisseur répond.
 
-En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le provider de démonstration `mock` n'est **pas accepté** pour les conversations Agentic avancées. Les modèles et clés de production ne sont pas inclus dans le dépôt et aucune disponibilité du service externe n'a été vérifiée automatiquement.
+En absence de fournisseur réel, l'Agent ne simule pas une conversation : il renvoie une **réponse factuelle** calculée par ses moteurs (voir ci-dessous), étiquetée comme telle. Le provider de démonstration `mock` n'est **pas accepté** pour les conversations Agentic avancées : il reçoit la même réponse factuelle et n'est jamais appelé. Les modèles et clés de production ne sont pas inclus dans le dépôt et aucune disponibilité du service externe n'a été vérifiée automatiquement.
+
+### Réponse factuelle quand le modèle ne répond pas (01/01/2027)
+
+Constat du 01/01/2027 : sur ce poste, 11 questions sur 17 posées aux cinq Agents restaient sans réponse (`503 AGENT_LLM_UNAVAILABLE`, cause `insufficient_credit`), parce que seul le modèle pouvait y répondre et que le compte du fournisseur n'a pas de crédit.
+
+Depuis cette date, `POST /chat/:agent` répond dans tous les cas où les moteurs peuvent être lus. L'ordre est le suivant :
+
+1. le routeur de règles (`server/agents/agent-router.ts`) répond aux questions chiffrées simples, `mode: "deterministic"` ;
+2. sinon le modèle configuré est appelé, `mode: "llm_grounded"` ;
+3. si le modèle ne peut pas répondre, `server/agents/factual-answer.ts` compose une réponse à partir des mêmes moteurs que les rapports, `mode: "deterministic_fallback"`, HTTP 200.
+
+Ce que contient la réponse factuelle :
+
+- sa première ligne dit qu'elle est « calculée sans IA générative » et pourquoi le modèle n'a pas répondu ;
+- le périmètre, la période, la date d'arrêté et la source ; les chiffres du domaine de l'Agent ; jusqu'à cinq constats (six pour le Director, deux par domaine) avec leurs pièces ;
+- les limites déclarées par le moteur, et le rappel que rien n'est écrit dans l'ERP.
+
+Ce qu'elle ne fait pas : elle n'explique aucune cause, ne rédige aucune recommandation et ne reprend jamais le texte de la question. Lorsqu'une question demande un avis (« pourquoi », « faut-il »…), elle le dit et restitue les constats mesurés. Une agence nommée dans la question restreint les chiffres à cette agence si elle fait partie du périmètre autorisé ; elle ne l'élargit jamais. La sélection des constats repose sur des mots de la question (état du client, nom d'un client ou d'un article) : c'est une recherche par mots, pas une compréhension de la question.
+
+Contrat de la réponse :
+
+```json
+{ "message": { "model": "facts-fallback-v1", "content": "…", "sources": ["…"] },
+  "mode": "deterministic_fallback", "modelCalls": 0, "erpWrites": 0,
+  "llm": { "answered": false, "cause": "insufficient_credit", "retryable": false, "quotaCharged": false, "message": "…" },
+  "budget": { "callsToday": 0, "dailyLimit": 40, "failedCallsToday": 1 } }
+```
+
+- `llm.cause` vaut `unconfigured` (aucun fournisseur réel), `quota_exceeded` (plafond quotidien atteint, y compris celui des appels échoués) ou l'une des causes d'échec du fournisseur, sauf `refusal`. `budget` n'est présent que si le fournisseur a été appelé pour ce tour.
+- Le tour est enregistré dans l'historique sous le modèle `facts-fallback-v1`, compté dans `deterministicReplies` de `GET /usage` (jamais dans `successfulReplies`), et tracé dans l'audit (`agent.chat.factual_fallback` : agent, agence, cause, règle, `providerCalled`).
+- **Refus du modèle** (`cause: "refusal"`) : inchangé, `422 AGENT_LLM_UNAVAILABLE`, aucun tour enregistré. Une demande déclinée n'est pas remplacée par une autre réponse.
+- **Pause du fournisseur.** Après un échec qu'une nouvelle tentative ne peut pas corriger (`insufficient_credit`, `authentication`), le serveur n'appelle plus le fournisseur pendant `AGENTIC_LLM_PAUSE_SECONDS` (600 par défaut, 0 pour désactiver) : les questions suivantes reçoivent la réponse factuelle sans délai et sans alimenter le compteur des appels échoués. `GET /status` expose l'état (`llmUnavailable: { cause, until }`). La pause est en mémoire du processus : elle repart de zéro au redémarrage et n'est pas partagée entre plusieurs instances de l'API.
+- **Redemander au modèle.** `retryModel: true` dans le corps de la requête force une tentative malgré la pause ; le quota s'applique normalement. Une réponse du modèle met fin à la pause.
+- Si les moteurs eux-mêmes ne peuvent pas être lus, la réponse d'erreur antérieure est conservée (`503 AGENT_LLM_UNCONFIGURED`, `429 MODEL_BUDGET_EXCEEDED`, ou le statut de la cause).
+
+Dans l'interface (`AdvancedWorkspace.tsx`), un bandeau indique que la réponse est factuelle et pourquoi ; le bouton « Redemander au modèle » n'est proposé que si cela peut aboutir (ni `unconfigured` ni `quota_exceeded`). Le moteur est affiché « Réponse factuelle · sans IA générative », jamais comme un nom de modèle.
 
 ### Ce qui part chez le fournisseur (correction du 30/12/2026, AG-01)
 
@@ -77,9 +113,9 @@ En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le 
 
 ### Échecs du fournisseur et quota (correction du 30/12/2026, AG-04)
 
-- Un quota journalier s'applique par utilisateur (`AGENTIC_DAILY_LLM_CALL_LIMIT`, 40 par défaut) et par organisation (`AGENTIC_TENANT_DAILY_LLM_CALL_LIMIT`, 250 par défaut). Dépassement : `429 MODEL_BUDGET_EXCEEDED`.
+- Un quota journalier s'applique par utilisateur (`AGENTIC_DAILY_LLM_CALL_LIMIT`, 40 par défaut) et par organisation (`AGENTIC_TENANT_DAILY_LLM_CALL_LIMIT`, 250 par défaut). Dépassement : réponse factuelle avec `llm.cause: "quota_exceeded"` (le fournisseur n'est pas appelé) ; `429 MODEL_BUDGET_EXCEEDED` seulement si les moteurs ne peuvent pas être lus.
 - L'unité est réservée avant l'appel. **Si le fournisseur échoue, elle est rendue** : l'appel n'est pas décompté (`quotaCharged: false`) et il est compté à part (`failedCallsToday`). Seul un appel auquel le fournisseur a répondu reste décompté, y compris lorsque la réponse n'a pas pu être enregistrée (`500 AGENT_CHAT_NOT_SAVED`).
-- L'échec porte une cause lisible par programme, sans le texte du fournisseur : `timeout` (504), `rate_limited`, `insufficient_credit`, `authentication` (503), `refusal` (422), `unreachable`, `provider_error`, `empty_response`, `other` (502). Le code reste `AGENT_LLM_UNAVAILABLE` ; le champ `retryable` indique si la même demande peut aboutir plus tard. Tableau complet : [`../../API_DOCUMENTATION.md`](../../API_DOCUMENTATION.md).
+- L'échec porte une cause lisible par programme, sans le texte du fournisseur : `timeout` (504), `rate_limited`, `insufficient_credit`, `authentication` (503), `refusal` (422), `unreachable`, `provider_error`, `empty_response`, `other` (502). Depuis le 01/01/2027, ces statuts ne sont renvoyés que pour `refusal` ou lorsque les moteurs ne peuvent pas être lus : dans les autres cas la cause figure dans `llm.cause` d'une réponse factuelle (HTTP 200). Le code d'erreur reste `AGENT_LLM_UNAVAILABLE` ; le champ `retryable` indique si la même demande peut aboutir plus tard. Tableau complet : [`../../API_DOCUMENTATION.md`](../../API_DOCUMENTATION.md).
 
 ### Fournisseur Claude (Anthropic)
 
@@ -90,9 +126,11 @@ En absence de fournisseur réel, l'API renvoie `503 AGENT_LLM_UNCONFIGURED`. Le 
 - `ANTHROPIC_EFFORT` vaut `low` par défaut, adapté à des réponses courtes fondées sur des faits fournis et au délai de 15 secondes de l'endpoint.
 - `temperature` n'est pas transmis : les modèles Claude actuels rejettent les paramètres d'échantillonnage.
 - Repli sur refus activé (`fallbacks: "default"`) : si le modèle décline une demande pour une raison de politique, l'API la rejoue sur un modèle de repli ; le nom du modèle réellement utilisé est enregistré avec le message. Un refus de toute la chaîne produit `422 AGENT_LLM_UNAVAILABLE` avec `cause: "refusal"` (ce document annonçait 502 avant la correction du 30/12/2026), jamais une réponse inventée.
-- Les erreurs du fournisseur sont converties en codes stables (`ANTHROPIC_AUTH_FAILED`, `ANTHROPIC_RATE_LIMITED`, `ANTHROPIC_BAD_REQUEST`, `ANTHROPIC_INSUFFICIENT_CREDIT`…) sans recopier le message du fournisseur ni la clé ; chacune porte une cause (`server/llm/errors.ts`) qui détermine le statut HTTP renvoyé au navigateur. Un crédit insuffisant répond donc `503` avec `cause: "insufficient_credit"`.
+- Les erreurs du fournisseur sont converties en codes stables (`ANTHROPIC_AUTH_FAILED`, `ANTHROPIC_RATE_LIMITED`, `ANTHROPIC_BAD_REQUEST`, `ANTHROPIC_INSUFFICIENT_CREDIT`…) sans recopier le message du fournisseur ni la clé ; chacune porte une cause (`server/llm/errors.ts`) qui détermine le statut HTTP renvoyé au navigateur. Un crédit insuffisant produit donc une réponse factuelle avec `llm.cause: "insufficient_credit"` (et `503` si les moteurs ne peuvent pas être lus).
 
 État de vérification au 27/12/2026 : les tests unitaires passent avec un client simulé. Un appel réel a authentifié la clé mais l'API a répondu `400 – credit balance is too low` : **aucune conversation réelle n'a donc pu être vérifiée** tant que le compte n'a pas de crédit API.
+
+État de vérification au 01/01/2027 : même résultat (`insufficient_credit`, HTTP 400) par un appel direct au fournisseur configuré. La réponse factuelle a été vérifiée sur les cinq Agents et quatre profils (55 questions, 55 réponses, un seul appel au fournisseur) ; **le mode `llm_grounded` reste vérifié uniquement avec un fournisseur simulé.**
 
 ## Gouvernance et limitations
 

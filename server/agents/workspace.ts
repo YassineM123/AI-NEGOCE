@@ -971,7 +971,9 @@ export class AgenticWorkspace {
     return this.visit(org,false,(w)=>{
       const date=at.slice(0,10)
       const replies=w.messages.filter(m=>m.userId===actor.id&&m.role==="assistant"&&m.createdAt.startsWith(date))
-      const llmReplies=replies.filter(m=>m.model!=="rules-engine-v1")
+      // Neither the rule router nor the factual answer given when the model is
+      // unavailable (factual-answer.ts) is a model reply.
+      const llmReplies=replies.filter(m=>m.model!=="rules-engine-v1"&&m.model!=="facts-fallback-v1")
       const measured=llmReplies.filter(m=>m.usage?.totalTokens!=null)
       return {
         date,callsToday:w.llmQuota?.[date+":"+actor.id]?.calls??0,
